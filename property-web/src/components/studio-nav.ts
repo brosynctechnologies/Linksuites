@@ -33,6 +33,7 @@ export const primaryNav: NavItem[] = [
 
 /** Pages reachable from the rail and the phone "More" screen. */
 export const secondaryNav: NavItem[] = [
+  { href: "/studio/projects", label: "Projects", icon: BuildingIcon },
   { href: "/studio/stays", label: "Short-lets", icon: KeyIcon },
   { href: "/studio/earnings", label: "Earnings", icon: WalletIcon },
   { href: "/studio/boosts", label: "Boosts", icon: BoltIcon },
