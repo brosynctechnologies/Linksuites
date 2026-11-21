@@ -1,0 +1,124 @@
+using System.Globalization;
+using Microsoft.EntityFrameworkCore;
+using Saas.Application.Billing;
+using Saas.Application.Common;
+using Saas.Domain.Bookings;
+using Saas.Domain.Core;
+using Saas.Domain.Orders;
+
+namespace Saas.Application.Sms;
+
+/// <summary>
+/// The hook every product calls where it already emails or builds a WhatsApp link. A queued text is a row added to the caller's context
+/// and saved by the caller's own SaveChanges (like an outbox email); the delivery job sends it later and only then takes the credit.
+/// Each hook does nothing (and answers false) when SMS is off on this server, the business hasn't switched that kind of text on, the
+/// number isn't usable, or the business has too little credit left for it (the email or WhatsApp link the caller already made is the
+/// fallback). Texts never carry more than the email does (CareLink: no clinical detail).
+/// </summary>
+public sealed class SmsOutbox(IAppDbContext db, SmsOptions options, TimeProvider clock, AppUrls urls)
+{
+    /// <summary>How long a queued business text may wait (quiet hours, retries) before it is dropped.</summary>
+    public static readonly TimeSpan DefaultLifetime = TimeSpan.FromHours(24);
+    /// <summary>A sign-in code is useless after its 10 minutes.</summary>
+    public static readonly TimeSpan CodeLifetime = TimeSpan.FromMinutes(10);
+
+    private readonly Dictionary<Guid, (SmsAccount? Account, string Country, long Queued)> accounts = [];
+
+    public bool Enabled => options.Enabled;
+
+    /// <summary>
+    /// Queues a business text of <paramref name="type"/> to <paramref name="phone"/>: <paramref name="text"/>, plus <paramref name="tail"/>
+    /// (a link) when both fit one page. Not urgent: it waits out the quiet hours. True when queued.
+    /// </summary>
+    public async Task<bool> QueueAsync(Guid tenantId, SmsType type, string? phone, string text, string? tail, CancellationToken ct,
+        DateTimeOffset? expiresAt = null)
+    {
+        if (!options.Enabled || type == SmsType.SignInCode || string.IsNullOrWhiteSpace(phone)) return false;
+        if (!accounts.TryGetValue(tenantId, out var entry))
+        {
+            var account = await db.SmsAccounts.IgnoreQueryFilters().AsNoTracking().FirstOrDefaultAsync(a => a.TenantId == tenantId, ct);
+            var country = await db.Tenants.IgnoreQueryFilters().AsNoTracking().Where(t => t.Id == tenantId).Select(t => t.Country).FirstOrDefaultAsync(ct) ?? "NG";
+            accounts[tenantId] = entry = (account, country, 0);
+        }
+        if (entry.Account is not { } acct || !SmsRules.IsOn(acct, type)) return false;
+        var to = PhoneNumbers.Normalize(phone, entry.Country);
+        if (to is null) return false;
+        var body = SmsRules.Fit(text, tail);
+        var cost = SmsRules.Count(body).Pages * options.PriceMinor;
+        // A first check only, so a business with no credit doesn't fill the queue: the delivery job's debit is the one that counts.
+        if (acct.BalanceMinor - entry.Queued < cost) return false;
+        accounts[tenantId] = entry with { Queued = entry.Queued + cost };
+        var now = clock.GetUtcNow();
+        db.SmsMessages.Add(new SmsMessage
+        {
+            TenantId = tenantId, Type = type, To = to, Text = body, Pages = SmsRules.Count(body).Pages, CostMinor = cost,
+            NextAttemptAt = SmsRules.QuietEnds(now), ExpiresAt = expiresAt ?? now + DefaultLifetime,
+        });
+        return true;
+    }
+
+    /// <summary>
+    /// A sign-in code to the account's phone, paid by the platform. Urgent (any hour), lives 10 minutes. False when SMS is off, the
+    /// account has no usable phone, or it already had <see cref="SmsOptions.SignInCodesPerHour"/> codes by SMS this hour.
+    /// </summary>
+    public async Task<bool> SignInCodeAsync(AppUser user, string code, string brand, CancellationToken ct)
+    {
+        if (!options.Enabled) return false;
+        var to = PhoneNumbers.Normalize(user.PhoneNumber, "NG");
+        if (to is null) return false;
+        var now = clock.GetUtcNow();
+        var hourAgo = now.AddHours(-1);
+        var recent = await db.SmsMessages.CountAsync(m => m.UserId == user.Id && m.Type == SmsType.SignInCode && m.CreatedAt > hourAgo, ct);
+        if (recent >= options.SignInCodesPerHour) return false;
+        var text = SmsRules.Fit($"Your {brand} sign-in code is {code}. It expires in 10 minutes. Don't share it with anyone.", null);
+        db.SmsMessages.Add(new SmsMessage
+        {
+            UserId = user.Id, Type = SmsType.SignInCode, To = to, Text = text, Pages = SmsRules.Count(text).Pages,
+            CostMinor = SmsRules.Count(text).Pages * options.PriceMinor, Urgent = true, NextAttemptAt = now, ExpiresAt = now + CodeLifetime,
+        });
+        return true;
+    }
+
+    // ---------- Product hooks: one call each where the product already reminds or alerts ----------
+
+    /// <summary>BookLink: the appointment reminder to the customer's phone, dropped if it can't go before the appointment.</summary>
+    public Task<bool> BookingReminderAsync(Booking booking, string business, string when, string manageUrl, CancellationToken ct) =>
+        QueueAsync(booking.TenantId, SmsType.AppointmentReminder, booking.Customer?.Phone,
+            $"Reminder: {booking.ServiceName} at {business}, {when}.", $"Change it: {manageUrl}", ct, booking.StartsAt);
+
+    /// <summary>CareLink: the day-before reminder to the patient's own phone. The clinic and the time only, never the reason.</summary>
+    public async Task<bool> CareAppointmentReminderAsync(Guid tenantId, Guid patientId, DateTimeOffset start, CancellationToken ct)
+    {
+        if (!options.Enabled) return false;
+        var patient = await db.Patients.IgnoreQueryFilters().AsNoTracking().Where(p => p.Id == patientId && p.TenantId == tenantId)
+            .Select(p => new { p.FirstName, p.Phone, p.Status }).FirstOrDefaultAsync(ct);
+        if (patient is null || patient.Status == Saas.Domain.Care.PatientStatus.Deceased) return false;
+        var clinic = await db.ClinicProfiles.IgnoreQueryFilters().AsNoTracking().Where(c => c.TenantId == tenantId).Select(c => c.Name).FirstOrDefaultAsync(ct)
+            ?? "the clinic";
+        var time = start.ToOffset(SmsRules.LagosOffset).ToString("HH:mm", CultureInfo.InvariantCulture);
+        return await QueueAsync(tenantId, SmsType.AppointmentReminder, patient.Phone,
+            $"{patient.FirstName} has an appointment at {clinic} tomorrow at {time}.", null, ct, start);
+    }
+
+    /// <summary>SchoolLink: the absence alert to the primary guardian's phone.</summary>
+    public Task<bool> AbsenceAlertAsync(Guid tenantId, string? guardianPhone, string child, string school, string when, CancellationToken ct) =>
+        QueueAsync(tenantId, SmsType.AbsenceAlert, guardianPhone,
+            $"{child} was marked absent at {school} {when}. Please contact the school if this is unexpected.", null, ct);
+
+    /// <summary>OrderLink: the customer is told their order moved on (confirmed, paid, delivered or cancelled), with the tracking link when it fits.</summary>
+    public async Task<bool> OrderStatusAsync(Order order, OrderStatus status, CancellationToken ct)
+    {
+        var phrase = status switch
+        {
+            OrderStatus.Confirmed => "has been confirmed",
+            OrderStatus.Paid => "is paid. Thank you",
+            OrderStatus.Delivered => "has been delivered",
+            OrderStatus.Cancelled => "was cancelled",
+            _ => null,
+        };
+        if (phrase is null || !options.Enabled) return false;
+        var store = await db.Stores.IgnoreQueryFilters().AsNoTracking().Where(s => s.Id == order.StoreId).Select(s => s.Name).FirstOrDefaultAsync(ct) ?? "Your store";
+        return await QueueAsync(order.TenantId, SmsType.OrderUpdate, order.Phone, $"{store}: your order #{order.Number} {phrase}.",
+            $"Track it: {urls.OrderUrl(order.Code)}", ct);
+    }
+}

@@ -80,6 +80,17 @@ public static class DependencyInjection
             if (webPush.DispatcherEnabled) services.AddHostedService<PushDispatcher>();
         }
 
+        // Wave 4 (paid SMS): Termii in production, the log in development. Off (nothing queued, no delivery job) until Sms:Enabled.
+        var sms = config.GetSection(Saas.Application.Sms.SmsOptions.Section).Get<Saas.Application.Sms.SmsOptions>() ?? new();
+        sms.Validate();
+        services.AddSingleton(sms);
+        if (string.Equals(sms.Provider, Saas.Application.Sms.SmsOptions.Termii, StringComparison.OrdinalIgnoreCase))
+            services.AddHttpClient<Saas.Application.Sms.ISmsSender, TermiiSmsSender>(c => c.Timeout = TimeSpan.FromSeconds(20));
+        else
+            services.AddScoped<Saas.Application.Sms.ISmsSender, LogSmsSender>();
+        if (sms.Enabled && config.GetValue("Jobs:SmsEnabled", true))
+            services.AddHostedService<SmsDeliveryHostedService>();
+
         services.Configure<StorageOptions>(config.GetSection(StorageOptions.Section));
         if (string.Equals(config[$"{StorageOptions.Section}:Provider"], "R2", StringComparison.OrdinalIgnoreCase))
         {

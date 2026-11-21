@@ -30,7 +30,8 @@ public sealed record StudentAttendanceDto(int DaysOpen, int Present, int Absent,
 /// The first Absent mark for a student on a date emails the primary guardian once.
 /// </summary>
 public sealed class AttendanceService(
-    IAppDbContext db, ITenantContext tenant, SchoolAccess access, NotificationQueue notifications, SchoolFeed feed, IDbErrors dbErrors, TimeProvider clock)
+    IAppDbContext db, ITenantContext tenant, SchoolAccess access, NotificationQueue notifications, SchoolFeed feed, IDbErrors dbErrors, TimeProvider clock,
+    Sms.SmsOutbox sms)
 {
     public const int TeacherWindowDays = 7;
     public const string CannotChange = "You can't change registers from that date.";
@@ -166,6 +167,7 @@ public sealed class AttendanceService(
             if (guardian.Email is { } email)
                 notifications.Email(email, "school.absent",
                     new() { ["guardian"] = guardian.FullName, ["child"] = student.Name, ["class"] = cls.Name, ["date"] = dateText, ["school"] = school }, TenantId);
+            await sms.AbsenceAlertAsync(TenantId, guardian.Phone, student.Name, school, when, ct); // Wave 4: a text too, when switched on
             if (guardian.UserId is { } userId)
                 feed.Notify(userId, "school.absent", $"{student.Name} was marked absent", $"{school} marked {student.Name} absent on {dateText}.", SchoolFeed.ParentLink("attendance", student.StudentId));
             var url = GuardianInviteService.WhatsAppUrl(guardian.Phone,

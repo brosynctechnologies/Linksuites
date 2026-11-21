@@ -184,6 +184,9 @@ public static class CoreEndpoints
                 else if (charge.Reference.StartsWith("bst_", StringComparison.Ordinal))
                     await request.HttpContext.RequestServices.GetRequiredService<Saas.Application.Property.BoostService>()
                         .ConfirmAsync(charge.Reference, charge.AmountMinor, charge.Currency, ct);
+                else if (charge.Reference.StartsWith("sms_", StringComparison.Ordinal))
+                    await request.HttpContext.RequestServices.GetRequiredService<Saas.Application.Sms.SmsService>()
+                        .ConfirmAsync(charge.Reference, charge.AmountMinor, charge.Currency, ct);
                 else if (charge.Reference.StartsWith("stay_", StringComparison.Ordinal))
                     await request.HttpContext.RequestServices.GetRequiredService<Saas.Application.Property.StayService>()
                         .ConfirmAsync(charge.Reference, charge.AmountMinor, charge.Currency, ct);

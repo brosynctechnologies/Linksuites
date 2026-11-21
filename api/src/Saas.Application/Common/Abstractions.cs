@@ -48,6 +48,10 @@ public interface IAppDbContext
     DbSet<UserNotification> UserNotifications { get; }
     DbSet<WebPushSubscription> WebPushSubscriptions { get; }
     DbSet<WebPushMessage> WebPushMessages { get; }
+    DbSet<SmsAccount> SmsAccounts { get; }
+    DbSet<SmsLedgerEntry> SmsLedger { get; }
+    DbSet<SmsMessage> SmsMessages { get; }
+    DbSet<SmsPurchase> SmsPurchases { get; }
     DbSet<AuditLog> AuditLogs { get; }
     DbSet<PlatformAdmin> PlatformAdmins { get; }
     DbSet<JobRun> JobRuns { get; }

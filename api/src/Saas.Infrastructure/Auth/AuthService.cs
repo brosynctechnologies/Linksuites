@@ -52,7 +52,8 @@ public sealed class AuthService(
     Saas.Application.Platform.PlatformAccess access,
     IOptions<JwtOptions> jwtOptions,
     TimeProvider clock,
-    IDbErrors dbErrors)
+    IDbErrors dbErrors,
+    Saas.Application.Sms.SmsOutbox sms)
 {
     private const string OtpPurpose = "login";
     private readonly JwtOptions _jwt = jwtOptions.Value;
@@ -316,6 +317,27 @@ public sealed class AuthService(
         if (user is null || StudentLogins.IsStudentEmail(user.Email)) return; // a student's address is never emailed
 
         if (!await AddCodeAsync(user, email, r.Product, ct)) return;
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// Wave 4 (paid SMS): "SMS me the code" for when the emailed code didn't arrive. Texts a new 6-digit code (the same code sign-in, paid
+    /// by the platform) to the phone on the account. Does nothing, silently, when SMS is off, the account doesn't exist or has no usable
+    /// phone, or the account reached the code limits (3 codes in 10 minutes, <see cref="Saas.Application.Sms.SmsOptions.SignInCodesPerHour"/>
+    /// texts an hour), so the answer never reveals an account or a phone.
+    /// </summary>
+    public async Task RequestOtpBySmsAsync(OtpRequest r, CancellationToken ct)
+    {
+        if (!sms.Enabled) return;
+        var email = r.Email.Trim().ToLowerInvariant();
+        var user = await users.FindByEmailAsync(email);
+        if (user is null || StudentLogins.IsStudentEmail(user.Email) || string.IsNullOrWhiteSpace(user.PhoneNumber)) return;
+        var now = clock.GetUtcNow();
+        if (await db.OtpCodes.CountAsync(o => o.Target == email && o.Purpose == OtpPurpose && o.CreatedAt > now.AddMinutes(-10), ct) >= 3) return;
+        var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
+        var product = Known(r.Product) ?? await AccountProductAsync(db, user.Id, ct);
+        if (!await sms.SignInCodeAsync(user, code, Products.Brand(product), ct)) return;
+        db.OtpCodes.Add(new OtpCode { Target = email, Purpose = OtpPurpose, CodeHash = HashOtp(email, code), ExpiresAt = now.AddMinutes(10) });
         await db.SaveChangesAsync(ct);
     }
 
