@@ -107,6 +107,9 @@ export interface StaffMeDto {
   role: Role;
   jobTitle: string;
   staffId: string | null;
+  /** Duties leadership gives on top of the role. */
+  isLibrarian: boolean;
+  isHouseMaster: boolean;
 }
 
 /** `StudentDto` with `hasLogin`: true when the student has their own login. */

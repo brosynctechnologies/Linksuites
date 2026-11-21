@@ -168,6 +168,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
     public DbSet<TimetableSlot> TimetableSlots => Set<TimetableSlot>();
     public DbSet<SubjectRegister> SubjectRegisters => Set<SubjectRegister>();
     public DbSet<SubjectAttendanceMark> SubjectAttendanceMarks => Set<SubjectAttendanceMark>();
+    public DbSet<LibraryBook> LibraryBooks => Set<LibraryBook>();
+    public DbSet<LibraryCopy> LibraryCopies => Set<LibraryCopy>();
+    public DbSet<LibraryLoan> LibraryLoans => Set<LibraryLoan>();
     public DbSet<Location> Locations => Set<Location>();
     public DbSet<PropertyType> PropertyTypes => Set<PropertyType>();
     public DbSet<Amenity> Amenities => Set<Amenity>();
@@ -812,6 +815,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
         {
             e.HasIndex(x => new { x.TenantId, x.Name }).IsUnique();
             e.Property(x => x.Name).HasMaxLength(80);
+            e.Property(x => x.Kind).HasConversion<string>().HasMaxLength(12);
+            // At most one item of each SchoolLink-managed kind per school.
+            e.HasIndex(x => new { x.TenantId, x.Kind }).IsUnique().HasFilter("kind <> 'Standard'").HasDatabaseName("ix_fee_items_managed_kind");
         });
         b.Entity<FeeStructureLine>(e =>
         {
@@ -944,6 +950,35 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
             e.HasOne<SubjectRegister>().WithMany().HasForeignKey(x => x.RegisterId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<Enrolment>().WithMany().HasForeignKey(x => x.EnrolmentId).OnDelete(DeleteBehavior.Cascade);
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(10);
+        });
+        b.Entity<LibraryBook>(e =>
+        {
+            e.HasIndex(x => new { x.TenantId, x.Title });
+            e.Property(x => x.Title).HasMaxLength(200);
+            e.Property(x => x.Author).HasMaxLength(150);
+            e.Property(x => x.Isbn).HasMaxLength(20);
+            e.Property(x => x.Category).HasMaxLength(60);
+        });
+        b.Entity<LibraryCopy>(e =>
+        {
+            e.HasIndex(x => x.BookId);
+            e.HasIndex(x => new { x.TenantId, x.AccessionNo }).IsUnique().HasFilter("accession_no is not null");
+            e.HasOne<LibraryBook>().WithMany().HasForeignKey(x => x.BookId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.AccessionNo).HasMaxLength(30);
+        });
+        b.Entity<LibraryLoan>(e =>
+        {
+            // One open loan per copy: two librarians lending the same copy at once can't both succeed.
+            e.HasIndex(x => x.CopyId).IsUnique().HasFilter("returned_on is null").HasDatabaseName("ix_library_loans_open_copy");
+            e.HasIndex(x => new { x.TenantId, x.ReturnedOn, x.DueOn });
+            e.HasIndex(x => x.StudentId);
+            e.HasIndex(x => x.StaffId);
+            e.HasOne<LibraryCopy>().WithMany().HasForeignKey(x => x.CopyId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Student>().WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<StaffProfile>().WithMany().HasForeignKey(x => x.StaffId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Term>().WithMany().HasForeignKey(x => x.FineTermId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.BorrowerKind).HasConversion<string>().HasMaxLength(10);
+            e.Property(x => x.FineNote).HasMaxLength(200);
         });
         b.Entity<ImportBatch>(e =>
         {

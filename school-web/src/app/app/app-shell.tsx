@@ -13,6 +13,7 @@ import { AnnouncementIcon, MessageIcon, NotificationBell } from "@/components/no
 import { useApi } from "@/lib/use-api";
 import type { StaffMeDto } from "@/lib/types/communication";
 import { FeesIcon } from "./fees/fees-shared";
+import { BusIcon, HostelIcon, LibraryIcon, PayrollIcon } from "@/components/ops-icons";
 import { confirmSignOutWithUnsent, RegisterSync } from "@/lib/offline-register";
 import {
   AssignmentsIcon,
@@ -33,6 +34,8 @@ interface NavItem {
   icon: ComponentType<SVGProps<SVGSVGElement>>;
   exact?: boolean;
   needs?: Action;
+  /** Also shown to a member with this duty, whatever their role. */
+  duty?: "isLibrarian" | "isHouseMaster";
 }
 
 const NAV: NavItem[] = [
@@ -52,6 +55,11 @@ const NAV: NavItem[] = [
   { href: "/app/cbt", label: "CBT", icon: CbtIcon, needs: "academic.read" },
   { href: "/app/play", label: "Play", icon: PlayIcon, needs: "academic.read" },
   { href: "/app/fees", label: "Fees", icon: FeesIcon, needs: "fees.manage" },
+  { href: "/app/library", label: "Library", icon: LibraryIcon, needs: "school.manage", duty: "isLibrarian" },
+  { href: "/app/transport", label: "Transport", icon: BusIcon, needs: "school.manage" },
+  { href: "/app/hostel", label: "Hostel", icon: HostelIcon, needs: "school.manage", duty: "isHouseMaster" },
+  { href: "/app/payroll", label: "Payroll", icon: PayrollIcon, needs: "payroll.manage" },
+  { href: "/app/payslips", label: "My payslips", icon: PayrollIcon },
   { href: "/app/messages", label: "Messages", icon: MessageIcon },
   { href: "/app/announcements", label: "Announcements", icon: AnnouncementIcon },
   // The school's name, motto, address, logo and the principal's signature: Owner and Admin (the API's admin policy).
@@ -65,6 +73,10 @@ const NAV: NavItem[] = [
 
 /** On phones the tab bar holds four; the rest live under More. */
 const BOTTOM = ["/app", "/app/students", "/app/setup", "/app/staff"];
+
+function visible(item: NavItem, role: string | null | undefined, me: StaffMeDto | undefined) {
+  return !item.needs || can(role, item.needs) || (!!item.duty && !!me?.[item.duty]);
+}
 
 function isActive(pathname: string, item: NavItem) {
   return item.exact ? pathname === item.href : pathname === item.href || pathname.startsWith(item.href + "/");
@@ -80,7 +92,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const role = auth.tenant.role;
   const jobTitle = me.data?.jobTitle;
-  const items = NAV.filter((n) => !n.needs || can(role, n.needs));
+  const items = NAV.filter((n) => visible(n, role, me.data));
   const bottom = items.filter((n) => BOTTOM.includes(n.href));
   const overflow = items.filter((n) => !BOTTOM.includes(n.href));
   const moreActive = pathname === "/app/more" || overflow.some((n) => isActive(pathname, n));
@@ -187,7 +199,8 @@ export function MoreMenu() {
   const auth = useAuth();
   const router = useRouter();
   const role = auth?.tenant?.role;
-  const items = NAV.filter((n) => !BOTTOM.includes(n.href) && (!n.needs || can(role, n.needs)));
+  const me = useApi<StaffMeDto>(auth?.tenant ? "/api/school/staff/me" : null, { nonce: auth?.tenant?.id });
+  const items = NAV.filter((n) => !BOTTOM.includes(n.href) && visible(n, role, me.data));
   return (
     <div className="ruled-sheet">
       <ul className="ruled-rows">

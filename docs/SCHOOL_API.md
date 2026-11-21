@@ -91,6 +91,7 @@ request is scoped to that school. One request serves one school.
 | GET | `/api/parent/children/{studentId}/exam-timetable` | Published exam sittings of the child's class. `PortalExamTimetableDto`. Unpublished periods are left out; with nothing published (or no class this session) it is 200 `{ periods: [] }`. Another family's child is 404 "Child was not found." |
 | GET | `/api/parent/children/{studentId}/assignments` | Homework of the child's own class (wave 4): `ParentAssignmentDto[] { id, subject, title, instructions, dueAt, maxMarks, submitted, late, submittedAt, sentByParent, body, fileName, fileUrl, mark, feedback, canSubmit }`. `mark` is the teacher's mark, not the scaled score; `feedback` is the teacher's comment; `fileUrl` is a short-lived signed link. `canSubmit` is true when the child's level has no student logins and the work is not marked (or was reopened). |
 | POST | `/api/parent/children/{studentId}/assignments/{id}/submit` | Wave 4: the parent sends the work for a child whose level has no student logins. multipart `body` and/or `file` (PDF, JPEG, PNG or WebP, at most 5 MB, stored under `private/school/...`). Late when sent after `dueAt`. 403 "Your child sends this work from their own student account." for a level with logins; 409 `submission_marked` once marked until reopened; 404 "This assignment was not found." for another class or school; 404 "Child was not found." for another family's child. |
+| GET | `/api/parent/children/{studentId}/library` | Wave 4: the child's open loans and last 30 returns: `[{ title, author, loanedOn, dueOn, returnedOn, daysOverdue, fineMinor, fineNote }]`. |
 | GET | `/api/parent/children/{studentId}/subject-attendance?termId=` | Wave 4: attendance per subject for the term (current by default): `StudentSubjectAttendanceDto { enabled, termId, termName, subjects: [{ classSubjectId, subject, subjectCode, lessons, present, absent, late, percent }] }`. `subjects` is empty while the school has subject attendance off. A term of a session the child wasn't enrolled in is 404. |
 | GET | `/api/parent/children/{studentId}/invoices` | Invoices (kobo in `total` / `paid` / `balance`). Succeeded payments only. |
 | POST | `/api/parent/children/{studentId}/invoices/{invoiceId}/pay` | `{ amountMinor }` → `{ authorizationUrl, reference }`. Return URL is `/parent/pay/return?reference=`. |
@@ -290,6 +291,27 @@ Money is kobo. Invoice `status`: `Unpaid`, `PartlyPaid`, `Paid`, `Cancelled`. Pa
 | POST | `/api/school/threads/{id}/messages/image` | same | multipart `file` + optional `body`. |
 
 Announcement `audience`: `School`, `Levels`, `Classes`, `Staff`. Staff announcements never appear in the parent or student portals.
+
+## Staff — library, transport, hostel and payroll (wave 4)
+
+**Duties.** Leadership gives a member duties on top of their role: `PUT /api/school/staff/{membershipId}/duties { isLibrarian, isHouseMaster }` (leadership only). `StaffDto` and `GET /api/school/staff/me` carry `isLibrarian` and `isHouseMaster`. Leadership counts as both.
+
+**Charges on invoices.** Transport, hostel and library fines are charged per student under three SchoolLink-managed fee items (`FeeItemDto.kind`: `Transport`, `Hostel`, `LibraryFine`; the school's own are `Standard`), created on first use. They can be renamed but not deleted (409 `fee_item_managed`), made optional or put in a fee structure (400 `lines`). The student's charges for a term are added when invoices are generated or refreshed, and straight away to an existing invoice of that term when the assignment, allocation or fine changes (a cancelled invoice is left alone). A charge removed after payments that leaves the invoice paid above its total flags it `needsReview`. A student with only managed charges (no structure for the level) still gets an invoice.
+
+### Library
+
+| Method | Path | Who | Purpose |
+|---|---|---|---|
+| GET / POST | `/api/school/library/books?q=` | librarian + leadership | List `LibraryBookDto { id, title, author, isbn, category, copies, available, onLoan }` (search on title, author, ISBN or accession number; 500 at most). POST `{ title, author?, isbn?, category?, copies?, accessionNos? }` adds the book with `copies` unnumbered copies (1–100, default 1) or one copy per accession number → `LibraryBookDetailDto`. |
+| GET / PUT / DELETE | `/api/school/library/books/{id}` | same | `LibraryBookDetailDto { id, title, author, isbn, category, copies: [{ id, accessionNo, withdrawn, loanId, borrower, dueOn }] }`. PUT the details. DELETE is 409 `book_has_loans` once any copy has been lent (withdraw copies instead). |
+| POST | `/api/school/library/books/{id}/copies` | same | `{ accessionNo? }` adds a copy. |
+| PUT | `/api/school/library/copies/{id}` | same | `{ accessionNo?, withdrawn }`. Accession numbers are unique in the school, ignoring case (409 `duplicate_accession_no`). Withdrawing a copy on loan is 409 `copy_on_loan`. |
+| GET | `/api/school/library/borrowers?q=` | same | Up to 20 active students and staff matching the name, admission or staff number (2 characters or more): `{ kind: Student\|Staff, id, name, detail }`. |
+| GET / POST | `/api/school/library/loans?status=open\|overdue\|returned\|all&studentId=` | same | `LibraryLoanDto { id, copyId, bookId, title, accessionNo, borrowerKind, studentId, staffId, borrower, className, loanedOn, dueOn, returnedOn, daysOverdue, fineMinor, fineNote, reminders }` (300 at most). POST `{ copyId, studentId? \| staffId?, dueOn? }` (exactly one borrower; due defaults to 14 days, not in the past, within a year). A copy has one open loan: lending it again, even at the same moment, is 409 `copy_on_loan`; a withdrawn copy is 409 `copy_withdrawn`. |
+| POST | `/api/school/library/loans/{id}/return` | same | `{ fineMinor?, fineNote? }` marks it returned today, with an optional fine (students only). A second return is 409 `loan_returned`. |
+| PUT | `/api/school/library/loans/{id}/fine` | same | `{ fineMinor, note? }` sets, changes or (0) removes the fine on a student's loan: up to ₦1,000,000. It goes on the invoice for the current term (the term it was first charged in, on a change) as "Library fine: {title}". Staff loans: 400. |
+
+Everyone else gets 403 "Only the librarian or the principal can use the library." before anything is looked up. Overdue reminders: from 08:00 Lagos the school job emails the primary guardian with an email (`school.library_overdue`, listing the overdue titles) and notifies every linked parent account in the app, per student; each loan at most every `reminderEveryDays` (the fee reminder setting) and 6 times.
 
 ## Imports (Excel and CSV)
 

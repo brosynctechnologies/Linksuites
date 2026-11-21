@@ -52,6 +52,8 @@ export type Action =
   | "academic.read"
   /** The plan and billing page: the plan, usage and prices. */
   | "billing.read"
+  /** Salaries, payroll runs, payslips and the bank schedule: the proprietor and the bursar only. */
+  | "payroll.manage"
   /** Paying for a plan (the API's owner policy). */
   | "billing.manage";
 
@@ -64,6 +66,7 @@ const TABLE: Record<Action, readonly Role[]> = {
   "fees.paystack": ["Owner"],
   "academic.read": ["Owner", "Admin", "Staff"],
   "billing.read": ["Owner", "Admin"],
+  "payroll.manage": ["Owner", "Accountant"],
   "billing.manage": ["Owner"],
 };
 

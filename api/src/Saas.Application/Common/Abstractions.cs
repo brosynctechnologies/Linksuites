@@ -172,6 +172,9 @@ public interface IAppDbContext
     DbSet<TimetableSlot> TimetableSlots { get; }
     DbSet<SubjectRegister> SubjectRegisters { get; }
     DbSet<SubjectAttendanceMark> SubjectAttendanceMarks { get; }
+    DbSet<LibraryBook> LibraryBooks { get; }
+    DbSet<LibraryCopy> LibraryCopies { get; }
+    DbSet<LibraryLoan> LibraryLoans { get; }
 
     // Property Listing Website
     DbSet<Location> Locations { get; }

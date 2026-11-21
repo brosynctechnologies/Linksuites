@@ -692,6 +692,7 @@ public sealed partial class SchoolPlatformTests(ApiFixture api)
 
         ["GET /api/school/staff"] = Admin,
         ["PUT /api/school/staff/{membershipId:guid}"] = Admin,
+        ["PUT /api/school/staff/{membershipId:guid}/duties"] = Admin,
         ["PUT /api/school/classes/{id:guid}/class-teacher"] = Admin,
         ["PUT /api/school/class-subjects/{id:guid}/teacher"] = Admin,
         ["GET /api/school/my-classes"] = Everyone,
@@ -745,6 +746,19 @@ public sealed partial class SchoolPlatformTests(ApiFixture api)
         ["GET /api/school/students/{id:guid}/subject-attendance"] = "YYNS", // leadership and the teachers of the student's class
         ["GET /api/school/settings/subject-attendance"] = Admin,
         ["PUT /api/school/settings/subject-attendance"] = Admin,
+        // Library (wave 4): the librarian duty or leadership; anyone else is refused by the service before anything is looked up.
+        ["GET /api/school/library/books"] = "YYSS",
+        ["POST /api/school/library/books"] = "YYSS",
+        ["GET /api/school/library/books/{id:guid}"] = "YYSS",
+        ["PUT /api/school/library/books/{id:guid}"] = "YYSS",
+        ["DELETE /api/school/library/books/{id:guid}"] = "YYSS",
+        ["POST /api/school/library/books/{id:guid}/copies"] = "YYSS",
+        ["PUT /api/school/library/copies/{id:guid}"] = "YYSS",
+        ["GET /api/school/library/borrowers"] = "YYSS",
+        ["GET /api/school/library/loans"] = "YYSS",
+        ["POST /api/school/library/loans"] = "YYSS",
+        ["POST /api/school/library/loans/{id:guid}/return"] = "YYSS",
+        ["PUT /api/school/library/loans/{id:guid}/fine"] = "YYSS",
 
 
         ["GET /api/school/assignments"] = "YYNS", // subject teacher or leadership; the bursar is refused before the class subject is looked up

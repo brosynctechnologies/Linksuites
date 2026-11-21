@@ -7,7 +7,9 @@ namespace Saas.Application.School;
 
 public sealed record StaffDto(
     Guid StaffId, Guid MembershipId, Guid UserId, string FullName, string Email, MemberRole Role,
-    string JobTitle, string? StaffNo, string? Phone, bool IsYou);
+    string JobTitle, string? StaffNo, string? Phone, bool IsYou, bool IsLibrarian = false, bool IsHouseMaster = false);
+/// <summary>Duties leadership gives a member on top of their role: the library, and deciding exeat requests.</summary>
+public sealed record SaveStaffDutiesRequest(bool IsLibrarian, bool IsHouseMaster);
 public sealed record SaveStaffRequest(string JobTitle, string? StaffNo, string? Phone);
 public sealed record SetClassTeacherRequest(Guid? StaffId);
 public sealed record SetSubjectTeacherRequest(Guid? StaffId);
@@ -15,7 +17,7 @@ public sealed record MyClassDto(Guid ClassId, string ClassName);
 public sealed record MyClassSubjectDto(Guid ClassSubjectId, Guid ClassId, string ClassName, Guid SubjectId, string SubjectName, string SubjectCode);
 public sealed record MyClassesDto(IReadOnlyList<MyClassDto> ClassTeacherOf, IReadOnlyList<MyClassSubjectDto> Subjects);
 /// <summary>The signed-in member: role, job title and staff profile id (null when they have no profile).</summary>
-public sealed record StaffMeDto(MemberRole Role, string JobTitle, Guid? StaffId);
+public sealed record StaffMeDto(MemberRole Role, string JobTitle, Guid? StaffId, bool IsLibrarian = false, bool IsHouseMaster = false);
 
 /// <summary>
 /// Staff profiles and teaching assignments. Every member of the school has exactly one profile, created when the membership
@@ -116,6 +118,18 @@ public sealed class StaffService(IAppDbContext db, ITenantContext tenant, ICurre
         return ToDto(member, profile);
     }
 
+    /// <summary>Leadership gives or takes the librarian and house master duties. The member keeps their role.</summary>
+    public async Task<StaffDto> UpdateDutiesAsync(Guid membershipId, SaveStaffDutiesRequest r, CancellationToken ct)
+    {
+        await EnsureProfilesAsync(ct);
+        var member = await db.Memberships.Include(m => m.User).FirstOrDefaultAsync(m => m.Id == membershipId, ct) ?? throw new NotFoundException("Staff member");
+        var profile = await db.StaffProfiles.FirstAsync(p => p.MembershipId == membershipId, ct);
+        profile.IsLibrarian = r.IsLibrarian;
+        profile.IsHouseMaster = r.IsHouseMaster;
+        await db.SaveChangesAsync(ct);
+        return ToDto(member, profile);
+    }
+
     // ---------- Teaching assignments ----------
 
     public async Task<ClassDto> SetClassTeacherAsync(Guid classId, SetClassTeacherRequest r, CancellationToken ct)
@@ -153,8 +167,8 @@ public sealed class StaffService(IAppDbContext db, ITenantContext tenant, ICurre
         var userId = user.UserId ?? throw new ForbiddenException("Sign in with your school account first.");
         var profile = await db.StaffProfiles.AsNoTracking()
             .Where(p => p.UserId == userId && db.Memberships.Any(m => m.Id == p.MembershipId && m.Status == MembershipStatus.Active))
-            .Select(p => new { p.Id, p.JobTitle }).FirstOrDefaultAsync(ct);
-        return new StaffMeDto(role, profile?.JobTitle ?? DefaultJobTitle(role), profile?.Id);
+            .Select(p => new { p.Id, p.JobTitle, p.IsLibrarian, p.IsHouseMaster }).FirstOrDefaultAsync(ct);
+        return new StaffMeDto(role, profile?.JobTitle ?? DefaultJobTitle(role), profile?.Id, profile?.IsLibrarian == true, profile?.IsHouseMaster == true);
     }
 
     public async Task<MyClassesDto> MyClassesAsync(CancellationToken ct)
@@ -179,5 +193,5 @@ public sealed class StaffService(IAppDbContext db, ITenantContext tenant, ICurre
     }
 
     private StaffDto ToDto(Membership m, StaffProfile p) =>
-        new(p.Id, m.Id, m.UserId, m.User!.FullName, m.User.Email!, m.Role, p.JobTitle, p.StaffNo, p.Phone, m.UserId == user.UserId);
+        new(p.Id, m.Id, m.UserId, m.User!.FullName, m.User.Email!, m.Role, p.JobTitle, p.StaffNo, p.Phone, m.UserId == user.UserId, p.IsLibrarian, p.IsHouseMaster);
 }

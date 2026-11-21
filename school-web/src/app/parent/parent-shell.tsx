@@ -6,6 +6,7 @@ import type { ComponentType, ReactNode, SVGProps } from "react";
 import { AccountIcon, HomeIcon, LogoutIcon, MoreIcon } from "@/components/icons";
 import { AnnouncementIcon, MessageIcon, NotificationBell } from "@/components/notification-bell";
 import { Wordmark } from "@/components/site-chrome";
+import { BusIcon, HostelIcon, LibraryIcon } from "@/components/ops-icons";
 import { cx } from "@/components/ui";
 import { logout } from "@/lib/api";
 import { firstName, lastSchoolSlug, useAuth } from "@/lib/auth";
@@ -28,6 +29,9 @@ const NAV: NavItem[] = [
   { href: "/parent/timetable", label: "Timetable", icon: TimetableIcon },
   { href: "/parent/exams", label: "Exams", icon: ExamsIcon },
   { href: "/parent/assignments", label: "Homework", icon: HomeworkIcon },
+  { href: "/parent/library", label: "Library", icon: LibraryIcon },
+  { href: "/parent/transport", label: "Transport", icon: BusIcon },
+  { href: "/parent/hostel", label: "Hostel", icon: HostelIcon },
   { href: "/parent/account", label: "Account", icon: AccountIcon },
 ];
 

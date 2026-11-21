@@ -56,6 +56,8 @@ public static class SchoolEndpoints
         // Staff: Owner and Admin manage them; every member sees their own classes.
         school.MapGet("/staff", (StaffService s, CancellationToken ct) => s.ListAsync(ct)).RequireAuthorization(admin);
         school.MapPut("/staff/{membershipId:guid}", (Guid membershipId, SaveStaffRequest r, StaffService s, CancellationToken ct) => s.UpdateAsync(membershipId, r, ct)).RequireAuthorization(admin);
+        // Duties on top of the role: librarian and house master.
+        school.MapPut("/staff/{membershipId:guid}/duties", (Guid membershipId, SaveStaffDutiesRequest r, StaffService s, CancellationToken ct) => s.UpdateDutiesAsync(membershipId, r, ct)).RequireAuthorization(admin);
         school.MapPut("/classes/{id:guid}/class-teacher", (Guid id, SetClassTeacherRequest r, StaffService s, CancellationToken ct) => s.SetClassTeacherAsync(id, r, ct)).RequireAuthorization(admin);
         school.MapPut("/class-subjects/{id:guid}/teacher", (Guid id, SetSubjectTeacherRequest r, StaffService s, CancellationToken ct) => s.SetSubjectTeacherAsync(id, r, ct)).RequireAuthorization(admin);
         school.MapGet("/my-classes", (StaffService s, CancellationToken ct) => s.MyClassesAsync(ct));
@@ -154,6 +156,21 @@ public static class SchoolEndpoints
         school.MapGet("/students/{id:guid}/subject-attendance", (Guid id, Guid? termId, SubjectAttendanceService s, CancellationToken ct) => s.StudentAsync(id, termId, ct));
         school.MapGet("/settings/subject-attendance", (SubjectAttendanceService s, CancellationToken ct) => s.GetSettingsAsync(ct)).RequireAuthorization(admin);
         school.MapPut("/settings/subject-attendance", (SubjectAttendanceSettingsRequest r, SubjectAttendanceService s, CancellationToken ct) => s.SetSettingsAsync(r, ct)).RequireAuthorization(admin);
+
+        // Library: the librarian (a duty leadership gives a member) or leadership; anyone else is refused before anything is looked up.
+        // Fines on students' loans go on the student's invoice under the managed "Library fines" item.
+        school.MapGet("/library/books", (string? q, LibraryService s, CancellationToken ct) => s.ListBooksAsync(q, ct));
+        school.MapPost("/library/books", (SaveLibraryBookRequest r, LibraryService s, CancellationToken ct) => s.CreateBookAsync(r, ct));
+        school.MapGet("/library/books/{id:guid}", (Guid id, LibraryService s, CancellationToken ct) => s.GetBookAsync(id, ct));
+        school.MapPut("/library/books/{id:guid}", (Guid id, SaveLibraryBookRequest r, LibraryService s, CancellationToken ct) => s.UpdateBookAsync(id, r, ct));
+        school.MapDelete("/library/books/{id:guid}", async (Guid id, LibraryService s, CancellationToken ct) => { await s.DeleteBookAsync(id, ct); return Results.NoContent(); });
+        school.MapPost("/library/books/{id:guid}/copies", (Guid id, AddLibraryCopyRequest r, LibraryService s, CancellationToken ct) => s.AddCopyAsync(id, r, ct));
+        school.MapPut("/library/copies/{id:guid}", (Guid id, SaveLibraryCopyRequest r, LibraryService s, CancellationToken ct) => s.UpdateCopyAsync(id, r, ct));
+        school.MapGet("/library/borrowers", (string? q, LibraryService s, CancellationToken ct) => s.BorrowersAsync(q, ct));
+        school.MapGet("/library/loans", (string? status, Guid? studentId, LibraryService s, CancellationToken ct) => s.ListLoansAsync(status, studentId, ct));
+        school.MapPost("/library/loans", (LendRequest r, LibraryService s, CancellationToken ct) => s.LendAsync(r, ct));
+        school.MapPost("/library/loans/{id:guid}/return", (Guid id, ReturnLoanRequest? r, LibraryService s, CancellationToken ct) => s.ReturnAsync(id, r ?? new(null, null), ct));
+        school.MapPut("/library/loans/{id:guid}/fine", (Guid id, LibraryFineRequest r, LibraryService s, CancellationToken ct) => s.SetFineAsync(id, r, ct));
 
         // Trait ratings: the class teacher of the child's class, or leadership. The bursar is refused before the student is looked up.
         school.MapGet("/students/{id:guid}/traits", (Guid id, Guid? termId, TraitKind? kind, TraitService s, CancellationToken ct) => s.GetRatingsAsync(id, termId, kind, ct));

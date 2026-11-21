@@ -287,6 +287,9 @@ export interface StaffDto {
   staffNo: string | null;
   phone: string | null;
   isYou: boolean;
+  /** Duties on top of the role: runs the library; decides exeat requests. */
+  isLibrarian: boolean;
+  isHouseMaster: boolean;
 }
 
 // ---- Students ----
