@@ -52,6 +52,7 @@ export const NAV: NavGroup[] = [
     label: "Moderation",
     items: [
       { href: "/moderation/listings", label: "Listings", icon: HomeIcon, area: "moderation", queue: "listings" },
+      { href: "/moderation/projects", label: "Projects", icon: BuildingIcon, area: "moderation" },
       { href: "/moderation/courses", label: "Courses", icon: BookIcon, area: "moderation", queue: "courses" },
       { href: "/moderation/verifications", label: "Verifications", icon: BadgeIcon, area: "moderation", queue: "verifications" },
       { href: "/moderation/reports", label: "Reports", icon: FlagIcon, area: "moderation", queue: "reports" },
