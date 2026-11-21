@@ -189,6 +189,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
     public DbSet<Boost> Boosts => Set<Boost>();
     public DbSet<StayBlock> StayBlocks => Set<StayBlock>();
     public DbSet<Stay> Stays => Set<Stay>();
+    public DbSet<DevelopmentProject> DevelopmentProjects => Set<DevelopmentProject>();
+    public DbSet<ProjectMedia> ProjectMedia => Set<ProjectMedia>();
     public DbSet<Saas.Domain.Care.ClinicProfile> ClinicProfiles => Set<Saas.Domain.Care.ClinicProfile>();
     public DbSet<Saas.Domain.Care.CareStaffProfile> CareStaffProfiles => Set<Saas.Domain.Care.CareStaffProfile>();
     public DbSet<Saas.Domain.Care.PriceItem> PriceItems => Set<Saas.Domain.Care.PriceItem>();
@@ -996,6 +998,26 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
             e.Property(x => x.Point).HasColumnType("geography (point, 4326)");
             e.HasMany(x => x.Costs).WithOne().HasForeignKey(c => c.ListingId).OnDelete(DeleteBehavior.Cascade);
             e.HasMany(x => x.Amenities).WithOne().HasForeignKey(a => a.ListingId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.TourId).HasMaxLength(40);
+            e.Property(x => x.VideoId).HasMaxLength(40);
+            // Deleting a project unlinks its listings; the listings stay.
+            e.HasOne<DevelopmentProject>().WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.SetNull);
+            e.HasIndex(x => new { x.ProjectId, x.Status });
+        });
+        b.Entity<DevelopmentProject>(e =>
+        {
+            e.HasIndex(x => new { x.TenantId, x.Slug }).IsUnique();
+            e.HasIndex(x => new { x.Status, x.LocationId });
+            e.Property(x => x.Point).HasColumnType("geography (point, 4326)");
+            e.Property(x => x.Phases).HasColumnType("jsonb").HasConversion(JsonConverter<List<ProjectPhase>>(), JsonComparer<List<ProjectPhase>>());
+            e.Property(x => x.HouseTypes).HasColumnType("jsonb").HasConversion(JsonConverter<List<ProjectHouseType>>(), JsonComparer<List<ProjectHouseType>>());
+            e.Property(x => x.PaymentPlans).HasColumnType("jsonb").HasConversion(JsonConverter<List<ProjectPaymentPlan>>(), JsonComparer<List<ProjectPaymentPlan>>());
+        });
+        b.Entity<ProjectMedia>(e =>
+        {
+            e.HasOne<DevelopmentProject>().WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => new { x.ProjectId, x.Position });
+            e.HasIndex(x => new { x.Status, x.CreatedAt });
         });
         b.Entity<ListingAmenity>().HasIndex(x => new { x.ListingId, x.AmenityId }).IsUnique();
         b.Entity<ListingMedia>(e =>
@@ -1004,7 +1026,11 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
             e.HasIndex(x => x.Phash);
             e.HasIndex(x => new { x.Status, x.CreatedAt });
         });
-        b.Entity<Enquiry>().HasIndex(x => new { x.TenantId, x.Status, x.CreatedAt });
+        b.Entity<Enquiry>(e =>
+        {
+            e.HasIndex(x => new { x.TenantId, x.Status, x.CreatedAt });
+            e.ToTable(t => t.HasCheckConstraint("ck_enquiries_subject", "(listing_id IS NULL) <> (project_id IS NULL)"));
+        });
         b.Entity<InspectionSlot>().HasIndex(x => new { x.AgentProfileId, x.Weekday });
         b.Entity<Inspection>(e =>
         {

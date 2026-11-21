@@ -195,6 +195,8 @@ public interface IAppDbContext
     DbSet<Boost> Boosts { get; }
     DbSet<StayBlock> StayBlocks { get; }
     DbSet<Stay> Stays { get; }
+    DbSet<DevelopmentProject> DevelopmentProjects { get; }
+    DbSet<ProjectMedia> ProjectMedia { get; }
 
     // CareLink
     DbSet<Saas.Domain.Care.ClinicProfile> ClinicProfiles { get; }

@@ -9118,6 +9118,125 @@ namespace Saas.Infrastructure.Persistence.Migrations
                     b.ToTable("boosts", (string)null);
                 });
 
+            modelBuilder.Entity("Saas.Domain.Property.DevelopmentProject", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Address")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("address");
+
+                    b.Property<Guid>("AgentProfileId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("agent_profile_id");
+
+                    b.Property<string>("BrochureFileName")
+                        .HasColumnType("text")
+                        .HasColumnName("brochure_file_name");
+
+                    b.Property<string>("BrochureKey")
+                        .HasColumnType("text")
+                        .HasColumnName("brochure_key");
+
+                    b.Property<string>("BrochureUrl")
+                        .HasColumnType("text")
+                        .HasColumnName("brochure_url");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("currency");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("description");
+
+                    b.Property<string>("HouseTypes")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("house_types");
+
+                    b.Property<Guid>("LocationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("location_id");
+
+                    b.Property<string>("ModerationNote")
+                        .HasColumnType("text")
+                        .HasColumnName("moderation_note");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.Property<string>("PaymentPlans")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("payment_plans");
+
+                    b.Property<string>("Phases")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("phases");
+
+                    b.Property<Point>("Point")
+                        .HasColumnType("geography (point, 4326)")
+                        .HasColumnName("point");
+
+                    b.Property<DateTimeOffset?>("PublishedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("published_at");
+
+                    b.Property<string>("Slug")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("slug");
+
+                    b.Property<string>("Stage")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("stage");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset?>("SubmittedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("submitted_at");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_development_projects");
+
+                    b.HasIndex("Status", "LocationId")
+                        .HasDatabaseName("ix_development_projects_status_location_id");
+
+                    b.HasIndex("TenantId", "Slug")
+                        .IsUnique()
+                        .HasDatabaseName("ix_development_projects_tenant_id_slug");
+
+                    b.ToTable("development_projects", (string)null);
+                });
+
             modelBuilder.Entity("Saas.Domain.Property.Enquiry", b =>
                 {
                     b.Property<Guid>("Id")
@@ -9136,7 +9255,7 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("email");
 
-                    b.Property<Guid>("ListingId")
+                    b.Property<Guid?>("ListingId")
                         .HasColumnType("uuid")
                         .HasColumnName("listing_id");
 
@@ -9154,6 +9273,10 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("phone");
+
+                    b.Property<Guid?>("ProjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("project_id");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -9179,7 +9302,10 @@ namespace Saas.Infrastructure.Persistence.Migrations
                     b.HasIndex("TenantId", "Status", "CreatedAt")
                         .HasDatabaseName("ix_enquiries_tenant_id_status_created_at");
 
-                    b.ToTable("enquiries", (string)null);
+                    b.ToTable("enquiries", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_enquiries_subject", "(listing_id IS NULL) <> (project_id IS NULL)");
+                        });
                 });
 
             modelBuilder.Entity("Saas.Domain.Property.Inspection", b =>
@@ -9416,6 +9542,10 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(30)")
                         .HasColumnName("price_period");
 
+                    b.Property<Guid?>("ProjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("project_id");
+
                     b.Property<Guid>("PropertyTypeId")
                         .HasColumnType("uuid")
                         .HasColumnName("property_type_id");
@@ -9466,6 +9596,16 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("top_until");
 
+                    b.Property<string>("TourId")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("tour_id");
+
+                    b.Property<string>("TourProvider")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("tour_provider");
+
                     b.Property<string>("TourUrl")
                         .HasColumnType("text")
                         .HasColumnName("tour_url");
@@ -9473,6 +9613,16 @@ namespace Saas.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
+
+                    b.Property<string>("VideoId")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("video_id");
+
+                    b.Property<string>("VideoProvider")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("video_provider");
 
                     b.Property<string>("VideoUrl")
                         .HasColumnType("text")
@@ -9489,6 +9639,9 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_listings_point");
 
                     NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Point"), "gist");
+
+                    b.HasIndex("ProjectId", "Status")
+                        .HasDatabaseName("ix_listings_project_id_status");
 
                     b.HasIndex("Status", "ExpiresAt")
                         .HasDatabaseName("ix_listings_status_expires_at");
@@ -9866,6 +10019,95 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_locations_parent_id_position");
 
                     b.ToTable("locations", (string)null);
+                });
+
+            modelBuilder.Entity("Saas.Domain.Property.ProjectMedia", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Caption")
+                        .HasColumnType("text")
+                        .HasColumnName("caption");
+
+                    b.Property<string>("CardUrl")
+                        .HasColumnType("text")
+                        .HasColumnName("card_url");
+
+                    b.Property<DateTimeOffset?>("ClaimedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("claimed_at");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Error")
+                        .HasColumnType("text")
+                        .HasColumnName("error");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("file_name");
+
+                    b.Property<string>("FullUrl")
+                        .HasColumnType("text")
+                        .HasColumnName("full_url");
+
+                    b.Property<int>("Height")
+                        .HasColumnType("integer")
+                        .HasColumnName("height");
+
+                    b.Property<string>("OriginalKey")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("original_key");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer")
+                        .HasColumnName("position");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("project_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("ThumbUrl")
+                        .HasColumnType("text")
+                        .HasColumnName("thumb_url");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<int>("Width")
+                        .HasColumnType("integer")
+                        .HasColumnName("width");
+
+                    b.HasKey("Id")
+                        .HasName("pk_project_media");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_project_media_tenant_id");
+
+                    b.HasIndex("ProjectId", "Position")
+                        .HasDatabaseName("ix_project_media_project_id_position");
+
+                    b.HasIndex("Status", "CreatedAt")
+                        .HasDatabaseName("ix_project_media_status_created_at");
+
+                    b.ToTable("project_media", (string)null);
                 });
 
             modelBuilder.Entity("Saas.Domain.Property.PropertyType", b =>
@@ -15800,6 +16042,16 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_boosts_tenants_tenant_id");
                 });
 
+            modelBuilder.Entity("Saas.Domain.Property.DevelopmentProject", b =>
+                {
+                    b.HasOne("Saas.Domain.Core.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_development_projects_tenants_tenant_id");
+                });
+
             modelBuilder.Entity("Saas.Domain.Property.Enquiry", b =>
                 {
                     b.HasOne("Saas.Domain.Core.Tenant", null)
@@ -15832,6 +16084,12 @@ namespace Saas.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Saas.Domain.Property.Listing", b =>
                 {
+                    b.HasOne("Saas.Domain.Property.DevelopmentProject", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_listings_development_projects_project_id");
+
                     b.HasOne("Saas.Domain.Core.Tenant", null)
                         .WithMany()
                         .HasForeignKey("TenantId")
@@ -15902,6 +16160,23 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_listing_stats_tenants_tenant_id");
+                });
+
+            modelBuilder.Entity("Saas.Domain.Property.ProjectMedia", b =>
+                {
+                    b.HasOne("Saas.Domain.Property.DevelopmentProject", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_project_media_development_projects_project_id");
+
+                    b.HasOne("Saas.Domain.Core.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_project_media_tenants_tenant_id");
                 });
 
             modelBuilder.Entity("Saas.Domain.Property.Stay", b =>

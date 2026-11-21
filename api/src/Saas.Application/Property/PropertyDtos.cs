@@ -12,7 +12,7 @@ public sealed record ShortLetInput(long CleaningFeeMinor, int MinNights, int Max
 public sealed record SaveListingRequest(
     string Title, string? Description, ListingPurpose Purpose, Guid PropertyTypeId, Guid LocationId, string? Address, double Lat, double Lng,
     long PriceMinor, PricePeriod PricePeriod, int Bedrooms, int Bathrooms, int Toilets, int? SizeSqm, bool Furnished, string? TourUrl, string? VideoUrl,
-    IReadOnlyList<CostInput>? Costs, IReadOnlyList<Guid>? AmenityIds, ShortLetInput? ShortLet, Guid? AgentProfileId = null);
+    IReadOnlyList<CostInput>? Costs, IReadOnlyList<Guid>? AmenityIds, ShortLetInput? ShortLet, Guid? AgentProfileId = null, Guid? ProjectId = null);
 
 public sealed record SetListingStatusRequest(ListingStatus Status);
 
@@ -27,7 +27,7 @@ public sealed record StudioListingDto(
     bool Furnished, string? TourUrl, string? VideoUrl, ListingStatus Status, string? ModerationNote, DateTimeOffset? PublishedAt,
     DateTimeOffset? ExpiresAt, DateTimeOffset? FeaturedUntil, DateTimeOffset? TopUntil, int ViewsCount, IReadOnlyList<CostDto> Costs,
     IReadOnlyList<Guid> AmenityIds, ShortLetDto? ShortLet, long MoveInTotalMinor, Guid AgentProfileId, string PublicUrl,
-    IReadOnlyList<ListingMediaDto> Media, DateTimeOffset CreatedAt, DateTimeOffset? UpdatedAt);
+    IReadOnlyList<ListingMediaDto> Media, DateTimeOffset CreatedAt, DateTimeOffset? UpdatedAt, Guid? ProjectId = null);
 
 public sealed record StudioListingSummaryDto(Guid Id, string Title, string Slug, ListingPurpose Purpose, ListingStatus Status, long PriceMinor,
     string Currency, PricePeriod PricePeriod, string AreaName, string? CoverUrl, int ViewsCount, DateTimeOffset? ExpiresAt,
@@ -61,6 +61,11 @@ public sealed class SaveListingRequestValidator : AbstractValidator<SaveListingR
         RuleFor(x => x.SizeSqm).InclusiveBetween(1, 1_000_000).When(x => x.SizeSqm is not null);
         RuleFor(x => x.TourUrl).Must(BeHttpUrl).When(x => !string.IsNullOrWhiteSpace(x.TourUrl)).WithMessage("Use a full https:// link.");
         RuleFor(x => x.VideoUrl).Must(BeHttpUrl).When(x => !string.IsNullOrWhiteSpace(x.VideoUrl)).WithMessage("Use a full https:// link.");
+        // A link on YouTube, Vimeo or Matterport must point at a video or tour, so it can play on the listing page.
+        RuleFor(x => x.TourUrl).MaximumLength(500).Must(u => TourLinks.Parse(u).Error is null)
+            .WithMessage(x => TourLinks.Parse(x.TourUrl).Error!).When(x => !string.IsNullOrWhiteSpace(x.TourUrl));
+        RuleFor(x => x.VideoUrl).MaximumLength(500).Must(u => TourLinks.Parse(u).Error is null)
+            .WithMessage(x => TourLinks.Parse(x.VideoUrl).Error!).When(x => !string.IsNullOrWhiteSpace(x.VideoUrl));
         RuleFor(x => x.Costs).Must(c => c is null || c.Count <= 10).WithMessage("Add up to 10 costs.");
         RuleForEach(x => x.Costs).ChildRules(c =>
         {

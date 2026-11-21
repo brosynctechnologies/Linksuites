@@ -157,6 +157,8 @@ public sealed class PropertyAdminService(IAppDbContext db, PropertyCore core, Lo
             var reported = await db.ListingReports.Where(x => x.Status == ReportStatus.Open).Select(x => x.ListingId).Distinct().ToListAsync(ct);
             foreach (var listing in waiting.Where(l => !flagged.Contains(l.Id) && !reported.Contains(l.Id)))
                 await core.ActivateAsync(listing, ct);
+            foreach (var project in await db.DevelopmentProjects.Where(p => p.Status == ProjectStatus.Pending).ToListAsync(ct))
+                ProjectService.Activate(project, core.Now);
         }
         if (await core.OwnerEmailAsync(tenantId, ct) is { } owner)
             notifications.Email(owner, r.Approve ? "verification.approved" : "verification.rejected", new()

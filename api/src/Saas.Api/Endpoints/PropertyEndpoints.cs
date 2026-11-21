@@ -47,6 +47,15 @@ public static class PropertyEndpoints
         pub.MapGet("/listings/{id:guid}/availability", (Guid id, DateOnly? from, DateOnly? to, StayService s, CancellationToken ct) =>
             s.AvailabilityAsync(id, from, to, ct));
         pub.MapPost("/listings/{id:guid}/stay-quote", (Guid id, StayRequest r, StayService s, CancellationToken ct) => s.QuoteAsync(id, r, ct));
+        // Developer project pages (live projects only).
+        pub.MapGet("/projects", (string? location, int? page, int? pageSize, PublicProjectService s, CancellationToken ct) =>
+            s.ListAsync(location, page ?? 1, pageSize ?? 24, ct));
+        pub.MapGet("/projects/{agency}/{project}", (string agency, string project, PublicProjectService s, CancellationToken ct) => s.GetAsync(agency, project, ct));
+        pub.MapPost("/projects/{id:guid}/enquiries", async (Guid id, EnquiryRequest r, LeadService s, CancellationToken ct) =>
+        {
+            await s.SendProjectAsync(id, r, ct);
+            return Results.NoContent();
+        }).Validate<EnquiryRequest>().RequireRateLimiting(RateLimits.PublicWrite);
         pub.MapGet("/listings/{id:guid}/inspection-times", (Guid id, InspectionService s, CancellationToken ct) => s.TimesAsync(id, ct));
 
         // Signed-in seekers (any account).
@@ -132,6 +141,36 @@ public static class PropertyEndpoints
             return Results.NoContent();
         });
 
+        // Developer projects: the plan's "projects" limit applies (free plans have none).
+        var projects = studio.MapGroup("/projects").WritableBy(editors);
+        projects.MapGet("/", (ProjectService s, CancellationToken ct) => s.ListAsync(ct));
+        projects.MapPost("/", (SaveProjectRequest r, ProjectService s, CancellationToken ct) => s.CreateAsync(r, ct)).Validate<SaveProjectRequest>();
+        projects.MapGet("/{id:guid}", (Guid id, ProjectService s, CancellationToken ct) => s.GetAsync(id, ct));
+        projects.MapPut("/{id:guid}", (Guid id, SaveProjectRequest r, ProjectService s, CancellationToken ct) => s.UpdateAsync(id, r, ct)).Validate<SaveProjectRequest>();
+        projects.MapDelete("/{id:guid}", async (Guid id, ProjectService s, CancellationToken ct) =>
+        {
+            await s.DeleteAsync(id, ct);
+            return Results.NoContent();
+        });
+        projects.MapPost("/{id:guid}/submit", (Guid id, ProjectService s, CancellationToken ct) => s.SubmitAsync(id, ct));
+        projects.MapPost("/{id:guid}/unpublish", (Guid id, ProjectService s, CancellationToken ct) => s.UnpublishAsync(id, ct));
+        projects.MapPost("/{id:guid}/media", (Guid id, IFormFile file, [Microsoft.AspNetCore.Mvc.FromForm] string? caption, ProjectService s, CancellationToken ct) =>
+                s.UploadPhotoAsync(id, file.ToUpload(), caption, ct))
+            .DisableAntiforgery().WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(16 * 1024 * 1024));
+        projects.MapPut("/{id:guid}/media/order", async (Guid id, ReorderRequest r, ProjectService s, CancellationToken ct) =>
+        {
+            await s.ReorderPhotosAsync(id, r, ct);
+            return Results.NoContent();
+        });
+        projects.MapDelete("/{id:guid}/media/{mediaId:guid}", async (Guid id, Guid mediaId, ProjectService s, CancellationToken ct) =>
+        {
+            await s.DeletePhotoAsync(id, mediaId, ct);
+            return Results.NoContent();
+        });
+        projects.MapPost("/{id:guid}/brochure", (Guid id, IFormFile file, ProjectService s, CancellationToken ct) => s.UploadBrochureAsync(id, file.ToUpload(), ct))
+            .DisableAntiforgery().WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(21 * 1024 * 1024));
+        projects.MapDelete("/{id:guid}/brochure", (Guid id, ProjectService s, CancellationToken ct) => s.DeleteBrochureAsync(id, ct));
+
         var leads = studio.MapGroup("").WritableBy(editors);
         leads.MapGet("/enquiries", (EnquiryStatus? status, LeadService s, CancellationToken ct) => s.InboxAsync(status, ct));
         leads.MapPost("/enquiries/{id:guid}/status", async (Guid id, SetEnquiryStatusRequest r, LeadService s, CancellationToken ct) =>
@@ -193,7 +232,13 @@ public static class PropertyEndpoints
             await s.DecideListingAsync(id, r, ct);
             return Results.NoContent();
         });
-        admin.MapGet("/verifications", (VerificationStatus? status, PropertyAdminService s, CancellationToken ct) => s.VerificationsAsync(status, ct));
+        admin.MapGet("/projects", (PublicProjectService s, CancellationToken ct) => s.ModerationAsync(ct));
+        admin.MapPost("/projects/{id:guid}/decision", async (Guid id, ProjectDecisionRequest r, PublicProjectService s, CancellationToken ct) =>
+        {
+            await s.DecideAsync(id, r, ct);
+            return Results.NoContent();
+        });
+        admin.MapGet("/verifications",(VerificationStatus? status, PropertyAdminService s, CancellationToken ct) => s.VerificationsAsync(status, ct));
         admin.MapGet("/verifications/{id:guid}/documents/{index:int}", async (Guid id, int index, PropertyAdminService s, CancellationToken ct) =>
         {
             var file = await s.DocumentAsync(id, index, ct);

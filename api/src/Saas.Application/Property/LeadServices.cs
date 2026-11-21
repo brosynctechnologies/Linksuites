@@ -10,11 +10,12 @@ namespace Saas.Application.Property;
 // Enquiries
 
 public sealed record EnquiryRequest(string Name, string Phone, string? Email, string? Message);
-public sealed record EnquiryDto(Guid Id, Guid ListingId, string ListingTitle, string Name, string Phone, string? Email, string Message,
-    EnquiryStatus Status, DateTimeOffset CreatedAt);
+/// <summary>A lead in the studio inbox. <c>ListingId</c> or <c>ProjectId</c> says what it is about; <c>ListingTitle</c> is that item's title.</summary>
+public sealed record EnquiryDto(Guid Id, Guid? ListingId, string ListingTitle, string Name, string Phone, string? Email, string Message,
+    EnquiryStatus Status, DateTimeOffset CreatedAt, Guid? ProjectId = null);
 public sealed record SetEnquiryStatusRequest(EnquiryStatus Status);
-public sealed record MyEnquiryDto(Guid Id, Guid ListingId, string ListingTitle, string ListingUrl, string AgencyName, string Message,
-    EnquiryStatus Status, DateTimeOffset CreatedAt);
+public sealed record MyEnquiryDto(Guid Id, Guid? ListingId, string ListingTitle, string ListingUrl, string AgencyName, string Message,
+    EnquiryStatus Status, DateTimeOffset CreatedAt, Guid? ProjectId = null);
 
 public sealed class EnquiryRequestValidator : AbstractValidator<EnquiryRequest>
 {
@@ -53,12 +54,40 @@ public sealed class LeadService(IAppDbContext db, ICurrentUser user, PropertyCor
         await db.AddListingStatAsync(listing.TenantId, listing.Id, StayService.Today(clock.GetUtcNow()), "enquiries", ct); // Lagos day
     }
 
+    /// <summary>A lead about a developer's live project, to the project's agent. Shown in the same inbox as listing enquiries.</summary>
+    public async Task SendProjectAsync(Guid projectId, EnquiryRequest r, CancellationToken ct)
+    {
+        var project = await db.DevelopmentProjects.IgnoreQueryFilters().AsNoTracking().FirstOrDefaultAsync(p => p.Id == projectId && p.Status == ProjectStatus.Active && db.Tenants.Any(t => t.Id == p.TenantId && t.Status == TenantStatus.Active), ct)
+            ?? throw new NotFoundException("Project");
+        core.UseTenantOf(project.TenantId);
+        var enquiry = new Enquiry
+        {
+            ProjectId = project.Id, AgentProfileId = project.AgentProfileId, UserId = user.UserId, Name = r.Name.Trim(), Phone = r.Phone.Trim(),
+            Email = string.IsNullOrWhiteSpace(r.Email) ? null : r.Email.Trim().ToLowerInvariant(), Message = r.Message?.Trim() ?? "",
+        };
+        db.Enquiries.Add(enquiry);
+        var agentEmail = await (from a in db.AgentProfiles join u in db.Users on a.UserId equals u.Id where a.Id == project.AgentProfileId select u.Email)
+            .FirstOrDefaultAsync(ct);
+        if (agentEmail is not null)
+            notifications.Email(agentEmail, "enquiry.new", new()
+            {
+                ["listing"] = project.Name, ["name"] = enquiry.Name, ["phone"] = enquiry.Phone, ["email"] = enquiry.Email ?? "",
+                ["message"] = enquiry.Message, ["link"] = $"{core.Web}/studio/enquiries",
+            }, project.TenantId);
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>Listing and project leads together; the title is the listing's or the project's. Leads about deleted items drop out.</summary>
     public async Task<IReadOnlyList<EnquiryDto>> InboxAsync(EnquiryStatus? status, CancellationToken ct) =>
         await (from e in db.Enquiries.AsNoTracking()
-               join l in db.Listings on e.ListingId equals l.Id
-               where status == null || e.Status == status
+               join l in db.Listings on e.ListingId equals l.Id into ls
+               from l in ls.DefaultIfEmpty()
+               join p in db.DevelopmentProjects on e.ProjectId equals p.Id into ps
+               from p in ps.DefaultIfEmpty()
+               where (status == null || e.Status == status) && (l != null || p != null)
                orderby e.CreatedAt descending
-               select new EnquiryDto(e.Id, l.Id, l.Title, e.Name, e.Phone, e.Email, e.Message, e.Status, e.CreatedAt)).Take(500).ToListAsync(ct);
+               select new EnquiryDto(e.Id, e.ListingId, l != null ? l.Title : p!.Name, e.Name, e.Phone, e.Email, e.Message, e.Status, e.CreatedAt, e.ProjectId))
+            .Take(500).ToListAsync(ct);
 
     public async Task SetStatusAsync(Guid id, SetEnquiryStatusRequest r, CancellationToken ct)
     {
@@ -71,13 +100,21 @@ public sealed class LeadService(IAppDbContext db, ICurrentUser user, PropertyCor
     {
         var me = user.UserId ?? throw new ForbiddenException();
         var rows = await (from e in db.Enquiries.IgnoreQueryFilters().AsNoTracking()
-                          join l in db.Listings.IgnoreQueryFilters() on e.ListingId equals l.Id
+                          join l in db.Listings.IgnoreQueryFilters() on e.ListingId equals l.Id into ls
+                          from l in ls.DefaultIfEmpty()
+                          join p in db.DevelopmentProjects.IgnoreQueryFilters() on e.ProjectId equals p.Id into ps
+                          from p in ps.DefaultIfEmpty()
                           join a in db.AgencyProfiles.IgnoreQueryFilters() on e.TenantId equals a.TenantId
-                          where e.UserId == me
+                          where e.UserId == me && (l != null || p != null)
                           orderby e.CreatedAt descending
-                          select new { E = e, l.Title, ListingSlug = l.Slug, AgencySlug = a.Slug, AgencyName = a.Name }).Take(200).ToListAsync(ct);
-        return rows.Select(x => new MyEnquiryDto(x.E.Id, x.E.ListingId, x.Title, core.ListingUrl(x.AgencySlug, x.ListingSlug), x.AgencyName,
-            x.E.Message, x.E.Status, x.E.CreatedAt)).ToList();
+                          select new
+                          {
+                              E = e, Title = l != null ? l.Title : p!.Name, Slug = l != null ? l.Slug : p!.Slug, IsProject = l == null,
+                              AgencySlug = a.Slug, AgencyName = a.Name,
+                          }).Take(200).ToListAsync(ct);
+        return rows.Select(x => new MyEnquiryDto(x.E.Id, x.E.ListingId, x.Title,
+            x.IsProject ? core.ProjectUrl(x.AgencySlug, x.Slug) : core.ListingUrl(x.AgencySlug, x.Slug), x.AgencyName,
+            x.E.Message, x.E.Status, x.E.CreatedAt, x.E.ProjectId)).ToList();
     }
 }
 

@@ -268,6 +268,10 @@ public static class EmailTemplates
                 $"Good news: {P("listing")} was approved and now appears in search.\n\nSee it in your studio: {P("link")}"),
             "listing.rejected" => ($"Changes needed before {P("listing")} can go live",
                 $"{P("listing")} wasn't approved yet.\n\nWhat to change: {P("note")}\n\nEdit it and submit it again: {P("link")}"),
+            "project.approved" => ($"{P("project")} is live",
+                $"Good news: the project page for {P("project")} was approved and is now public.\n\nSee it in your studio: {P("link")}"),
+            "project.rejected" => ($"Changes needed before {P("project")} can go live",
+                $"The project page for {P("project")} wasn't approved yet.\n\nWhat to change: {P("note")}\n\nEdit it and submit it again: {P("link")}"),
             "listing.hidden" => ($"{P("listing")} is hidden while we check reports",
                 $"Several people reported {P("listing")}, so it's hidden from search while a moderator checks it. " +
                 $"If it's already rented or sold, mark it so in your studio.\n\n{P("link")}"),
