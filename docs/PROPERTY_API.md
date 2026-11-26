@@ -21,20 +21,20 @@ Seeker routes (`/api/me/...`, bookings, reviews) accept any signed-in token. `GE
 
 ## Plans (`/api/billing`, product `property`)
 
-| Plan | Price/month | Live listings | Listing stays up | Views & lead stats | Team seats |
-|---|---|---|---|---|---|
-| Free | ₦0 | 3 | 30 days | — | 1 |
-| Pro | ₦10,000 | 30 | 60 days | ✓ | 3 |
-| Agency | ₦35,000 | unlimited | 60 days | ✓ | 10 |
+| Plan | Price/month | Live listings | Listing stays up | Views & lead stats | Team seats | Project pages |
+|---|---|---|---|---|---|---|
+| Free | ₦0 | 3 | 30 days | — | 1 | — |
+| Pro | ₦10,000 | 30 | 60 days | ✓ | 3 | 1 |
+| Agency | ₦35,000 | unlimited | 60 days | ✓ | 10 | 10 |
 
-"Live" counts Active + Pending. Limit keys: `listings`, `listing_expiry_days`, `listing_stats`, `team_seats`.
+"Live" counts Active + Pending. Limit keys: `listings`, `listing_expiry_days`, `listing_stats`, `team_seats`, `projects` (wave 4; project pages that are Active, Pending or Hidden).
 
 ## Enums
 
 - `ListingPurpose`: Rent, Sale, ShortLet. `PricePeriod`: Year, Month (rent), Total (sale), Night (short-let).
 - `ListingStatus`: Draft, Pending (moderation), Active, Expired, Rented, Sold, Rejected, Hidden (reported).
 - `CostKind`: AgencyFee, LegalFee, Caution, ServiceCharge, Other. A cost label containing "inspection" is refused (400).
-- `MediaStatus`: Processing, Ready, Failed. `AgencyKind`: Agency, Agent, Landlord. `LocationKind`: State, City, Area.
+- `MediaStatus`: Processing, Ready, Failed. `AgencyKind`: Agency, Agent, Landlord, Developer. `LocationKind`: State, City, Area.
 - `EnquiryStatus`: New, Replied, Closed. `InspectionStatus`: Requested, Confirmed, Done, Cancelled, NoShow.
 - `StayStatus`: Pending (held 15 min, unpaid), Confirmed, Completed, Cancelled, Expired. `StayCanceller`: Guest, Host.
 - `ReportReason`: Fake, AlreadyTaken, WrongPrice, Duplicate, Scam, Other. `VerificationStatus`: Pending, Approved, Rejected.
@@ -252,3 +252,73 @@ AdminVerificationDto { id, tenantId, agencyName, agencySlug, kind, status, licen
 - Instant saved searches are emailed when a matching listing first goes live; daily ones get one digest a day with new matches.
 - Confirmed viewings get a reminder 24 hours before. Unpaid stay holds free their dates after 15 minutes; stays complete on check-out day.
 - Host earnings (total − 10% commission) become available 24 hours after check-in and are paid out through the shared payout queue.
+- Project gallery photos go through the same photo processor (three sizes, watermark, original deleted), without the duplicate check.
+
+## Wave 4 (4d): video and 3D tours, developer project pages
+
+### Tours on listings
+
+- `tourUrl` / `videoUrl` on `SaveListingRequest` are read on save. A link on YouTube (`youtube.com/watch?v=`, `youtu.be/`, `/shorts/`,
+  `/embed/`, `/live/`, `youtube-nocookie.com`), Vimeo (`vimeo.com/{id}[/{hash}]`, `player.vimeo.com/video/{id}?h=`) or Matterport
+  (`my.matterport.com/show/?m={id}`, `matterport.com/discover/space/{id}`) is stored as provider + id and saved in canonical form
+  (e.g. `https://www.youtube.com/watch?v={id}`). Hosts match exactly (no suffix match), with no user info or port, and ids must match the
+  provider's format. A link on one of those hosts that isn't a video or tour (a channel, a home page) is a 400 on that field. Any other
+  https link is kept as a plain link and never embedded.
+- `ListingDetailDto` gains `tour` and `video`: `EmbedDto { provider: "YouTube" | "Vimeo" | "Matterport", id, embedUrl, watchUrl } | null`,
+  and `project: { id, name, slug, agencySlug } | null` (only when the linked project is live). `embedUrl` is always one of
+  `https://www.youtube-nocookie.com/embed/{id}`, `https://player.vimeo.com/video/{id}?dnt=1[&h={hash}]`, `https://my.matterport.com/show/?m={id}`.
+  Listings saved before wave 4 are read on the fly. The page shows a click-to-play poster (the listing's own photo; nothing loads from the
+  provider until play) and a link to `watchUrl`. The site sets no CSP; the iframe is sandboxed.
+
+### Developer projects
+
+`AgencyKind` gains `Developer`. Any agency on a plan with `projects` ≠ 0 can publish project pages; listings can link to one of the
+agency's own projects with `projectId` on `SaveListingRequest` (400 `projectId` for another agency's; PUT replaces it, so send it every
+time; deleting a project unlinks its listings). `StudioListingDto` gains `projectId`.
+
+Moderation follows listings: submitting goes live at once for a verified agency, otherwise the project waits (`Pending`) for a
+moderator; verifying an agency also releases its pending projects. Edits to a live project don't send it back for review.
+
+| Method | Path | Result |
+|---|---|---|
+| GET | `/api/projects?location=&page=1&pageSize=24` | `Paged<ProjectCardDto>` (live projects, verified developers first, then newest) |
+| GET | `/api/projects/{agencySlug}/{projectSlug}` | `ProjectDetailDto`; 404 unless live |
+| POST | `/api/projects/{id}/enquiries` `{ name, phone, email?, message? }` | 204; to the project's agent, same inbox and `enquiry.new` email as listing leads; 404 unless live |
+| GET | `/api/property/projects` | `StudioProjectSummaryDto[]` |
+| POST | `/api/property/projects` `SaveProjectRequest` | `StudioProjectDto` (Draft); 402 when the plan has no project pages |
+| GET/PUT/DELETE | `/api/property/projects/{id}` | `StudioProjectDto` / 204; another agency's project is 404 |
+| POST | `/api/property/projects/{id}/submit` | `StudioProjectDto` (Active or Pending); 402 over the plan's count; 400 `media` while a photo isn't Ready |
+| POST | `/api/property/projects/{id}/unpublish` | `StudioProjectDto` (back to Draft) |
+| POST | `/api/property/projects/{id}/media` multipart `file`, `caption?` | `ProjectMediaDto` (JPEG/PNG/WebP ≤ 15 MB, ≤ 40 photos) |
+| PUT | `/api/property/projects/{id}/media/order` `{ ids }` | 204 |
+| DELETE | `/api/property/projects/{id}/media/{mediaId}` | 204 |
+| POST | `/api/property/projects/{id}/brochure` multipart `file` | `StudioProjectDto`; a PDF (checked by its `%PDF-` header) ≤ 20 MB, public URL, replaces the old one |
+| DELETE | `/api/property/projects/{id}/brochure` | `StudioProjectDto` |
+| GET | `/api/admin/property/projects` | `ProjectModerationItemDto[]` (Pending and Hidden, oldest first) |
+| POST | `/api/admin/property/projects/{id}/decision` `{ approve, note? }` | 204; note required to reject; emails `project.approved` / `project.rejected`; 409 if approving would exceed the plan |
+
+```ts
+ProjectStatus = Draft | Pending | Active | Rejected | Hidden; ProjectStage = OffPlan | UnderConstruction | Completed | SoldOut
+PhaseStatus = Planned | UnderConstruction | Completed
+SaveProjectRequest { name ≤ 120, description? ≤ 8000, locationId (an Area), address?, lat?, lng? (both or neither, Nigeria), stage,
+  phases?: [{ name, status, completion? (free text, e.g. "Q4 2027"), description? }] (≤ 12),
+  houseTypes?: [{ name, bedrooms 0-20, sizeSqm?, priceMinor > 0, unitsAvailable? }] (≤ 20),
+  paymentPlans?: [{ name, depositPercent 0-100, months 0-120 (0 = outright), note? }] (≤ 10), agentProfileId? }
+StudioProjectDto { id, name, slug, description, locationId, address, lat, lng, stage, currency, phases, houseTypes, paymentPlans, brochureUrl,
+  brochureFileName, status, moderationNote, publishedAt, agentProfileId, publicUrl, media: ProjectMediaDto[], listingCount, createdAt, updatedAt }
+StudioProjectSummaryDto { id, name, slug, status, stage, areaName, coverUrl, houseTypeCount, fromPriceMinor, currency, listingCount, updatedAt }
+ProjectMediaDto { id, fileName, caption, thumbUrl, cardUrl, fullUrl, status, position, error }
+ProjectCardDto { id, name, slug, agencySlug, agencyName, verified, stage, areaName, cityName, coverUrl, fromPriceMinor, currency,
+  houseTypeCount, minBedrooms, maxBedrooms, publishedAt, updatedAt }
+ProjectDetailDto { id, name, slug, description, stage, breadcrumb, address, lat, lng, currency, fromPriceMinor, phases, houseTypes,
+  paymentPlans, photos: [{ thumbUrl, cardUrl, fullUrl, width, height, caption }], brochureUrl, agent: AgentCardDto, agency: AgencyCardDto,
+  listings: ListingCardDto[] (live listings linked to it), publishedAt, updatedAt }
+ProjectModerationItemDto { projectId, name, status, note, agencyName, agencySlug, agencyVerified, areaName, description, stage,
+  houseTypeCount, fromPriceMinor, currency, brochureUrl, photos: string[], submittedAt, publicUrl }
+// Enquiries: EnquiryDto and MyEnquiryDto gain projectId; listingId is null for a project lead and listingTitle is the project name.
+// MyEnquiryDto.listingUrl is the project page for project leads.
+```
+
+Web: `/projects` (index) and `/projects/{agency}/{slug}` (schema.org `Residence` with each house type as an `Accommodation` and its
+`Offer`, plus a breadcrumb) are in the sitemap; studio pages under `/studio/projects`; admin queue at `/moderation/projects`.
+The `projects` limit reached existing plans and subscription snapshots through the `PropertyWave4` migration (Free 0, Pro 1, Agency 10).

@@ -2,9 +2,9 @@
 // public: only PropertyLink's plan prices are kept off the site. Undefined fields drop out when serialised.
 
 import { APP_NAME, SITE_URL } from "./config";
-import { listingPath } from "./format";
+import { listingPath, projectPath } from "./format";
 import { purposePath } from "./search";
-import type { AgencyCardDto, AgentCardDto, ListingDetailDto, LocationDto } from "./types";
+import type { AgencyCardDto, AgentCardDto, ListingDetailDto, LocationDto, ProjectDetailDto } from "./types";
 
 const abs = (path: string) => `${SITE_URL}${path}`;
 const naira = (minor: number) => String(minor / 100);
@@ -74,6 +74,53 @@ export function listingJsonLd(l: ListingDetailDto) {
           { "@type": "ListItem", position: 1, name: purposeName, item: abs(base) },
           ...l.breadcrumb.map((b, i) => ({ "@type": "ListItem", position: i + 2, name: b.name, item: abs(`${base}/${b.slug}`) })),
           { "@type": "ListItem", position: l.breadcrumb.length + 2, name: l.title, item: url },
+        ],
+      },
+    ],
+  };
+}
+
+/**
+ * A developer's project page: the estate as a schema.org Residence (a Place) with its address and pin, each house type as an
+ * Accommodation inside it, offered by the developer from its price; plus the breadcrumb trail.
+ */
+export function projectJsonLd(p: ProjectDetailDto) {
+  const url = abs(projectPath(p.agency.slug, p.slug));
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Residence",
+        "@id": `${url}#estate`,
+        url,
+        name: p.name,
+        description: p.description ? p.description.slice(0, 500) : undefined,
+        image: p.photos.slice(0, 6).map((ph) => ph.fullUrl ?? ph.cardUrl).filter(Boolean),
+        address: postalAddress(p.breadcrumb, p.address),
+        geo: p.lat !== null && p.lng !== null ? { "@type": "GeoCoordinates", latitude: p.lat, longitude: p.lng } : undefined,
+        containsPlace: p.houseTypes.length
+          ? p.houseTypes.map((h) => ({
+              "@type": "Accommodation",
+              name: h.name,
+              numberOfBedrooms: h.bedrooms || undefined,
+              floorSize: h.sizeSqm ? { "@type": "QuantitativeValue", value: h.sizeSqm, unitCode: "MTK" } : undefined,
+              offers: {
+                "@type": "Offer",
+                url,
+                price: naira(h.priceMinor),
+                priceCurrency: p.currency,
+                businessFunction: "http://purl.org/goodrelations/v1#Sell",
+                availability: p.stage === "SoldOut" || h.unitsAvailable === 0 ? "https://schema.org/SoldOut" : p.stage === "Completed" ? "https://schema.org/InStock" : "https://schema.org/PreOrder",
+                offeredBy: agencyRef(p.agency),
+              },
+            }))
+          : undefined,
+      },
+      {
+        "@type": "BreadcrumbList",
+        itemListElement: [
+          { "@type": "ListItem", position: 1, name: "Projects", item: abs("/projects") },
+          { "@type": "ListItem", position: 2, name: p.name, item: url },
         ],
       },
     ],
