@@ -106,8 +106,15 @@ function EmailCode({
   const [sent, setSent] = useState(false);
   const [changedEmail, setChangedEmail] = useState(false);
   const [code, setCode] = useState("");
+  // "Text the code to my phone": the same code, sent by SMS to the account's phone number (the API always answers 204).
+  const [texted, setTexted] = useState(false);
   const { busy, error, run, setError } = submit;
   const request = () => run(async () => void (await api("/api/auth/otp/request", { method: "POST", body: { email: email.trim() }, auth: false })));
+  const textCode = () =>
+    run(async () => {
+      await api("/api/auth/otp/sms", { method: "POST", body: { email: email.trim(), ...(product ? { product } : {}) }, auth: false });
+      setTexted(true);
+    });
 
   if (!sent) {
     return (
@@ -187,6 +194,7 @@ function EmailCode({
           className="min-h-11 text-slate-600 hover:text-ink"
           onClick={() => {
             setSent(false);
+            setTexted(false);
             setChangedEmail(true);
             setCode("");
             setError(null);
@@ -195,6 +203,13 @@ function EmailCode({
           Change email
         </button>
       </div>
+      {texted ? (
+        <Notice>If your account has a phone number, we&apos;ve texted the code to it.</Notice>
+      ) : (
+        <button type="button" className={cx(linkClass, "min-h-11 text-sm")} disabled={busy} onClick={textCode}>
+          Didn&apos;t get the email? Text the code to my phone
+        </button>
+      )}
     </form>
   );
 }

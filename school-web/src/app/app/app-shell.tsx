@@ -58,6 +58,8 @@ const NAV: NavItem[] = [
   { href: "/app/settings/school", label: "School settings", icon: SettingsIcon, needs: "school.manage" },
   // Session and term dates, and moving to the next term: Owner and Admin.
   { href: "/app/settings/calendar", label: "Terms and dates", icon: SetupIcon, needs: "school.manage" },
+  // Absence texts and SMS credit: Owner and Admin (only the proprietor buys credit; the page decides).
+  { href: "/app/settings/sms", label: "Text messages", icon: MessageIcon, needs: "school.manage" },
   // Proprietor and principal see the plan; only the proprietor can pay (the page decides).
   { href: "/app/billing", label: "Plan and billing", icon: PlanIcon, needs: "billing.read" },
   { href: "/app/account", label: "Account", icon: AccountIcon },

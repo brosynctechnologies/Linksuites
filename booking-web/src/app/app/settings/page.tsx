@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRef, useState, type FormEvent } from "react";
 import { api, toApiError, upload, ApiError } from "@/lib/api";
 import { patchAuth, useAuth } from "@/lib/auth";
@@ -79,6 +80,15 @@ export default function SettingsPage() {
             <PaystackCard business={business} onChange={setData} readOnly={!canEdit} />
           </fieldset>
         </>
+      )}
+      {canEdit && (
+        <Card>
+          <SectionTitle>Text messages (SMS)</SectionTitle>
+          <p className="text-sm text-slate-600">Text customers a reminder before their appointment, paid from SMS credit.</p>
+          <Link href="/app/settings/sms" className={buttonClass("secondary", "mt-3")}>
+            Manage SMS
+          </Link>
+        </Card>
       )}
       <ChangePassword />
       <AccountActivity tz={business?.timezone} />

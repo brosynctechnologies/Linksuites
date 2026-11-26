@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { api, ApiError, toApiError, upload } from "@/lib/api";
 import { getAuth, patchAuth } from "@/lib/auth";
@@ -10,6 +11,7 @@ import {
   ApiErrorView,
   Button,
   ErrorBox,
+  buttonClass,
   FormSection,
   Input,
   Notice,
@@ -237,6 +239,11 @@ export default function SettingsPage() {
       {data && <SettingsForm key={data.id} store={data} onSaved={setData} />}
       <div className="mt-8 space-y-8">
         {data && <CustomDomainSection />}
+        <FormSection title="Text messages (SMS)" description="Text customers when their order changes, paid from SMS credit.">
+          <Link href="/dashboard/settings/sms" className={buttonClass("secondary")}>
+            Manage SMS
+          </Link>
+        </FormSection>
         <PushNotifications description="Get new orders on this phone as notifications, even when OrderLink is closed." />
         <ChangePassword />
         <AccountActivity />
