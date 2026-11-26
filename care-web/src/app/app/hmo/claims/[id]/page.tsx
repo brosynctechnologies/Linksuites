@@ -11,7 +11,7 @@ import { useAction } from "@/lib/mutate";
 import { canHandleHmo } from "@/lib/roles";
 import { useApi } from "@/lib/use-api";
 import { CLAIM_STATUS, NEXT_STATUS, monthLabel, type HmoClaimDto, type HmoClaimStatus } from "@/lib/types/hmo";
-import { ApiErrorView, Badge, Button, Card, ErrorBox, Input, NoAccess, Notice, PageHeader, PageLoader, SectionTitle, Select, Textarea, cx } from "@/components/ui";
+import { ApiErrorView, Badge, Button, Card, ErrorBox, Input, NoAccess, Notice, PageHeader, PageLoader, SectionTitle, Select, cx } from "@/components/ui";
 
 /**
  * Wave 4: one HMO claim (the cashier and the medical director). The encounters (patient, member number, date, diagnosis codes, covered

@@ -267,7 +267,6 @@ function HmoSplit({ bill, canEdit, onChanged }: { bill: BillDto; canEdit: boolea
                 </span>
                 <Input
                   label="HMO pays"
-                  srLabel={`HMO pays for ${l.description}`}
                   inputMode="decimal"
                   value={shares[l.id] ?? ""}
                   onChange={(e) => setShares((s) => ({ ...s, [l.id]: e.target.value }))}
