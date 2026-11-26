@@ -404,3 +404,10 @@ Wave 4 staff notices (in-app only):
 | `/portal/sign-in` | patients | Code (default) or password sign in, and new accounts. |
 | `/portal/invite/{token}` | patients | Public preview, then sign in and choose the relationship to accept. |
 | `/portal`, `/portal/record`, `/portal/results`, `/portal/access-log`, `/portal/bills`, `/portal/pay/return`, `/portal/appointments`, `/portal/contact`, `/portal/notifications` | patients | Guarded by `RequirePortalSession`: a customer session only. A staff or support session sees "You're signed in as staff". The chosen patient travels as `?patient={id}`. |
+
+## Paid SMS (Wave 4)
+
+Appointment reminders by SMS: when the clinic switches on `AppointmentReminder` on its SMS page (`/app/settings/sms`) and has credit,
+the day-before reminder also texts the patient's own phone: "{First} has an appointment at {clinic} tomorrow at {HH:mm}." Never the
+reason or any clinical detail; never to a deceased patient. Routes, pricing and quiet hours: `docs/PLATFORM_API.md`, "Paid SMS in the
+product apps".

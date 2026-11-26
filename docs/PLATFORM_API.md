@@ -390,6 +390,69 @@ Secrets are taken out before an error is stored or emailed (message, path and st
 `signature=` (query strings, connection strings, form bodies) and of the same names as JSON string fields. Each becomes `[redacted]`.
 Other values (`page=2`, `Username=app`) stay.
 
+### SMS (Finance; Wave 4)
+The admin console's SMS page. All four routes: Finance or SuperAdmin.
+- `GET /api/platform/sms` → `{ enabled, provider /* "Termii" | "Log" */, senderId, channel, priceMinor, providerBalance: { amount /* naira */,
+  currency } | null, providerBalanceError, last30Days: SmsTotals, allTime: SmsTotals, creditHeldMinor, topUpsLast30DaysMinor }` where
+  `SmsTotals = { sent, failed, refused, expired, queued, pages, chargedMinor, signInCodes }`. The balance is Termii's wallet
+  (`GET /api/get-balance`); when Termii can't be asked, `providerBalance` is null and the error says why.
+- `GET /api/platform/sms/businesses?q=&page=` → `Paged<{ tenantId, name, product, balanceMinor, enabledTypes, sentLast30Days, lastTopUpAt }>`
+  (businesses that have opened their SMS page; 50 a page, most credit first).
+- `GET /api/platform/sms/businesses/{id}/ledger` → the last 100 credit movements, newest first (see `SmsLedgerDto` below).
+- `POST /api/platform/sms/businesses/{id}/adjust { amountMinor /* signed, non-zero, up to ₦1,000,000 either way */, reason /* 10–300 */ }`
+  → the new `SmsLedgerDto` (kind `Adjustment`, naming the admin). 409 `sms_credit_negative` when it would take the credit below zero.
+  Audited as `sms.credit_adjusted` (before and after balance, amount, reason), in the same transaction as the ledger row.
+
+### Paid SMS in the product apps (`/api/sms`, Wave 4)
+
+One provider (Termii) for every product. A business buys prepaid credit in naira and switches on, per kind, the texts its product
+offers: OrderLink `OrderUpdate` (order confirmed, paid, delivered or cancelled, from the orders page), BookLink and CareLink
+`AppointmentReminder` (with the existing reminders; CareLink's text is the clinic and the time only), SchoolLink `AbsenceAlert`
+(with the absence email, to the primary guardian's phone). Texts go **in addition to** the email or WhatsApp link the product already
+makes; that is the fallback when a business has no credit or the switch is off. Sign-in codes by SMS are paid by the platform.
+
+Rules:
+- A text is queued with the business change (same SaveChanges) and sent by the `sms` job (every 15 s, one instance by advisory lock;
+  each text claimed Queued → Sending). It is **charged when first sent**: one SQL update `balance - cost` only where the balance stays
+  ≥ 0 (a check constraint backs it), so concurrent sends never overdraw; none left → status `Refused` ("No SMS credit left."). A
+  first check at queue time skips texts the business plainly can't pay for.
+- Price: `Sms:PriceMinor` per page. Pages: GSM-7 160 characters for one page, 153 a page after; any other character makes it UCS-2,
+  70 then 67 (an emoji counts 2). Typographic quotes, dashes and the ellipsis are swapped for plain ones first; a link is added only
+  when the whole text still fits one page; nothing is longer than 3 pages.
+- Quiet hours: business texts are not sent 21:00–07:00 Lagos; they wait for 07:00. Sign-in codes go at any hour.
+- Failures retry after 1, 5, 15 and 60 minutes; a 4xx from Termii (except 429) or a fifth failure ends it as `Failed` and the charge is
+  given back (ledger `Refund`). A text not sent before its expiry (24 h; a booking reminder: the appointment's start; a code: 10 min)
+  becomes `Expired` and costs nothing.
+- Below `Sms:LowBalancePages` pages of credit the owners get one email (`sms.low_balance`); it re-arms when credit is added.
+
+Routes (signed in; Owner and Admin; buying is Owner only):
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| GET | `/api/sms` | | `SmsOverviewDto` |
+| PUT | `/api/sms/settings` | `{ enabledTypes: SmsType[] }` (the rest switched off; 400 for a kind this product doesn't offer) | `SmsOverviewDto` |
+| GET | `/api/sms/messages?page=` | | `Paged<SmsMessageDto>` (50 a page) |
+| POST | `/api/sms/purchases` | `{ amountMinor }` (`Sms:MinTopUpMinor`–`MaxTopUpMinor`, default ₦1,000–₦500,000) | `{ purchaseId, authorizationUrl, amountMinor }`; 503 while SMS or online payment is off |
+| POST | `/api/sms/purchases/verify` | `{ reference }` | `{ id, reference, amountMinor, status: "Pending" \| "Paid", createdAt, paidAt }` |
+| POST | `/api/auth/otp/sms` | `{ email, product? }` (anonymous, OTP rate limit) | 204 always |
+
+```ts
+SmsOverviewDto { enabled, balanceMinor, currency, priceMinor, textsLeft, lowBalance, minTopUpMinor, maxTopUpMinor,
+  types: { type: SmsType, label, enabled }[], recent: SmsMessageDto[] /* last 30 */, ledger: SmsLedgerDto[] /* last 30 */ }
+SmsType = "AppointmentReminder" | "AbsenceAlert" | "OrderUpdate"   // "SignInCode" is platform-only
+SmsMessageDto { id, type, to, text, pages, costMinor, chargedMinor, status: "Queued"|"Sending"|"Sent"|"Failed"|"Refused"|"Expired",
+  error, createdAt, sentAt }
+SmsLedgerDto { id, kind: "TopUp"|"Send"|"Refund"|"Adjustment", amountMinor /* signed */, balanceAfterMinor, note, createdAt }
+```
+Buying credit works like a boost: reference `sms_…`, paid to the platform through the provider in Payment settings, returning to the
+app's SMS page (`/dashboard/settings/sms` in OrderLink, `/app/settings/sms` elsewhere) with `?reference=`. It is confirmed by that
+return check, the Paystack webhook, the OPay callback or the background re-check; the Pending → Paid flip and the credit are one
+transaction, so it is added once. A wrong amount adds nothing and emails Finance (`payments.mismatch`, kind "SMS credit").
+Bank transfer isn't offered for SMS credit (online only; Finance can add credit by hand for a business that paid another way).
+
+"SMS me the code" (`/api/auth/otp/sms`): a new 6-digit sign-in code (the same codes as the emailed ones, verified at the same routes)
+texted to the phone on the account, when SMS is on. It shares the 3-codes-per-10-minutes limit and allows 2 texts per account an hour;
+it never says whether the account or a phone exists.
+
 ### Admins (SuperAdmin)
 | Method | Path | Body | Returns |
 |---|---|---|---|

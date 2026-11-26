@@ -59,6 +59,10 @@ public sealed partial class NextReleaseRoleTableTests(ApiFixture api)
         ["GET /api/platform/transfers/"] = [Fin],
         ["POST /api/platform/transfers/{id:guid}/confirm"] = [Fin],
         ["POST /api/platform/transfers/{id:guid}/reject"] = [Fin],
+        ["GET /api/platform/sms/"] = [Fin],
+        ["GET /api/platform/sms/businesses"] = [Fin],
+        ["GET /api/platform/sms/businesses/{id:guid}/ledger"] = [Fin],
+        ["POST /api/platform/sms/businesses/{id:guid}/adjust"] = [Fin],
         ["GET /api/platform/errors/"] = [Sup],
         ["POST /api/platform/errors/{id:guid}/resolve"] = [Sup],
 
