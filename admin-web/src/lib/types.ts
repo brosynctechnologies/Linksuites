@@ -18,6 +18,60 @@ export interface Paged<T> {
   total: number;
 }
 
+/** Paid SMS (GET /api/platform/sms). Money in kobo; the provider balance is in naira as the provider reports it. */
+export interface SmsTotals {
+  sent: number;
+  failed: number;
+  refused: number;
+  expired: number;
+  queued: number;
+  pages: number;
+  chargedMinor: number;
+  signInCodes: number;
+}
+
+export interface SmsOverviewDto {
+  enabled: boolean;
+  provider: "Termii" | "Log" | string;
+  senderId: string | null;
+  channel: string | null;
+  priceMinor: number;
+  providerBalance: { amount: number; currency: string } | null;
+  providerBalanceError: string | null;
+  last30Days: SmsTotals;
+  allTime: SmsTotals;
+  /** Unspent credit across every business. */
+  creditHeldMinor: number;
+  topUpsLast30DaysMinor: number;
+}
+
+export interface SmsBusinessRow {
+  tenantId: string;
+  name: string;
+  product: string;
+  balanceMinor: number;
+  enabledTypes: string[];
+  sentLast30Days: number;
+  lastTopUpAt: string | null;
+}
+
+export type SmsLedgerKind = "TopUp" | "Send" | "Refund" | "Adjustment";
+
+export interface SmsLedgerRow {
+  id: string;
+  kind: SmsLedgerKind | string;
+  /** Signed: credit in is positive. */
+  amountMinor: number;
+  balanceAfterMinor: number;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface SmsAdjustRequest {
+  amountMinor: number;
+  reason: string;
+}
+
 export interface AdminUser {
   id: string;
   fullName: string;
