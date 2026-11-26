@@ -63,11 +63,15 @@ public sealed class RecordGuard(
         public const string Lab = "lab";
         /// <summary>Wave 4: one prescription opened to dispense it (its drugs and quantities; never the rest of the record).</summary>
         public const string Dispensing = "dispensing";
+        /// <summary>Wave 4: the patient's HMO cover (member number, scheme), read by the desk, the cashier or leadership. Not clinical.</summary>
+        public const string HmoCover = "hmo-cover";
+        /// <summary>Wave 4: an HMO claim naming the patient (with diagnosis codes and services), read by the cashier or the director.</summary>
+        public const string HmoClaim = "hmo-claim";
 
         public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
         {
             Record, Consultation, Admission, Prescription, Result, Discharge, Pdf, File, Triage, NursingNotes, Fluids, WardRounds, MedicationChart,
-            WardVitals, Bills, Lab, Dispensing,
+            WardVitals, Bills, Lab, Dispensing, HmoCover, HmoClaim,
         };
 
         /// <summary>
@@ -93,6 +97,8 @@ public sealed class RecordGuard(
             [Bills] = "Bills",
             [Lab] = "Lab order",
             [Dispensing] = "Dispensing",
+            [HmoCover] = "HMO cover",
+            [HmoClaim] = "HMO claim",
         };
 
         /// <summary>The access-log label for <paramref name="area"/>; an unknown area (none is written) shows as the patient record.</summary>
@@ -197,6 +203,23 @@ public sealed class RecordGuard(
         return caller;
     }
 
+    /// <summary>
+    /// Wave 4 (HMO): logs a non-clinical read of patient data (<see cref="Areas.HmoCover"/>, <see cref="Areas.HmoClaim"/>) for each patient,
+    /// once per call, never emergency and with no reason: the caller's service has already checked its role (the desk, the cashier,
+    /// leadership). The director's access log shows who saw the member number or put the patient's diagnosis codes on a claim. Saves.
+    /// </summary>
+    public async Task LogReadAsync(CareCaller caller, IEnumerable<Guid> patientIds, string area, CancellationToken ct)
+    {
+        if (area is not (Areas.HmoCover or Areas.HmoClaim)) throw new ArgumentOutOfRangeException(nameof(area), area, "Not a non-clinical read area.");
+        var now = clock.GetUtcNow();
+        foreach (var patientId in patientIds.Distinct())
+            db.RecordAccesses.Add(new RecordAccess
+            {
+                StaffUserId = caller.UserId, Role = RoleLabel(caller), PatientId = patientId, Area = area, Emergency = false, At = now,
+            });
+        await db.SaveChangesAsync(ct);
+    }
+
     /// <summary>True when the staff member has a care assignment for the patient that hasn't ended at <paramref name="now"/>.</summary>
     public static Task<bool> HasRelationshipAsync(IAppDbContext db, Guid patientId, Guid staffUserId, DateTimeOffset now, CancellationToken ct) =>
         db.CareAssignments.AnyAsync(a => a.PatientId == patientId && a.StaffUserId == staffUserId && (a.EndedAt == null || a.EndedAt > now), ct);
@@ -269,9 +292,15 @@ public sealed class RecordGuard(
     /// <summary>"Nkem W. (parent), patient portal" for a portal read; "Ada Obi, Doctor" for staff.</summary>
     public static string Who(string name, string role, bool portal) => portal ? $"{name} ({role}), patient portal" : $"{name}, {role}";
 
-    /// <summary>The clinic role label stored on the log: "Medical director", "Doctor", "Nurse", "Lab scientist" or "Pharmacist".</summary>
+    /// <summary>
+    /// The clinic role label stored on the log: "Medical director", "Doctor", "Nurse", "Lab scientist" or "Pharmacist"; wave 4 (HMO reads):
+    /// "Cashier", "Front desk" or "Admin".
+    /// </summary>
     public static string RoleLabel(CareCaller c) =>
         c.MemberRole == MemberRole.Owner ? "Medical director"
+        : c.IsCashier ? "Cashier"
         : c.ClinicalRole == ClinicalRole.LabScientist ? "Lab scientist"
+        : c.ClinicalRole == ClinicalRole.FrontDesk ? "Front desk"
+        : c.ClinicalRole == ClinicalRole.None ? (c.MemberRole == MemberRole.Admin ? "Admin" : "Staff")
         : c.ClinicalRole.ToString();
 }

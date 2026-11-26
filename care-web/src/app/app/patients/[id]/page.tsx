@@ -9,7 +9,8 @@ import { useCare } from "@/lib/care-me";
 import { age, formatDay, formatStamp } from "@/lib/format";
 import { canWriteNotes } from "@/lib/clinical";
 import { useAction } from "@/lib/mutate";
-import { canInvitePortal, canTakeMoney } from "@/lib/roles";
+import { canInvitePortal, canManageCover, canTakeMoney } from "@/lib/roles";
+import { HmoCover } from "@/components/hmo-cover";
 import type { PatientClinicalFacts, PatientDemographics, PatientDto, SaveClinicalFactsRequest } from "@/lib/types";
 import { AdmitForm } from "@/components/admit-form";
 import { CheckInDialog } from "@/components/check-in";
@@ -226,6 +227,8 @@ export default function PatientPage() {
           </dl>
         )}
       </Card>
+
+      {canManageCover(access) && <HmoCover patientId={demo.id} />}
 
       {canInvitePortal(access) && (
         <PortalAccess patientId={demo.id} patientName={demo.fullName} deceased={demo.status === "Deceased"} email={demo.email} phone={demo.phone} leadership={access.isLeadership} />

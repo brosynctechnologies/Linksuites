@@ -216,7 +216,11 @@ public sealed partial class CarePlatformTests(ApiFixture api)
         LabReport = "YYYYYNNNYYN",        // turnaround: the lab and leadership (the support view reads)
         StockReads = "YYYNNNNNYNY",       // pharmacy stock: leadership and pharmacists (the support view reads)
         StockWrites = "YYYNNNNNNNY",
-        Dispensers = "YNYYYNNNNNY";       // dispensing: clinical staff and pharmacists; never the support view
+        Dispensers = "YNYYYNNNNNY",       // dispensing: clinical staff and pharmacists; never the support view
+        // Wave 4 (HMO claims, the owner's role choice): the cashier and the director; the support view reads the debtors report only.
+        Hmo = "YNNNNNYNNNN",
+        HmoMoney = "YNNNNNYNYNN",
+        Cover = "YYYNNYYNNNN";            // a patient's HMO cover: front desk, the cashier and leadership; never the support view
 
     private static readonly string[] RoleNames =
         ["Owner", "Admin", "Admin+Doctor", "Doctor", "Nurse", "FrontDesk", "Cashier", "portal token", "support view", "LabScientist", "Pharmacist"];
@@ -319,6 +323,24 @@ public sealed partial class CarePlatformTests(ApiFixture api)
         ["GET /api/care/pharmacy/queue"] = Dispensers,
         ["GET /api/care/pharmacy/prescriptions/{id:guid}"] = Dispensers,
         ["POST /api/care/pharmacy/prescriptions/{id:guid}/dispense"] = Dispensers,
+        // Wave 4, HMO claims: every member reads the HMO list; the cashier and the director do the rest; the cover is the desk's too.
+        ["GET /api/care/hmo/providers"] = Everyone,
+        ["POST /api/care/hmo/providers"] = Hmo,
+        ["PUT /api/care/hmo/providers/{id:guid}"] = Hmo,
+        ["GET /api/care/patients/{id:guid}/hmo-cover"] = Cover,
+        ["PUT /api/care/patients/{id:guid}/hmo-cover"] = Cover,
+        ["DELETE /api/care/patients/{id:guid}/hmo-cover"] = Cover,
+        ["POST /api/care/bills/{id:guid}/hmo"] = Hmo,
+        ["GET /api/care/hmo/claims"] = Hmo,
+        ["POST /api/care/hmo/claims"] = Hmo,
+        ["GET /api/care/hmo/claims/{id:guid}"] = Hmo,
+        ["DELETE /api/care/hmo/claims/{id:guid}"] = Hmo,
+        ["POST /api/care/hmo/claims/{id:guid}/status"] = Hmo,
+        ["POST /api/care/hmo/claims/{id:guid}/payments"] = Hmo,
+        ["GET /api/care/hmo/claims/{id:guid}/claim.pdf"] = Hmo,
+        ["GET /api/care/hmo/claims/{id:guid}/claim.csv"] = Hmo,
+        ["GET /api/care/hmo/debtors"] = HmoMoney,
+        ["GET /api/care/hmo/debtors.csv"] = HmoMoney,
         // Bills (Tasks 2 and 11): everyone reads (no clinical references for non-clinical callers); the cashier or leadership changes lines.
         ["GET /api/care/bills"] = Everyone,
         ["GET /api/care/bills/{id:guid}"] = Everyone,

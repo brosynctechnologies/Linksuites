@@ -9,7 +9,8 @@ import { stageLabel } from "@/lib/clinical";
 import { formatDay, formatStamp, koboInput, money, toKobo } from "@/lib/format";
 import { ADJUSTMENT_KINDS, BILL_STATUS, DESK_METHODS, PAYMENT_STATUS, methodLabel, newIdempotencyKey } from "@/lib/inpatient";
 import { useAction } from "@/lib/mutate";
-import { canTakeMoney } from "@/lib/roles";
+import { canHandleHmo, canTakeMoney } from "@/lib/roles";
+import type { HmoProviderDto } from "@/lib/types/hmo";
 import { qs, useApi } from "@/lib/use-api";
 import type { PriceItemDto } from "@/lib/types";
 import type { AdjustmentKind, BillDto, BillLineDto, CarePaymentDto, CareReversalResult } from "@/lib/types/billing";
@@ -171,12 +172,126 @@ export default function BillPage() {
         </Card>
       )}
 
+      {(b.hmoMinor > 0 || (write && canHandleHmo(access))) && <HmoSplit bill={b} canEdit={write && canHandleHmo(access)} onChanged={(n) => updated(n, "The HMO split is saved.")} />}
+
       {write && b.balanceMinor > 0 && <TakePayment bill={b} onPaid={(p) => refresh(`Payment of ${money(p.amountMinor)} received, receipt ${p.receiptNumber}.`)} />}
 
       <Lines bill={b} canAdd={write && !final} canRemove={write} onChanged={updated} final={final} categoriesOnly={access.readOnly || (!access.isLeadership && !access.isClinical)} />
       <Payments bill={b} canEdit={write} onChanged={refresh} />
       <Adjustments bill={b} canAdjust={write && access.isLeadership} onChanged={updated} />
     </div>
+  );
+}
+
+// ---------- HMO split (wave 4) ----------
+
+/**
+ * The cashier (or the director) marks which lines the patient's HMO covers and how much of each; the rest is the patient's. Payments,
+ * discounts and the balance are the patient's portion only. A bill on an open claim is frozen.
+ */
+function HmoSplit({ bill, canEdit, onChanged }: { bill: BillDto; canEdit: boolean; onChanged: (b: BillDto) => void }) {
+  const [open, setOpen] = useState(false);
+  const providers = useApi<HmoProviderDto[]>(open ? `/api/care/hmo/providers${qs({ active: true })}` : null);
+  const [providerId, setProviderId] = useState(bill.hmoProviderId ?? "");
+  const live = bill.lines.filter((l) => !l.removedAt);
+  const [shares, setShares] = useState<Record<string, string>>(() =>
+    Object.fromEntries(live.map((l) => [l.id, l.hmoMinor > 0 ? koboInput(l.hmoMinor) : ""])),
+  );
+  const [fieldError, setFieldError] = useState<string | null>(null);
+  const { busy, error, run } = useAction();
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    const lines: { lineId: string; hmoMinor: number }[] = [];
+    for (const l of live) {
+      const raw = (shares[l.id] ?? "").trim();
+      if (!raw) continue;
+      const kobo = toKobo(raw);
+      if (kobo === null || kobo < 0 || kobo > l.amountMinor) return setFieldError(`Each HMO amount is from 0 to the line's amount (${l.description}).`);
+      if (kobo > 0) lines.push({ lineId: l.id, hmoMinor: kobo });
+    }
+    setFieldError(null);
+    const res = await run(() => api<BillDto>(`/api/care/bills/${bill.id}/hmo`, { method: "POST", body: { hmoProviderId: lines.length ? providerId || null : null, lines } }));
+    if (res.ok) {
+      setOpen(false);
+      onChanged(res.data);
+    }
+  }
+
+  return (
+    <Card className="space-y-3">
+      <SectionTitle
+        action={
+          canEdit &&
+          !open &&
+          !bill.hmoClaimId && (
+            <Button variant="secondary" onClick={() => setOpen(true)}>
+              {bill.hmoMinor > 0 ? "Change the split" : "Split with an HMO"}
+            </Button>
+          )
+        }
+      >
+        HMO
+      </SectionTitle>
+      {bill.hmoMinor > 0 ? (
+        <p className="tnum text-sm">
+          <span className="font-bold text-ink">{bill.hmoProviderName}</span> covers {money(bill.hmoMinor)}; the patient&apos;s part is {money(bill.patientShareMinor)}.
+        </p>
+      ) : (
+        <p className="text-sm text-muted">The patient pays the whole bill.</p>
+      )}
+      {bill.hmoClaimId && (
+        <p className="text-sm text-muted">
+          This bill is on an{" "}
+          <Link href={`/app/hmo/claims/${bill.hmoClaimId}`} className="font-bold text-scrub hover:underline">
+            HMO claim
+          </Link>
+          , so its split is fixed.
+        </p>
+      )}
+      {open && (
+        <form onSubmit={submit} className="space-y-3 rounded-control border border-scrub-line bg-scrub-wash/40 p-3">
+          <Select label="HMO" value={providerId} onChange={(e) => setProviderId(e.target.value)} error={error?.field("hmoProviderId")}>
+            <option value="">Choose the patient&apos;s HMO</option>
+            {(providers.data ?? []).map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </Select>
+          <ul className="space-y-2 text-sm">
+            {live.map((l) => (
+              <li key={l.id} className="grid grid-cols-[minmax(0,1fr)_8rem_auto] items-end gap-2">
+                <span className="pb-2">
+                  {l.description} <span className="tnum text-muted">({money(l.amountMinor)})</span>
+                </span>
+                <Input
+                  label="HMO pays"
+                  srLabel={`HMO pays for ${l.description}`}
+                  inputMode="decimal"
+                  value={shares[l.id] ?? ""}
+                  onChange={(e) => setShares((s) => ({ ...s, [l.id]: e.target.value }))}
+                />
+                <Button variant="ghost" className="min-h-9 px-2.5" onClick={() => setShares((s) => ({ ...s, [l.id]: koboInput(l.amountMinor) }))}>
+                  All
+                </Button>
+              </li>
+            ))}
+          </ul>
+          <p className="text-xs text-muted">Leave a line empty for the patient to pay it. Clear every line to put the whole bill back on the patient.</p>
+          {fieldError && <p className="text-sm text-arterial">{fieldError}</p>}
+          <ErrorBox error={error && !error.field("hmoProviderId") ? error : null} />
+          <div className="flex gap-2">
+            <Button type="submit" loading={busy}>
+              Save the split
+            </Button>
+            <Button variant="ghost" onClick={() => setOpen(false)}>
+              Cancel
+            </Button>
+          </div>
+        </form>
+      )}
+    </Card>
   );
 }
 

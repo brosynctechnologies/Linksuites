@@ -38,6 +38,21 @@ public sealed record CareCaller(Guid UserId, MemberRole MemberRole, ClinicalRole
 
     /// <summary>Wave 4: manages pharmacy stock (items, receipts, counts) and reads its reports and alerts: leadership and pharmacists.</summary>
     public bool CanManageStock => IsLeadership || IsPharmacist;
+
+    /// <summary>
+    /// Wave 4 (HMO claims, the owner's role choice): HMO providers, bill splits, claims (which carry diagnosis codes and service names),
+    /// HMO payments: the cashier and the medical director. Never the support view.
+    /// </summary>
+    public bool CanHandleHmo => !IsSupportView && (MemberRole == MemberRole.Owner || IsCashier);
+
+    /// <summary>Wave 4: reads the HMO debtors report (money per HMO, no patient): the cashier and the medical director (the support view reads).</summary>
+    public bool CanReadHmoMoney => MemberRole == MemberRole.Owner || IsCashier;
+
+    /// <summary>
+    /// Wave 4: reads and records a patient's HMO cover (member number, scheme): the front desk (at registration), the cashier and
+    /// leadership. Never the support view (a member number is an identifier), never clinical-only staff.
+    /// </summary>
+    public bool CanManageCover => !IsSupportView && (IsLeadership || IsCashier || ClinicalRole == ClinicalRole.FrontDesk);
 }
 
 /// <summary>Every CareLink role check asks this one place. The caller is cached for the request.</summary>
@@ -85,6 +100,21 @@ public sealed class CareAccess(IAppDbContext db, ICurrentUser user)
     public void EnsureStock(CareCaller c)
     {
         if (!c.CanManageStock) throw new ForbiddenException(StockRefused);
+    }
+
+    public const string HmoRefused = "Only the cashier and the medical director can handle HMO claims.";
+    public const string CoverRefused = "Only the front desk, the cashier and the clinic's leadership can see HMO cover.";
+
+    /// <summary>Wave 4: 403 <see cref="HmoRefused"/> unless the caller handles HMO claims.</summary>
+    public void EnsureHmo(CareCaller c)
+    {
+        if (!c.CanHandleHmo) throw new ForbiddenException(HmoRefused);
+    }
+
+    /// <summary>Wave 4: 403 <see cref="CoverRefused"/> unless the caller reads and records HMO cover.</summary>
+    public void EnsureCover(CareCaller c)
+    {
+        if (!c.CanManageCover) throw new ForbiddenException(CoverRefused);
     }
 
     /// <summary>403 unless the caller is the Owner or an Admin.</summary>

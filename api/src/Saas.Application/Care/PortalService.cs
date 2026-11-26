@@ -82,7 +82,8 @@ public sealed record PortalPaymentDto(Guid Id, long AmountMinor, PayMethod Metho
 
 public sealed record PortalBillDto(
     Guid Id, string Number, BillStatus Status, long TotalMinor, long AdjustedMinor, long PaidMinor, long BalanceMinor, long CreditMinor,
-    DateTimeOffset CreatedAt, DateTimeOffset? FinalisedAt, IReadOnlyList<PortalBillLineDto> Lines, IReadOnlyList<PortalPaymentDto> Payments);
+    DateTimeOffset CreatedAt, DateTimeOffset? FinalisedAt, IReadOnlyList<PortalBillLineDto> Lines, IReadOnlyList<PortalPaymentDto> Payments,
+    long HmoMinor = 0);
 
 /// <summary><c>AmountMinor</c>: the balance when left out, or a part of at least ₦1,000.</summary>
 public sealed record PortalPayRequest(long? AmountMinor);
@@ -136,6 +137,8 @@ public sealed class PortalService(
         [RecordGuard.Areas.Bills] = "Your bills",
         [RecordGuard.Areas.Lab] = "A lab test",
         [RecordGuard.Areas.Dispensing] = "A prescription at the pharmacy",
+        [RecordGuard.Areas.HmoCover] = "Your HMO cover",
+        [RecordGuard.Areas.HmoClaim] = "A claim to your HMO",
     };
 
     /// <summary>The patient-facing label of an access-log area; an area added later without a label reads as the record.</summary>
@@ -226,7 +229,7 @@ public sealed class PortalService(
         return bills.Select(b => new PortalBillDto(b.Id, b.Number, b.Status, b.TotalMinor, b.AdjustedMinor, b.PaidMinor, b.BalanceMinor, b.CreditMinor,
                 b.CreatedAt, b.FinalisedAt,
                 lines[b.Id].Select(l => new PortalBillLineDto(l.Description, l.Quantity, l.UnitPriceMinor, l.AmountMinor)).ToList(),
-                paid[b.Id].Select(p => new PortalPaymentDto(p.Id, p.AmountMinor, p.Method, p.ReceiptNumber, p.PaidAt, p.Status)).ToList()))
+                paid[b.Id].Select(p => new PortalPaymentDto(p.Id, p.AmountMinor, p.Method, p.ReceiptNumber, p.PaidAt, p.Status)).ToList(), b.HmoMinor))
             .ToList();
     }
 

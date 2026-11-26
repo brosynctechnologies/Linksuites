@@ -146,6 +146,14 @@ public class PatientBill : TenantEntity
     public bool NeedsReview { get; set; }
     /// <summary>Wave 2: the balance the patient was last told was due (care.bill_due), so going back to payment with the same balance tells nobody again.</summary>
     public long? DueNoticeBalanceMinor { get; set; }
+    /// <summary>Wave 4 (HMO claims): the HMO the cashier split this bill with; null when the patient pays it all.</summary>
+    public Guid? HmoProviderId { get; set; }
+    /// <summary>
+    /// Wave 4: the HMO's portion, the sum of the lines' <see cref="BillLine.HmoMinor"/> (removed lines left out). The patient's portion is
+    /// total − HMO portion; discounts, payments and the balance are the patient's portion only. The HMO portion is claimed on an
+    /// <see cref="HmoClaim"/>.
+    /// </summary>
+    public long HmoMinor { get; set; }
 }
 
 /// <summary>A discount (part of the bill) or a waiver (forgiving what is owed).</summary>
@@ -197,6 +205,8 @@ public class BillLine : TenantEntity
     /// charged at most once. Revenue counts a bed line on this day.
     /// </summary>
     public DateOnly? ChargeDay { get; set; }
+    /// <summary>Wave 4: the HMO's share of this line (0 to <see cref="AmountMinor"/>), marked by the cashier. 0 when the patient pays it.</summary>
+    public long HmoMinor { get; set; }
 }
 
 /// <summary>

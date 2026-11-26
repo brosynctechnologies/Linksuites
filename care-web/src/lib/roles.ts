@@ -136,7 +136,7 @@ export function careAccess(me: CareMeDto, support: boolean): CareAccess {
  * Navigation needs: an item is shown only when the member's access has this flag. "director" is the medical director (Owner), a support
  * view of the director included where the API allows it (the unsigned-notes list is readable in support view, Task 16 ruling).
  */
-export type NavNeed = "leadership" | "clinical" | "money" | "desk" | "director" | "cashier" | "doctor" | "lab" | "pharmacy";
+export type NavNeed = "leadership" | "clinical" | "money" | "desk" | "director" | "cashier" | "doctor" | "lab" | "pharmacy" | "hmo";
 
 /** Bills, payments and reports (Task 19): the cashier and leadership only. Front desk and clinical-only staff never get these screens. */
 export function canTakeMoney(a: CareAccess): boolean {
@@ -178,5 +178,25 @@ export function meets(a: CareAccess, need: NavNeed | undefined): boolean {
       return a.canWorkLab || a.canEditLabCatalogue || a.isLeadership;
     case "pharmacy":
       return a.canDispense || a.canManageStock;
+    case "hmo":
+      return canHandleHmo(a) || (a.readOnly && a.isDirector);
   }
+}
+
+/**
+ * Wave 4 (the owner's role choice): HMO providers, bill splits, claims (with diagnosis codes) and HMO payments are the cashier's and the
+ * medical director's. The support view reads only the HMO list and the debtors report.
+ */
+export function canHandleHmo(a: CareAccess): boolean {
+  return !a.readOnly && (a.isDirector || a.isCashier);
+}
+
+/** Wave 4: a patient's HMO cover (member number): the front desk, the cashier and leadership; never the support view. */
+export function canManageCover(a: CareAccess): boolean {
+  return !a.readOnly && (a.isLeadership || a.isCashier || (a.memberRole === "Staff" && a.clinicalRole === "FrontDesk"));
+}
+
+/** Wave 4: maternity (the antenatal card, delivery, postnatal checks) is clinical: doctors, nurses and midwives, the director. */
+export function canSeeMaternity(a: CareAccess): boolean {
+  return a.isClinical;
 }

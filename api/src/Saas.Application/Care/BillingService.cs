@@ -11,12 +11,13 @@ namespace Saas.Application.Care;
 public sealed record BillLineDto(
     Guid Id, Guid? PriceItemId, string Description, int Quantity, long UnitPriceMinor, long AmountMinor, BillLineSource Source, string? Reason,
     string? RemovedReason, DateTimeOffset? RemovedAt, DateTimeOffset CreatedAt,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ClinicalRef = null, DateOnly? ChargeDay = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ClinicalRef = null, DateOnly? ChargeDay = null, long HmoMinor = 0);
 
 /// <summary>A bill in a list. <c>CreditMinor</c> is money held beyond the net amount (balance 0, status InCredit).</summary>
 public sealed record BillSummaryDto(
     Guid Id, string Number, Guid PatientId, string PatientNumber, string PatientName, Guid? VisitId, Guid? AdmissionId, BillStatus Status,
-    long TotalMinor, long PaidMinor, long BalanceMinor, DateTimeOffset CreatedAt, DateTimeOffset? FinalisedAt, long CreditMinor, bool NeedsReview);
+    long TotalMinor, long PaidMinor, long BalanceMinor, DateTimeOffset CreatedAt, DateTimeOffset? FinalisedAt, long CreditMinor, bool NeedsReview,
+    long HmoMinor = 0);
 
 /// <summary>A discount or waiver as staff see it: kind, amount, reason, who and when.</summary>
 public sealed record BillAdjustmentDto(Guid Id, AdjustmentKind Kind, long AmountMinor, string Reason, Guid ByUserId, DateTimeOffset At);
@@ -24,12 +25,14 @@ public sealed record BillAdjustmentDto(Guid Id, AdjustmentKind Kind, long Amount
 /// <summary>
 /// One bill: totals (total, adjusted, paid, balance, credit), the review flag (an online overpayment), its lines, payments (every status) and
 /// adjustments. Lines show the price-item name to clinical staff and leadership, the price category to the cashier, front desk and support (I2);
-/// the clinical reference only to clinical callers.
+/// the clinical reference only to clinical callers. Wave 4: the HMO split (the HMO, its portion, the patient's portion = total − HMO portion,
+/// and the open claim the bill is on, if any).
 /// </summary>
 public sealed record BillDto(
     Guid Id, string Number, Guid PatientId, string PatientNumber, string PatientName, Guid? VisitId, Guid? AdmissionId, BillStatus Status,
     long TotalMinor, long PaidMinor, long BalanceMinor, DateTimeOffset CreatedAt, DateTimeOffset? FinalisedAt, long AdjustedMinor, long CreditMinor,
-    bool NeedsReview, IReadOnlyList<BillLineDto> Lines, IReadOnlyList<CarePaymentDto> Payments, IReadOnlyList<BillAdjustmentDto> Adjustments);
+    bool NeedsReview, IReadOnlyList<BillLineDto> Lines, IReadOnlyList<CarePaymentDto> Payments, IReadOnlyList<BillAdjustmentDto> Adjustments,
+    Guid? HmoProviderId = null, string? HmoProviderName = null, long HmoMinor = 0, long PatientShareMinor = 0, Guid? HmoClaimId = null);
 
 public sealed record AddBillLineRequest(Guid? PriceItemId, int? Quantity, string? Reason);
 public sealed record RemoveBillLineRequest(string? Reason);
@@ -99,9 +102,11 @@ public sealed class BillingService(IAppDbContext db, ITenantContext tenant, Care
     {
         var bill = await FreshBillAsync(db, billId, ct) ?? throw new NotFoundException("Bill");
         bill.TotalMinor = Math.Max(0, await db.BillLines.Where(l => l.BillId == billId && l.RemovedAt == null).SumAsync(l => (long?)l.AmountMinor, ct) ?? 0);
+        // Wave 4: the HMO's portion is the covered lines' shares (a removed line's share goes with it); never more than the total.
+        bill.HmoMinor = Math.Clamp(await db.BillLines.Where(l => l.BillId == billId && l.RemovedAt == null).SumAsync(l => (long?)l.HmoMinor, ct) ?? 0, 0, bill.TotalMinor);
         var adjustments = await db.BillAdjustments.AsNoTracking().Where(a => a.BillId == billId).Select(a => new { a.Kind, a.AmountMinor }).ToListAsync(ct);
         bill.AdjustedMinor = adjustments.Sum(a => a.AmountMinor);
-        var (status, balance, credit) = Compute(bill.TotalMinor, bill.AdjustedMinor, bill.PaidMinor, adjustments.Any(a => a.Kind == AdjustmentKind.Waiver));
+        var (status, balance, credit) = Compute(bill.TotalMinor, bill.HmoMinor, bill.AdjustedMinor, bill.PaidMinor, adjustments.Any(a => a.Kind == AdjustmentKind.Waiver));
         bill.Status = status;
         bill.BalanceMinor = balance;
         bill.CreditMinor = credit;
@@ -127,15 +132,23 @@ public sealed class BillingService(IAppDbContext db, ITenantContext tenant, Care
     }
 
     /// <summary>The bill's status, balance and credit from its total, adjustments and paid amount (see <see cref="RecalculateAsync"/>).</summary>
-    public static (BillStatus Status, long Balance, long Credit) Compute(long total, long adjusted, long paid, bool waived)
+    public static (BillStatus Status, long Balance, long Credit) Compute(long total, long adjusted, long paid, bool waived) =>
+        Compute(total, 0, adjusted, paid, waived);
+
+    /// <summary>
+    /// Wave 4: as <see cref="Compute(long, long, long, bool)"/> with an HMO portion. Everything is the patient's portion: net = max(0, total −
+    /// HMO portion − adjusted), so a discount, a payment and the balance never touch what the HMO owes. With nothing owed and nothing paid,
+    /// a bill cleared by adjustments is Waived; one the HMO covers in full is Paid (the patient's portion is settled; the HMO's is claimed).
+    /// </summary>
+    public static (BillStatus Status, long Balance, long Credit) Compute(long total, long hmo, long adjusted, long paid, bool waived)
     {
-        var net = Math.Max(0, total - adjusted);
+        var net = Math.Max(0, total - Math.Clamp(hmo, 0, Math.Max(0, total)) - adjusted);
         var balance = Math.Max(0, net - paid);
         var credit = Math.Max(0, paid - net);
         var status = credit > 0 ? BillStatus.InCredit
             : balance > 0 ? (paid > 0 ? BillStatus.PartPaid : BillStatus.Unpaid)
             : total == 0 && paid == 0 ? BillStatus.Unpaid
-            : waived || paid == 0 ? BillStatus.Waived
+            : waived || (paid == 0 && adjusted > 0) ? BillStatus.Waived
             : BillStatus.Paid;
         return (status, balance, credit);
     }
@@ -201,7 +214,7 @@ public sealed class BillingService(IAppDbContext db, ITenantContext tenant, Care
                                 || (p.FirstName + " " + p.LastName).ToLower().Contains(term) || (p.LastName + " " + p.FirstName).ToLower().Contains(term))
                       orderby b.CreatedAt descending, b.Id descending
                       select new BillSummaryDto(b.Id, b.Number, b.PatientId, p.Number, p.FirstName + " " + p.LastName, b.VisitId, b.AdmissionId,
-                          b.Status, b.TotalMinor, b.PaidMinor, b.BalanceMinor, b.CreatedAt, b.FinalisedAt, b.CreditMinor, b.NeedsReview))
+                          b.Status, b.TotalMinor, b.PaidMinor, b.BalanceMinor, b.CreatedAt, b.FinalisedAt, b.CreditMinor, b.NeedsReview, b.HmoMinor))
             .Skip(offset ?? 0).Take(limit ?? MaxPage).ToListAsync(ct);
     }
 
@@ -231,6 +244,8 @@ public sealed class BillingService(IAppDbContext db, ITenantContext tenant, Care
         await db.LockAsync(LockKey(TenantId), ct);
         var line = await db.BillLines.FirstOrDefaultAsync(l => l.Id == lineId && l.BillId == billId, ct) ?? throw new NotFoundException("Bill line");
         if (line.RemovedAt is not null) throw new ConflictException("This line was already removed.", "line_removed");
+        // Wave 4: a line the HMO covers is frozen on an open claim; removing it would change what the claim says the HMO owes.
+        if (line.HmoMinor > 0 && await HmoService.OpenClaimIdAsync(db, billId, ct) is not null) throw new ConflictException(HmoService.BillOnClaim, "bill_on_claim");
         line.RemovedReason = reason;
         line.RemovedAt = clock.GetUtcNow();
         line.RemovedByUserId = user.UserId;
@@ -337,13 +352,18 @@ public sealed class BillingService(IAppDbContext db, ITenantContext tenant, Care
         var payments = await db.CarePayments.AsNoTracking().Where(p => p.BillId == id).OrderBy(p => p.CreatedAt).ThenBy(p => p.Id).ToListAsync(ct);
         var adjustments = await db.BillAdjustments.AsNoTracking().Where(a => a.BillId == id).OrderBy(a => a.At).ThenBy(a => a.Id).ToListAsync(ct);
         var bill = row.Bill;
+        var hmoName = bill.HmoProviderId is { } providerId
+            ? await db.HmoProviders.AsNoTracking().Where(h => h.Id == providerId).Select(h => h.Name).FirstOrDefaultAsync(ct)
+            : null;
+        var claimId = await HmoService.OpenClaimIdAsync(db, bill.Id, ct);
         // Non-clinical staff never get the clinical reference; the cashier, front desk and support's view get the category, not the name.
         return new BillDto(bill.Id, bill.Number, bill.PatientId, row.Number, row.Name, bill.VisitId, bill.AdmissionId, bill.Status, bill.TotalMinor,
             bill.PaidMinor, bill.BalanceMinor, bill.CreatedAt, bill.FinalisedAt, bill.AdjustedMinor, bill.CreditMinor, bill.NeedsReview,
             lines.Select(l => new BillLineDto(l.Id, names ? l.PriceItemId : null, Describe(l), l.Quantity, l.UnitPriceMinor, l.AmountMinor, l.Source, l.Reason,
-                l.RemovedReason, l.RemovedAt, l.CreatedAt, clinical ? l.ClinicalRef : null, l.ChargeDay)).ToList(),
+                l.RemovedReason, l.RemovedAt, l.CreatedAt, clinical ? l.ClinicalRef : null, l.ChargeDay, l.HmoMinor)).ToList(),
             payments.Select(PaymentService.ToDto).ToList(),
-            adjustments.Select(a => new BillAdjustmentDto(a.Id, a.Kind, a.AmountMinor, a.Reason, a.ByUserId, a.At)).ToList());
+            adjustments.Select(a => new BillAdjustmentDto(a.Id, a.Kind, a.AmountMinor, a.Reason, a.ByUserId, a.At)).ToList(),
+            bill.HmoProviderId, hmoName, bill.HmoMinor, bill.TotalMinor - bill.HmoMinor, claimId);
     }
 
     private static string Reason(string? raw, string missing)

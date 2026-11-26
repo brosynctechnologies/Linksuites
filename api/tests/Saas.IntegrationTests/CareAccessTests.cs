@@ -651,6 +651,29 @@ public sealed partial class CareAccessTests(ApiFixture api)
         ["GET /api/care/pharmacy/alerts"] = _ => "/api/care/pharmacy/alerts",
         ["GET /api/care/pharmacy/queue"] = _ => "/api/care/pharmacy/queue",
         ["GET /api/care/pharmacy/prescriptions/{id:guid}"] = w => $"/api/care/pharmacy/prescriptions/{w.Ids["prescription"]}",
+        // Wave 4, HMO claims: the HMO list (every member; no patient), a patient's cover (the desk, the cashier and leadership; logged), the
+        // claims (the cashier and the director only, see HmoClaimRoutes) and the HMO debtors report (money per HMO).
+        ["GET /api/care/hmo/providers"] = _ => "/api/care/hmo/providers",
+        ["GET /api/care/patients/{id:guid}/hmo-cover"] = w => $"/api/care/patients/{w.Ids["patient"]}/hmo-cover",
+        ["GET /api/care/hmo/claims"] = _ => "/api/care/hmo/claims",
+        ["GET /api/care/hmo/claims/{id:guid}"] = w => $"/api/care/hmo/claims/{w.Ids["hmoClaim"]}",
+        ["GET /api/care/hmo/claims/{id:guid}/claim.pdf"] = w => $"/api/care/hmo/claims/{w.Ids["hmoClaim"]}/claim.pdf",
+        ["GET /api/care/hmo/claims/{id:guid}/claim.csv"] = w => $"/api/care/hmo/claims/{w.Ids["hmoClaim"]}/claim.csv",
+        ["GET /api/care/hmo/debtors"] = _ => "/api/care/hmo/debtors",
+        ["GET /api/care/hmo/debtors.csv"] = _ => "/api/care/hmo/debtors.csv",
+    };
+
+    /// <summary>
+    /// Wave 4 (the owner's role choice): an HMO claim carries the patient's diagnosis codes and the covered services by name, because the HMO
+    /// pays against them. Claims are the cashier's and the medical director's only: every other non-clinical caller (front desk, an admin,
+    /// the support view) must get 403, and the cashier's body may hold codes and item names but never clinical free text (the diagnosis
+    /// text, notes, results). Every claim read writes an hmo-claim row per patient to the access log (CareHmoTests).
+    /// </summary>
+    private static readonly Dictionary<string, string> HmoClaimRoutes = new()
+    {
+        ["GET /api/care/hmo/claims/{id:guid}"] = "one claim: encounters with member numbers, diagnosis codes and covered services",
+        ["GET /api/care/hmo/claims/{id:guid}/claim.pdf"] = "the claim's PDF for the HMO",
+        ["GET /api/care/hmo/claims/{id:guid}/claim.csv"] = "the claim's CSV for the HMO",
     };
 
     /// <summary>
@@ -674,6 +697,8 @@ public sealed partial class CareAccessTests(ApiFixture api)
         // Wave 1: branding images, re-encoded WebP with no metadata.
         ["GET /api/care/settings/logo"] = "the clinic's logo image (the walk's clinic has one), printed on every letterhead",
         ["GET /api/care/staff/me/signature"] = "the caller's own signature image (404 when they have none); nobody reads another member's",
+        // Wave 4: the HMO debtors report is money per HMO (no patient).
+        ["GET /api/care/hmo/debtors.csv"] = "HMO debtors: the HMO's name, claim counts and money columns",
     };
 
     /// <summary>Wave 1: routes answering a picture (WebP) rather than JSON, and those that answer 404 when the caller has none.</summary>
@@ -860,6 +885,19 @@ public sealed partial class CareAccessTests(ApiFixture api)
         var leavingAdmission = await kit.AdmitAsync(clinic.Owner, leaving, "Walk admit reason, cough", "Walk admitting diagnosis, pneumonia");
         (await clinic.Owner.PostAsJsonAsync($"/api/care/admissions/{leavingAdmission}/discharge", new { type = "AgainstAdvice", amaReason = "Walk ama reason" }, Ct))
             .EnsureSuccessStatusCode();
+
+        // Wave 4, HMO claims: an HMO, the patient's cover, the walk's bill split (every line covered) and this month's claim for it.
+        var hmo = await clinic.Owner.PostAsJsonAsync("/api/care/hmo/providers", new { name = "Walk HMO", claimEmail = "claims@walk.example", tariff = "Walk tariff" }, Ct);
+        hmo.EnsureSuccessStatusCode();
+        var hmoId = (await hmo.Content.ReadFromJsonAsync<JsonElement>(ApiFixture.Json, Ct)).GetProperty("id").GetGuid();
+        (await clinic.Owner.PutAsJsonAsync($"/api/care/patients/{patientId}/hmo-cover", new { providerId = hmoId, scheme = "Walk plan", memberNumber = "WALK/1" }, Ct))
+            .EnsureSuccessStatusCode();
+        var billLines = await api.WithDbAsync(db => db.BillLines.IgnoreQueryFilters().Where(l => l.BillId == ids["bill"]).Select(l => l.Id).ToListAsync(Ct));
+        (await clinic.Owner.PostAsJsonAsync($"/api/care/bills/{ids["bill"]}/hmo", new { hmoProviderId = hmoId, lines = billLines.Select(l => new { lineId = l, sharePercent = 100 }) }, Ct))
+            .EnsureSuccessStatusCode();
+        var claim = await clinic.Owner.PostAsJsonAsync("/api/care/hmo/claims", new { hmoProviderId = hmoId, month = CareCalendar.Today(DateTimeOffset.UtcNow).ToString("yyyy-MM") }, Ct);
+        claim.EnsureSuccessStatusCode();
+        ids["hmoClaim"] = (await claim.Content.ReadFromJsonAsync<JsonElement>(ApiFixture.Json, Ct)).GetProperty("claim").GetProperty("id").GetGuid();
         return new WalkWorld(clinic, ids);
     }
 
@@ -1033,6 +1071,16 @@ public sealed partial class CareAccessTests(ApiFixture api)
         var response = await client.GetAsync(path, Ct);
         if (response.StatusCode == HttpStatusCode.Forbidden) return;
         var body = await response.Content.ReadAsStringAsync(Ct);
+        if (HmoClaimRoutes.ContainsKey(route))
+        {
+            // Wave 4: the cashier reads claims (codes and service names, by design); nobody else outside clinical staff does.
+            if (role != "Cashier") failures.Add($"{role} {route} → {(int)response.StatusCode} (an HMO claim is the cashier's and the director's only: expected 403)");
+            else if (!response.IsSuccessStatusCode) failures.Add($"{role} {route} → {(int)response.StatusCode}: {body}");
+            else
+                foreach (var marker in ClinicalMarkers.Where(m => body.Contains(m, StringComparison.OrdinalIgnoreCase)))
+                    failures.Add($"{role} {route} → clinical text {marker} on an HMO claim");
+            return;
+        }
         // Final review I2: bill lines read by category for the cashier, front desk and support view, in every body and file they get.
         if (billItemNames && !PriceListRoutes.Contains(route))
             foreach (var marker in BillItemMarkers.Where(m => body.Contains(m, StringComparison.OrdinalIgnoreCase)))

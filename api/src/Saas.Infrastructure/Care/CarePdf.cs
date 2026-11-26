@@ -329,6 +329,97 @@ public sealed class CarePdf : ICarePdf
         });
     }));
 
+    public Task<byte[]> HmoClaimAsync(HmoClaimPdfData data, CancellationToken ct) => Task.FromResult(HmoClaimDocument(data).GeneratePdf());
+
+    /// <summary>
+    /// Wave 4: the generic HMO claim on A4 landscape: letterhead, the HMO, period and status, then one block per encounter (patient, member
+    /// number, date, bill, diagnosis codes, covered services with the bill amount and the HMO's amount) and the total claimed.
+    /// </summary>
+    public static IDocument HmoClaimDocument(HmoClaimPdfData d)
+    {
+        var logo = Usable(d.Logo);
+        return Document.Create(doc => doc.Page(page =>
+        {
+            page.Size(PageSizes.A4.Landscape());
+            page.Margin(12, Unit.Millimetre);
+            page.DefaultTextStyle(t => t.FontSize(8.5f).FontColor(Colors.Grey.Darken4));
+            page.Header().PaddingBottom(3, Unit.Millimetre).BorderBottom(0.75f).BorderColor(Colors.Grey.Medium).PaddingBottom(3, Unit.Millimetre).Row(row =>
+            {
+                if (logo is not null) row.ConstantItem(16, Unit.Millimetre).Height(16, Unit.Millimetre).Image(logo).FitArea();
+                row.RelativeItem().PaddingLeft(logo is null ? 0 : 4, Unit.Millimetre).Column(col =>
+                {
+                    col.Item().Text(d.ClinicName).FontSize(14).Bold();
+                    if (!string.IsNullOrWhiteSpace(d.Address)) col.Item().Text(d.Address).FontSize(8).FontColor(Colors.Grey.Darken1);
+                    if (!string.IsNullOrWhiteSpace(d.Phone)) col.Item().Text(d.Phone).FontSize(8).FontColor(Colors.Grey.Darken1);
+                });
+                row.AutoItem().AlignRight().Column(col =>
+                {
+                    col.Item().AlignRight().Text("HMO claim").FontSize(13).Bold();
+                    col.Item().AlignRight().Text(d.ProviderName).SemiBold();
+                    col.Item().AlignRight().Text($"{d.Period} · {d.Status}");
+                    col.Item().AlignRight().Text($"Printed {d.PrintedOn}").FontSize(7).FontColor(Colors.Grey.Darken1);
+                });
+            });
+            page.Content().Column(col =>
+            {
+                col.Spacing(2, Unit.Millimetre);
+                col.Item().Table(table =>
+                {
+                    table.ColumnsDefinition(c =>
+                    {
+                        c.RelativeColumn(2.2f); // patient
+                        c.RelativeColumn(1.6f); // member
+                        c.RelativeColumn(1.1f); // date and bill
+                        c.RelativeColumn(1.2f); // codes
+                        c.RelativeColumn(3.2f); // service
+                        c.ConstantColumn(10, Unit.Millimetre); // qty
+                        c.RelativeColumn(1.1f); // amount
+                        c.RelativeColumn(1.1f); // HMO
+                    });
+                    table.Header(h =>
+                    {
+                        foreach (var heading in new[] { "Patient", "Member number", "Date / bill", "Diagnosis codes", "Service", "Qty", "Amount", "HMO amount" })
+                            h.Cell().BorderBottom(0.75f).BorderColor(Colors.Grey.Medium).PaddingVertical(2).Text(heading).SemiBold();
+                    });
+                    foreach (var line in d.Lines)
+                    {
+                        IReadOnlyList<(string Description, int Quantity, string Amount, string HmoAmount)> services =
+                            line.Services.Count == 0 ? [("", 0, "", "")] : line.Services;
+                        for (var i = 0; i < services.Count; i++)
+                        {
+                            var (description, quantity, amount, hmo) = services[i];
+                            var first = i == 0;
+                            IContainer Cell(QuestPDF.Elements.Table.ITableCellContainer c) =>
+                                c.BorderTop(first ? 0.5f : 0).BorderColor(Colors.Grey.Lighten1).PaddingVertical(1.5f).PaddingRight(2);
+                            Cell(table.Cell()).Text(first ? $"{line.PatientName}\n{line.PatientNumber}" : "");
+                            Cell(table.Cell()).Text(first ? (line.Scheme is null ? line.MemberNumber : $"{line.MemberNumber}\n{line.Scheme}") : "");
+                            Cell(table.Cell()).Text(first ? $"{line.ServiceDate}\n{line.BillNumber}" : "");
+                            Cell(table.Cell()).Text(first ? line.DiagnosisCodes : "");
+                            Cell(table.Cell()).Text(description);
+                            Cell(table.Cell()).AlignRight().Text(quantity == 0 ? "" : quantity.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                            Cell(table.Cell()).AlignRight().Text(amount);
+                            Cell(table.Cell()).AlignRight().Text(hmo);
+                        }
+                        table.Cell().ColumnSpan(7).AlignRight().PaddingVertical(1).PaddingRight(2).Text("Encounter total").FontSize(7.5f).FontColor(Colors.Grey.Darken1);
+                        table.Cell().AlignRight().PaddingVertical(1).Text(line.Total).SemiBold();
+                    }
+                });
+                col.Item().AlignRight().Text(t =>
+                {
+                    t.Span($"{d.Encounters} encounter{(d.Encounters == 1 ? "" : "s")}, total claimed ").SemiBold();
+                    t.Span(d.Total).Bold().FontSize(11);
+                });
+            });
+            page.Footer().AlignCenter().Text(t =>
+            {
+                t.Span("Page ");
+                t.CurrentPageNumber();
+                t.Span(" of ");
+                t.TotalPages();
+            });
+        }));
+    }
+
     /// <summary>The logo re-encoded as PNG (keeping transparency), or null when the bytes are not a readable image.</summary>
     private static byte[]? Usable(byte[]? image)
     {

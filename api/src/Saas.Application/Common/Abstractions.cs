@@ -237,6 +237,12 @@ public interface IAppDbContext
     DbSet<Saas.Domain.Care.StockReceipt> StockReceipts { get; }
     DbSet<Saas.Domain.Care.StockMovement> StockMovements { get; }
     DbSet<Saas.Domain.Care.Dispensing> Dispensings { get; }
+    DbSet<Saas.Domain.Care.HmoProvider> HmoProviders { get; }
+    DbSet<Saas.Domain.Care.PatientHmoCover> PatientHmoCovers { get; }
+    DbSet<Saas.Domain.Care.HmoClaim> HmoClaims { get; }
+    DbSet<Saas.Domain.Care.HmoClaimLine> HmoClaimLines { get; }
+    DbSet<Saas.Domain.Care.HmoClaimEvent> HmoClaimEvents { get; }
+    DbSet<Saas.Domain.Care.HmoPayment> HmoPayments { get; }
 
     DatabaseFacade Database { get; }
     Microsoft.EntityFrameworkCore.ChangeTracking.ChangeTracker ChangeTracker { get; }

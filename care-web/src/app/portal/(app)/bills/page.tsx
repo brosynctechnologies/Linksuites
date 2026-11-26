@@ -89,8 +89,9 @@ function Bill({ bill: b, onPay }: { bill: PortalBillDto; onPay: () => void }) {
 
       <dl className="tnum mt-3 space-y-1 text-sm">
         <Row label="Total" value={money(b.totalMinor)} />
+        {b.hmoMinor > 0 && <Row label="Your HMO covers" value={`−${money(b.hmoMinor)}`} />}
         {adjusted && <Row label="Discounts and waivers" value={`−${money(b.adjustedMinor)}`} />}
-        {adjusted && <Row label="After discounts" value={money(Math.max(0, b.totalMinor - b.adjustedMinor))} />}
+        {adjusted && <Row label="After discounts" value={money(Math.max(0, b.totalMinor - b.hmoMinor - b.adjustedMinor))} />}
         <Row label="Paid" value={money(b.paidMinor)} />
         <Row label="Balance" value={money(Math.max(0, b.balanceMinor))} strong />
         {b.creditMinor > 0 && <Row label="In credit" value={money(b.creditMinor)} />}
