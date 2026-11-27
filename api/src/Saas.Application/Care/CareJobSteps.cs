@@ -14,7 +14,7 @@ namespace Saas.Application.Care;
 /// appointment's reason.
 /// </summary>
 public sealed class CareJobSteps(
-    IAppDbContext db, ITenantContext tenant, CareNotices notices, ILogger<CareJobSteps> logger)
+    IAppDbContext db, ITenantContext tenant, CareNotices notices, ILogger<CareJobSteps> logger, Sms.SmsOutbox sms)
 {
     /// <summary>Reminders for tomorrow's appointments go out from 08:00 Africa/Lagos.</summary>
     public static readonly TimeSpan ReminderTime = TimeSpan.FromHours(8);
@@ -63,6 +63,7 @@ public sealed class CareJobSteps(
                 .ExecuteUpdateAsync(s => s.SetProperty(a => a.ReminderSentAt, now), ct);
             if (marked == 0) continue;
             await notices.AppointmentReminderAsync(appointment.PatientId, appointment.Start, ct);
+            await sms.CareAppointmentReminderAsync(TenantId, appointment.PatientId, appointment.Start, ct); // Wave 4: a text too, when switched on
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
             sent++;

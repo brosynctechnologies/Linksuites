@@ -29,6 +29,7 @@ import {
   Toggle,
   UpgradePrompt,
   UsageMeter,
+  buttonClass,
   linkClass,
 } from "@/components/ui";
 
@@ -46,6 +47,13 @@ export default function SettingsPage() {
       {setup.data && <ProfileForm clinic={setup.data.clinic} readOnly={access.readOnly} onSaved={setup.reload} />}
       {setup.data && <LogoCard hasLogo={setup.data.clinic.hasLogo} clinicName={setup.data.clinic.name} canEdit={!access.readOnly} />}
       <PlanCard />
+      <Card>
+        <SectionTitle>Text messages (SMS)</SectionTitle>
+        <p className="text-sm text-slate-600">Text patients a reminder before their appointment, paid from SMS credit.</p>
+        <Link href="/app/settings/sms" className={buttonClass("secondary", "mt-3")}>
+          Manage SMS
+        </Link>
+      </Card>
       {access.isDirector && <PaystackSettings />}
       {!access.isDirector && (
         <p className="text-sm text-muted">Online payments with Paystack and plan changes are set by the medical director.</p>

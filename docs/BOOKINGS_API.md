@@ -144,3 +144,10 @@ Cancel and reschedule are allowed until `cancelDeadline` (start − `cancellatio
 
 Webhook for each business's Paystack: `POST /api/webhooks/paystack/bookings/{tenantId}`.
 Reserved booking slugs: the shared reserved list plus `b`.
+
+## Paid SMS (Wave 4)
+
+Appointment reminders by SMS: when the business switches on `AppointmentReminder` on its SMS page (`/app/settings/sms`) and has
+credit, each due reminder also texts the customer's phone (service, business, time, the manage link when it fits one page); a customer
+with no email now gets the text alone. A text that can't go before the appointment starts is dropped. Routes, pricing and quiet
+hours: `docs/PLATFORM_API.md`, "Paid SMS in the product apps".

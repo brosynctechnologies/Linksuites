@@ -183,6 +183,7 @@ app.MapCarePortalEndpoints();
 app.MapParentEndpoints();
 app.MapStudentEndpoints();
 app.MapPlatformEndpoints();
+app.MapSmsEndpoints();
 
 app.Run();
 

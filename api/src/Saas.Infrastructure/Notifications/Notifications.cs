@@ -165,6 +165,9 @@ public static class EmailTemplates
                     : $"{P("item")} is down to {P("count")} on {P("storeName")}. Add stock before it sells out.") +
                 $"\n\nSee your low stock: {P("link")}"),
             "order.payment" => (P("title"), $"{P("body")}\n\nOpen the order: {P("link")}"),
+            "sms.low_balance" => ($"{P("business")} is running low on SMS credit",
+                $"Hi {P("name")},\n\n{P("business")} has {P("balance")} of SMS credit left, about {P("texts")} texts. When it runs out, texts stop " +
+                $"and your customers get only the email or WhatsApp message.\n\nBuy more credit here: {P("link")}"),
             "invoice.sent" => ($"Invoice {P("number")} from {P("business")}",
                 $"Hi {P("client")},\n\n{(P("message").Length > 0 ? P("message") + "\n\n" : "")}" +
                 $"{P("business")} has sent you invoice {P("number")} for {P("total")}, due {P("due")}.\n\n" +

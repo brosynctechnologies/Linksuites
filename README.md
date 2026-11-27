@@ -229,3 +229,11 @@ notifications page).
   the API, the session is audited, and the business sees it under Account activity.
 - Plans are edited in the console and never deleted; hidden plans aren't offered to new customers. The startup seeder only adds missing
   plans, so console edits are never overwritten.
+
+### Paid SMS (Termii)
+
+OrderLink, BookLink, SchoolLink and CareLink can text customers, parents and patients (order updates, appointment reminders,
+absence alerts) from prepaid SMS credit each business buys on its SMS settings page; the admin console has an SMS page (Termii
+wallet, totals, credit adjustments by Finance). Sign-in pages offer "SMS me the code" when the account has a phone. Off until
+`Sms:Enabled` is true; in development `Sms:Provider=Log` writes texts to the API console. Contract: `docs/PLATFORM_API.md`;
+VPS settings: `docs/deploy-vps-handoff.md` (`SMS_*`).

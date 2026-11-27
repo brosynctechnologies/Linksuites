@@ -28,7 +28,8 @@ public sealed record DashboardDto(
     IReadOnlyList<OrderSummaryDto> RecentOrders);
 
 public sealed class OrderAdminService(
-    IAppDbContext db, ICurrentUser user, StoreSettingsService stores, TimeProvider clock, StockLedger ledger, OrderPaymentService payments)
+    IAppDbContext db, ICurrentUser user, StoreSettingsService stores, TimeProvider clock, StockLedger ledger, OrderPaymentService payments,
+    Sms.SmsOutbox sms)
 {
     /// <summary>
     /// <paramref name="paymentStatus"/> filters on whether the order is paid, which "Mark paid" sets. The dashboard's
@@ -130,6 +131,7 @@ public sealed class OrderAdminService(
             Note = string.IsNullOrWhiteSpace(r.Note) ? null : r.Note.Trim(),
             ChangedBy = user.UserId,
         });
+        await sms.OrderStatusAsync(order, r.Status, ct); // Wave 4: the customer gets a text too, when switched on
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return await GetAsync(id, ct);

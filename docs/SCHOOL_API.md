@@ -602,3 +602,9 @@ PaymentStatusDto { id, reference, studentId, invoiceId, amountMinor, status, rec
 
 `fees` is null for students. `attendance` and `timetable` are null without a class this term. Invoice `total` / `paid` / `balance`
 are kobo (they are not named `*Minor`).
+
+## Paid SMS (Wave 4)
+
+Absence alerts by SMS: when the school switches on `AbsenceAlert` on its SMS page (`/app/settings/sms`) and has credit, the absence
+email to a primary guardian is joined by a text to the guardian's phone ("{child} was marked absent at {school} today (...)"). Routes,
+pricing and quiet hours: `docs/PLATFORM_API.md`, "Paid SMS in the product apps".

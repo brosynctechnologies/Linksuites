@@ -116,7 +116,7 @@ public sealed class SalesGateways(PlanGateways gateways, PaymentSettings setting
 /// confirm paths as the return check. Each record's <c>RecheckedAt</c> is claimed with a conditional update first, so a flood of
 /// callbacks (or two job runs) can't drive the provider's API.
 /// </summary>
-public sealed class SalesPaymentChecks(IAppDbContext db, SalesGateways gateways, CourseCore courses, StayService stays, BoostService boosts,
+public sealed class SalesPaymentChecks(IAppDbContext db, SalesGateways gateways, CourseCore courses, StayService stays, BoostService boosts, Sms.SmsService sms,
     TimeProvider clock, ILogger<SalesPaymentChecks> logger, Saas.Application.Payouts.FinanceAlerts finance)
 {
     /// <summary>How often a callback may ask the provider about one record.</summary>
@@ -124,7 +124,7 @@ public sealed class SalesPaymentChecks(IAppDbContext db, SalesGateways gateways,
 
     public static bool IsSale(string reference) =>
         reference.StartsWith("crs_", StringComparison.Ordinal) || reference.StartsWith("stay_", StringComparison.Ordinal)
-        || reference.StartsWith("bst_", StringComparison.Ordinal);
+        || reference.StartsWith("bst_", StringComparison.Ordinal) || reference.StartsWith("sms_", StringComparison.Ordinal);
 
     /// <summary>
     /// Asks the record's provider about <paramref name="reference"/> unless it was asked within <paramref name="cooldown"/>, and confirms it
@@ -173,6 +173,19 @@ public sealed class SalesPaymentChecks(IAppDbContext db, SalesGateways gateways,
                     .ExecuteUpdateAsync(s => s.SetProperty(b => b.RecheckedAt, (DateTimeOffset?)now), ct) == 0) return false;
             if (await gateways.PaidAsync(row.Provider, reference, ct) is not { } charge) return false;
             await boosts.ConfirmAsync(reference, charge.AmountMinor, charge.Currency, ct);
+            return true;
+        }
+        if (reference.StartsWith("sms_", StringComparison.Ordinal))
+        {
+            // Wave 4: SMS credit bought online, checked like a boost.
+            var row = await db.SmsPurchases.IgnoreQueryFilters().AsNoTracking().Where(p => p.Reference == reference)
+                .Select(p => new { p.Provider, p.Status, p.RecheckedAt }).FirstOrDefaultAsync(ct);
+            if (row is null || row.Status != Saas.Domain.Core.SmsPurchaseStatus.Pending || row.RecheckedAt > asked) return Unknown(row is null, reference);
+            var previous = row.RecheckedAt;
+            if (await db.SmsPurchases.IgnoreQueryFilters().Where(p => p.Reference == reference && p.RecheckedAt == previous)
+                    .ExecuteUpdateAsync(s => s.SetProperty(p => p.RecheckedAt, (DateTimeOffset?)now), ct) == 0) return false;
+            if (await gateways.PaidAsync(row.Provider, reference, ct) is not { } charge) return false;
+            await sms.ConfirmAsync(reference, charge.AmountMinor, charge.Currency, ct);
             return true;
         }
         return Unknown(true, reference);
@@ -286,6 +299,10 @@ public sealed class SalesPaymentJobs(IServiceScopeFactory scopes, TimeProvider c
                 .Where(b => b.Status == BoostStatus.Pending && b.CreatedAt <= newest && b.CreatedAt > oldest
                             && (b.RecheckedAt == null || b.RecheckedAt <= lastAsked))
                 .OrderBy(b => b.CreatedAt).Take(BatchSize).Select(b => b.Reference).ToListAsync(ct));
+            due.AddRange(await db.SmsPurchases.IgnoreQueryFilters().AsNoTracking()
+                .Where(p => p.Status == Saas.Domain.Core.SmsPurchaseStatus.Pending && p.CreatedAt <= newest && p.CreatedAt > oldest
+                            && (p.RecheckedAt == null || p.RecheckedAt <= lastAsked))
+                .OrderBy(p => p.CreatedAt).Take(BatchSize).Select(p => p.Reference).ToListAsync(ct));
         }
         var paid = 0;
         var started = clock.GetTimestamp();

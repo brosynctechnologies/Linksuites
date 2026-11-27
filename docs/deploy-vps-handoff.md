@@ -45,6 +45,25 @@ This document is for any Cursor session that continues the LinkSuite deploy. Rea
   version. Service workers only register over https on each app's own host.
 - Outbound: the API makes HTTPS calls to `fcm.googleapis.com` (Android/Chrome) and other browser push services.
 
+### Paid SMS (Wave 4, not yet deployed)
+
+- Migration `Wave4Sms` (tables `sms_accounts`, `sms_ledger`, `sms_messages`, `sms_purchases`) applies on API start.
+- SMS is **off** until `SMS_ENABLED=true` in `/opt/linksuite/.env`; while off nothing is queued, credit can't be bought and
+  the delivery job doesn't run. Before switching on: a Termii account with a **registered sender ID** (approval takes days).
+- Env (compose passes them as `Sms__*`):
+  - `SMS_API_KEY`: secret, set with `ssh -t healthtutor-vps bash /opt/linksuite/deploy/set-secret.sh SMS_API_KEY`.
+  - `SMS_BASE_URL`: the account's own base URL from the Termii dashboard (default `https://api.ng.termii.com`).
+  - `SMS_SENDER_ID`: the approved sender ID, 3 to 11 letters or digits (default `LinkSuite`).
+  - `SMS_CHANNEL`: `dnd` (default; transactional, reaches DND numbers) or `generic` (doesn't reach DND numbers).
+  - `SMS_PRICE_MINOR`: what a business pays per SMS page in kobo (default `500` = ₦5). Set it above Termii's per-page price.
+  - `SMS_PROVIDER`: `Termii` (default in compose) or `Log` (texts only written to the API log).
+  - Optional (no compose line; add one to change): `Sms__LowBalancePages` (20), `Sms__MinTopUpMinor` (100000),
+    `Sms__MaxTopUpMinor` (50000000), `Sms__SignInCodesPerHour` (2), `Sms__DeliverySeconds` (15), `Jobs__SmsEnabled` (true).
+- The API refuses to start if SMS is enabled with Termii and no key, or with a bad sender ID or channel.
+- Then `docker compose -f docker-compose.vps.yml up -d api`. Check: admin console → SMS shows the Termii wallet balance; the
+  health page shows job `sms`. Credit is bought through the platform payment provider (Payment settings), like boosts.
+- Outbound: HTTPS to the Termii base URL.
+
 ### Verified at go-live (2 Nov 2026)
 
 - 11 containers up; all 10 `https://…linksuite.brosync.ng/` return 200 (API root 302 → `/docs`); `https://api.linksuite.brosync.ng/health` = Healthy; HTTP → HTTPS 301.

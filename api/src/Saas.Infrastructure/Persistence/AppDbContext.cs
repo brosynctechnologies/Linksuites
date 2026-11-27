@@ -37,6 +37,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
     public DbSet<UserNotification> UserNotifications => Set<UserNotification>();
     public DbSet<WebPushSubscription> WebPushSubscriptions => Set<WebPushSubscription>();
     public DbSet<WebPushMessage> WebPushMessages => Set<WebPushMessage>();
+    public DbSet<SmsAccount> SmsAccounts => Set<SmsAccount>();
+    public DbSet<SmsLedgerEntry> SmsLedger => Set<SmsLedgerEntry>();
+    public DbSet<SmsMessage> SmsMessages => Set<SmsMessage>();
+    public DbSet<SmsPurchase> SmsPurchases => Set<SmsPurchase>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<PlatformAdmin> PlatformAdmins => Set<PlatformAdmin>();
     public DbSet<JobRun> JobRuns => Set<JobRun>();
@@ -353,6 +357,39 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
             e.Property(m => m.Link).HasMaxLength(500);
             e.Property(m => m.Error).HasMaxLength(500);
             e.HasOne<AppUser>().WithMany().HasForeignKey(m => m.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+        // Wave 4 (paid SMS).
+        b.Entity<SmsAccount>(e =>
+        {
+            e.HasIndex(a => a.TenantId).IsUnique();
+            e.Property(a => a.Currency).HasMaxLength(3);
+            e.ToTable(t => t.HasCheckConstraint("ck_sms_accounts_balance_not_negative", "balance_minor >= 0"));
+        });
+        b.Entity<SmsLedgerEntry>(e =>
+        {
+            e.ToTable("sms_ledger");
+            e.HasIndex(x => new { x.TenantId, x.CreatedAt });
+            e.Property(x => x.Note).HasMaxLength(300);
+        });
+        b.Entity<SmsMessage>(e =>
+        {
+            e.HasIndex(m => new { m.Status, m.NextAttemptAt });
+            e.HasIndex(m => new { m.TenantId, m.CreatedAt });
+            e.HasIndex(m => new { m.UserId, m.CreatedAt });
+            e.Property(m => m.To).HasMaxLength(20);
+            e.Property(m => m.Text).HasMaxLength(1000);
+            e.Property(m => m.ProviderMessageId).HasMaxLength(100);
+            e.Property(m => m.Error).HasMaxLength(500);
+            e.HasOne<Tenant>().WithMany().HasForeignKey(m => m.TenantId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<AppUser>().WithMany().HasForeignKey(m => m.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<SmsPurchase>(e =>
+        {
+            e.HasIndex(x => x.Reference).IsUnique();
+            e.HasIndex(x => new { x.Status, x.CreatedAt });
+            e.Property(x => x.Reference).HasMaxLength(60);
+            e.Property(x => x.Provider).HasMaxLength(20);
+            e.Property(x => x.Currency).HasMaxLength(3);
         });
         b.Entity<AuditLog>(e =>
         {

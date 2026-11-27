@@ -257,3 +257,9 @@ A quote line's `productSlug` is the product's current slug: carts link with it, 
 ## Reserved store slugs
 
 `api, o, login, signup, dashboard, pricing, admin, app, www, static, _next, uploads, about, terms, privacy, help, support` cannot be used as store slugs, so the web app can serve stores at `/{slug}`.
+
+## Paid SMS (Wave 4)
+
+Order status updates by SMS: when the store switches on `OrderUpdate` on its SMS page (`/dashboard/settings/sms`) and has credit,
+`PATCH /api/orders/{id}/status` to Confirmed, Paid, Delivered or Cancelled also texts the customer (store name, order number, the
+tracking link when it fits one page). Routes, pricing, quiet hours and credit: `docs/PLATFORM_API.md`, "Paid SMS in the product apps".

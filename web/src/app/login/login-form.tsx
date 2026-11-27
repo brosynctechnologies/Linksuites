@@ -22,6 +22,8 @@ export function LoginForm() {
   const [error, setError] = useState<ApiError | null>(null);
   // Final fix pass B: a sign-up whose emailed code was never entered is told to confirm first (403 email_unconfirmed).
   const [notice, setNotice] = useState("");
+  // "Text the code to my phone": the same code, sent by SMS to the account's phone number (the API always answers 204).
+  const [texted, setTexted] = useState(false);
 
   // Switching between password and code unmounts the button that had focus, so move focus to the new step's first control.
   const box = useRef<HTMLDivElement>(null);
@@ -61,7 +63,15 @@ export function LoginForm() {
     e?.preventDefault();
     run(async () => {
       await api("/api/auth/otp/request", { method: "POST", body: { email }, auth: false });
+      setTexted(false);
       setMode("otp-code");
+    });
+  }
+
+  function textCode() {
+    run(async () => {
+      await api("/api/auth/otp/sms", { method: "POST", body: { email, product: "whatsapp-orders" }, auth: false });
+      setTexted(true);
     });
   }
 
@@ -171,6 +181,13 @@ export function LoginForm() {
           Use password
         </button>
       </div>
+      {texted ? (
+        <Notice>If your account has a phone number, we&apos;ve texted the code to it.</Notice>
+      ) : (
+        <button type="button" className="min-h-11 text-sm font-semibold text-ink underline underline-offset-2 disabled:opacity-50" onClick={textCode} disabled={busy}>
+          Didn&apos;t get the email? Text the code to my phone
+        </button>
+      )}
     </form>
   );
 }

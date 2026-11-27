@@ -33,6 +33,12 @@ public static class DependencyInjection
         services.AddScoped<SalesGateways>();
         services.AddScoped<SalesPaymentChecks>();
         services.AddScoped<SalesPaymentJobs>();
+        // Paid SMS (Wave 4): SmsOptions and ISmsSender are registered by the infrastructure layer.
+        services.AddScoped<Sms.SmsCredit>();
+        services.AddScoped<Sms.SmsOutbox>();
+        services.AddScoped<Sms.SmsDelivery>();
+        services.AddScoped<Sms.SmsService>();
+        services.AddScoped<Sms.SmsAdminService>();
 
         // WhatsApp Order System
         services.AddScoped<IProductProvisioner, OrdersProvisioner>();

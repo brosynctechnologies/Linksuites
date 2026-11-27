@@ -89,6 +89,14 @@ services:
       WebPush__PublicKey: ${WEB_PUSH_PUBLIC_KEY:-}
       WebPush__PrivateKey: ${WEB_PUSH_PRIVATE_KEY:-}
       WebPush__Subject: ${WEB_PUSH_SUBJECT:-mailto:support@brosync.ng}
+      # Paid SMS (Wave 4): off until SMS_ENABLED=true; Termii needs SMS_API_KEY (secret) and an approved SMS_SENDER_ID.
+      Sms__Enabled: ${SMS_ENABLED:-false}
+      Sms__Provider: ${SMS_PROVIDER:-Termii}
+      Sms__ApiKey: ${SMS_API_KEY:-}
+      Sms__BaseUrl: ${SMS_BASE_URL:-https://api.ng.termii.com}
+      Sms__SenderId: ${SMS_SENDER_ID:-LinkSuite}
+      Sms__Channel: ${SMS_CHANNEL:-dnd}
+      Sms__PriceMinor: ${SMS_PRICE_MINOR:-500}
       Paystack__SecretKey: ${PAYSTACK_SECRET_KEY:-}
       Billing__PlanProvider: ${BILLING_PROVIDER:-paystack}
       Opay__MerchantId: ${OPAY_MERCHANT_ID:-}
