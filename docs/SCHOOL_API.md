@@ -91,6 +91,7 @@ request is scoped to that school. One request serves one school.
 | GET | `/api/parent/children/{studentId}/exam-timetable` | Published exam sittings of the child's class. `PortalExamTimetableDto`. Unpublished periods are left out; with nothing published (or no class this session) it is 200 `{ periods: [] }`. Another family's child is 404 "Child was not found." |
 | GET | `/api/parent/children/{studentId}/assignments` | Homework of the child's own class (wave 4): `ParentAssignmentDto[] { id, subject, title, instructions, dueAt, maxMarks, submitted, late, submittedAt, sentByParent, body, fileName, fileUrl, mark, feedback, canSubmit }`. `mark` is the teacher's mark, not the scaled score; `feedback` is the teacher's comment; `fileUrl` is a short-lived signed link. `canSubmit` is true when the child's level has no student logins and the work is not marked (or was reopened). |
 | POST | `/api/parent/children/{studentId}/assignments/{id}/submit` | Wave 4: the parent sends the work for a child whose level has no student logins. multipart `body` and/or `file` (PDF, JPEG, PNG or WebP, at most 5 MB, stored under `private/school/...`). Late when sent after `dueAt`. 403 "Your child sends this work from their own student account." for a level with logins; 409 `submission_marked` once marked until reopened; 404 "This assignment was not found." for another class or school; 404 "Child was not found." for another family's child. |
+| GET | `/api/parent/children/{studentId}/transport` | Wave 4: the child's route this term, or `null`: `{ termName, route, stop, pickupTime, dropOffTime, bus, plateNo, driverName, driverPhone, feeMinor }`. |
 | GET | `/api/parent/children/{studentId}/library` | Wave 4: the child's open loans and last 30 returns: `[{ title, author, loanedOn, dueOn, returnedOn, daysOverdue, fineMinor, fineNote }]`. |
 | GET | `/api/parent/children/{studentId}/subject-attendance?termId=` | Wave 4: attendance per subject for the term (current by default): `StudentSubjectAttendanceDto { enabled, termId, termName, subjects: [{ classSubjectId, subject, subjectCode, lessons, present, absent, late, percent }] }`. `subjects` is empty while the school has subject attendance off. A term of a session the child wasn't enrolled in is 404. |
 | GET | `/api/parent/children/{studentId}/invoices` | Invoices (kobo in `total` / `paid` / `balance`). Succeeded payments only. |
@@ -312,6 +313,18 @@ Announcement `audience`: `School`, `Levels`, `Classes`, `Staff`. Staff announcem
 | PUT | `/api/school/library/loans/{id}/fine` | same | `{ fineMinor, note? }` sets, changes or (0) removes the fine on a student's loan: up to ₦1,000,000. It goes on the invoice for the current term (the term it was first charged in, on a change) as "Library fine: {title}". Staff loans: 400. |
 
 Everyone else gets 403 "Only the librarian or the principal can use the library." before anything is looked up. Overdue reminders: from 08:00 Lagos the school job emails the primary guardian with an email (`school.library_overdue`, listing the overdue titles) and notifies every linked parent account in the app, per student; each loan at most every `reminderEveryDays` (the fee reminder setting) and 6 times.
+
+### Transport (leadership)
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET / POST | `/api/school/transport/buses` | `SchoolBusDto { id, name, plateNo, capacity, driverName, driverPhone }`. POST/PUT `{ name, plateNo?, capacity (1–200), driverName?, driverPhone? }`. PUT `/{id}` is 400 `capacity` when a route on the bus already has more students this term; DELETE `/{id}` leaves its routes without a bus. |
+| GET / POST | `/api/school/transport/routes?termId=` | `TransportRouteDto { id, name, description, feeMinor, busId, busName, capacity, termId, assigned, stops: [{ id, name, order, pickupTime, dropOffTime, students }] }` (counts for the term, current by default). POST/PUT `{ name, description?, feeMinor (per term, 0 for none), busId?, stops: [{ id?, name, pickupTime?, dropOffTime? }] }`: stops in order, 1–60, times "HH:mm"; a stop left out is removed (409 `stop_in_use` while students use it). Route names are unique (409 `duplicate_route`). A changed fee is put on this term's invoices of the route's students. DELETE `/{id}` is 409 `route_in_use` once students were assigned. |
+| GET | `/api/school/transport/routes/{id}/manifest.pdf?date=` | The day's manifest (today by default) for the term containing the date: route, bus, driver, and each stop in order with its students, class, primary guardian phone and AM/PM tick boxes. |
+| GET | `/api/school/transport/assignments?termId=&routeId=` | `[{ studentId, studentName, admissionNo, className, termId, routeId, routeName, stopId, stopName }]`. |
+| PUT / DELETE | `/api/school/transport/assignments/{studentId}` | PUT `{ termId?, routeId, stopId }` puts the student on (or moves them to) a route and stop for the term; the route fee goes on their invoice as "Transport: {route}". 409 `route_full` when the bus has no seat left: assignments run under one per-school lock, so two at once can't overfill a bus. 400 when the student has no class in that session or the stop isn't on the route. DELETE `?termId=` takes them off and the charge leaves the invoice. |
+
+Teachers and the bursar get 403 (admin policy).
 
 ## Imports (Excel and CSV)
 

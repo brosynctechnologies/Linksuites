@@ -175,6 +175,10 @@ public interface IAppDbContext
     DbSet<LibraryBook> LibraryBooks { get; }
     DbSet<LibraryCopy> LibraryCopies { get; }
     DbSet<LibraryLoan> LibraryLoans { get; }
+    DbSet<SchoolBus> SchoolBuses { get; }
+    DbSet<TransportRoute> TransportRoutes { get; }
+    DbSet<TransportStop> TransportStops { get; }
+    DbSet<TransportAssignment> TransportAssignments { get; }
 
     // Property Listing Website
     DbSet<Location> Locations { get; }

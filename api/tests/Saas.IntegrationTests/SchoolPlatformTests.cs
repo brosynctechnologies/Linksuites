@@ -759,6 +759,19 @@ public sealed partial class SchoolPlatformTests(ApiFixture api)
         ["POST /api/school/library/loans"] = "YYSS",
         ["POST /api/school/library/loans/{id:guid}/return"] = "YYSS",
         ["PUT /api/school/library/loans/{id:guid}/fine"] = "YYSS",
+        // Transport (wave 4): leadership.
+        ["GET /api/school/transport/buses"] = Admin,
+        ["POST /api/school/transport/buses"] = Admin,
+        ["PUT /api/school/transport/buses/{id:guid}"] = Admin,
+        ["DELETE /api/school/transport/buses/{id:guid}"] = Admin,
+        ["GET /api/school/transport/routes"] = Admin,
+        ["POST /api/school/transport/routes"] = Admin,
+        ["PUT /api/school/transport/routes/{id:guid}"] = Admin,
+        ["DELETE /api/school/transport/routes/{id:guid}"] = Admin,
+        ["GET /api/school/transport/routes/{id:guid}/manifest.pdf"] = Admin,
+        ["GET /api/school/transport/assignments"] = Admin,
+        ["PUT /api/school/transport/assignments/{studentId:guid}"] = Admin,
+        ["DELETE /api/school/transport/assignments/{studentId:guid}"] = Admin,
 
 
         ["GET /api/school/assignments"] = "YYNS", // subject teacher or leadership; the bursar is refused before the class subject is looked up

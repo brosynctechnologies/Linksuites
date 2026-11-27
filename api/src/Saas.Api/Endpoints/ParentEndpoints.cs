@@ -84,6 +84,7 @@ public static class ParentEndpoints
             var file = form.Files.GetFile("file");
             return await s.ParentSubmitAsync(studentId, id, form["body"], file is null ? null : file.ToUpload(), ct);
         }).RequireRateLimiting(RateLimits.PublicWrite).DisableAntiforgery();
+        parent.MapGet("/children/{studentId:guid}/transport", (Guid studentId, TransportService s, CancellationToken ct) => s.ForChildAsync(studentId, ct));
         parent.MapGet("/children/{studentId:guid}/library", (Guid studentId, LibraryService s, CancellationToken ct) => s.ForChildAsync(studentId, ct));
         parent.MapGet("/children/{studentId:guid}/subject-attendance", (Guid studentId, Guid? termId, SubjectAttendanceService s, CancellationToken ct) => s.ForChildAsync(studentId, termId, ct));
         parent.MapGet("/children/{studentId:guid}/threads", (Guid studentId, MessageService s, CancellationToken ct) => s.ParentThreadsAsync(studentId, ct));

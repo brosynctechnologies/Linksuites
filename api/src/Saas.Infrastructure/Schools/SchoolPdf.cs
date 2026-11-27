@@ -26,6 +26,74 @@ public sealed class SchoolPdf : ISchoolPdf
 
     public Task<byte[]> ReceiptAsync(ReceiptData receipt, CancellationToken ct) => Task.FromResult(ReceiptDocument(receipt).GeneratePdf());
 
+    public Task<byte[]> ManifestAsync(ManifestData manifest, CancellationToken ct) => Task.FromResult(ManifestDocument(manifest).GeneratePdf());
+
+    /// <summary>A route's day manifest on A4: the stops in order, each with its students, class, guardian phone and AM/PM tick boxes.</summary>
+    public static IDocument ManifestDocument(ManifestData m) =>
+        Document.Create(doc => doc.Page(page =>
+        {
+            page.Size(PageSizes.A4);
+            page.Margin(12, Unit.Millimetre);
+            page.DefaultTextStyle(t => t.FontSize(9).FontColor(Colors.Grey.Darken4));
+            page.Header().PaddingBottom(3, Unit.Millimetre).Column(col =>
+            {
+                col.Spacing(1, Unit.Millimetre);
+                col.Item().Text(m.SchoolName).FontSize(14).Bold();
+                col.Item().Text($"Bus manifest: {m.RouteName}").FontSize(11).SemiBold();
+                col.Item().Text($"{m.DateLine}, {m.TermName}");
+                if (m.BusLine is not null) col.Item().Text(m.BusLine);
+                if (m.DriverLine is not null) col.Item().Text(m.DriverLine);
+            });
+            page.Content().Column(col =>
+            {
+                col.Spacing(3, Unit.Millimetre);
+                var total = m.Stops.Sum(s => s.Riders.Count);
+                col.Item().Text($"{total} {(total == 1 ? "student" : "students")}").SemiBold();
+                foreach (var stop in m.Stops)
+                {
+                    col.Item().Background(Colors.Grey.Lighten3).Padding(1.5f, Unit.Millimetre)
+                        .Text($"{stop.Name}{(stop.PickupTime is null ? "" : $", pick-up {stop.PickupTime}")}").Bold();
+                    if (stop.Riders.Count == 0)
+                    {
+                        col.Item().PaddingLeft(2, Unit.Millimetre).Text("No students at this stop.").Italic().FontColor(Colors.Grey.Darken1);
+                        continue;
+                    }
+                    col.Item().Table(table =>
+                    {
+                        table.ColumnsDefinition(c =>
+                        {
+                            c.RelativeColumn(3);
+                            c.RelativeColumn(2);
+                            c.RelativeColumn(2);
+                            c.ConstantColumn(14, Unit.Millimetre);
+                            c.ConstantColumn(14, Unit.Millimetre);
+                        });
+                        table.Header(h =>
+                        {
+                            foreach (var label in new[] { "Student", "Class", "Guardian phone", "AM", "PM" })
+                                h.Cell().Element(HeaderCell).Text(label);
+                        });
+                        foreach (var r in stop.Riders)
+                        {
+                            table.Cell().Element(BodyCell).Text(r.Name);
+                            table.Cell().Element(BodyCell).Text(string.IsNullOrEmpty(r.ClassName) ? " " : r.ClassName);
+                            table.Cell().Element(BodyCell).Text(r.GuardianPhone ?? " ");
+                            table.Cell().Element(BodyCell).Text(" ");
+                            table.Cell().Element(BodyCell).Text(" ");
+                        }
+                    });
+                }
+            });
+            page.Footer().AlignCenter().Text(text =>
+            {
+                text.DefaultTextStyle(t => t.FontSize(8).FontColor(Colors.Grey.Medium));
+                text.CurrentPageNumber();
+                text.Span(" / ");
+                text.TotalPages();
+                if (m.ShowBranding) text.Span("  Powered by SchoolLink");
+            });
+        }));
+
     /// <summary>A fee receipt on A5. Text grows instead of being clipped; a reversed payment carries the reversal note in red.</summary>
     public static IDocument ReceiptDocument(ReceiptData r)
     {

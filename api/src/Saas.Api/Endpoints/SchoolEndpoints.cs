@@ -172,6 +172,30 @@ public static class SchoolEndpoints
         school.MapPost("/library/loans/{id:guid}/return", (Guid id, ReturnLoanRequest? r, LibraryService s, CancellationToken ct) => s.ReturnAsync(id, r ?? new(null, null), ct));
         school.MapPut("/library/loans/{id:guid}/fine", (Guid id, LibraryFineRequest r, LibraryService s, CancellationToken ct) => s.SetFineAsync(id, r, ct));
 
+        // Transport: leadership. A route's fee goes on the invoices of the students assigned to it under the managed "Transport" item.
+        var transport = school.MapGroup("/transport").RequireAuthorization(admin);
+        transport.MapGet("/buses", (TransportService s, CancellationToken ct) => s.ListBusesAsync(ct));
+        transport.MapPost("/buses", (SaveBusRequest r, TransportService s, CancellationToken ct) => s.CreateBusAsync(r, ct));
+        transport.MapPut("/buses/{id:guid}", (Guid id, SaveBusRequest r, TransportService s, CancellationToken ct) => s.UpdateBusAsync(id, r, ct));
+        transport.MapDelete("/buses/{id:guid}", async (Guid id, TransportService s, CancellationToken ct) => { await s.DeleteBusAsync(id, ct); return Results.NoContent(); });
+        transport.MapGet("/routes", (Guid? termId, TransportService s, CancellationToken ct) => s.ListRoutesAsync(termId, ct));
+        transport.MapPost("/routes", (SaveRouteRequest r, TransportService s, CancellationToken ct) => s.CreateRouteAsync(r, ct));
+        transport.MapPut("/routes/{id:guid}", (Guid id, SaveRouteRequest r, TransportService s, CancellationToken ct) => s.UpdateRouteAsync(id, r, ct));
+        transport.MapDelete("/routes/{id:guid}", async (Guid id, TransportService s, CancellationToken ct) => { await s.DeleteRouteAsync(id, ct); return Results.NoContent(); });
+        transport.MapGet("/routes/{id:guid}/manifest.pdf", async (Guid id, DateOnly? date, TransportService s, HttpContext http, CancellationToken ct) =>
+        {
+            var pdf = await s.ManifestPdfAsync(id, date, ct);
+            http.Response.Headers.CacheControl = "private, no-store";
+            return Results.File(pdf, "application/pdf", "bus-manifest.pdf");
+        });
+        transport.MapGet("/assignments", (Guid? termId, Guid? routeId, TransportService s, CancellationToken ct) => s.ListAssignmentsAsync(termId, routeId, ct));
+        transport.MapPut("/assignments/{studentId:guid}", (Guid studentId, AssignTransportRequest r, TransportService s, CancellationToken ct) => s.AssignAsync(studentId, r, ct));
+        transport.MapDelete("/assignments/{studentId:guid}", async (Guid studentId, Guid? termId, TransportService s, CancellationToken ct) =>
+        {
+            await s.UnassignAsync(studentId, termId, ct);
+            return Results.NoContent();
+        });
+
         // Trait ratings: the class teacher of the child's class, or leadership. The bursar is refused before the student is looked up.
         school.MapGet("/students/{id:guid}/traits", (Guid id, Guid? termId, TraitKind? kind, TraitService s, CancellationToken ct) => s.GetRatingsAsync(id, termId, kind, ct));
         school.MapPut("/students/{id:guid}/traits", (Guid id, Guid? termId, TraitKind? kind, SaveTraitRatingsRequest r, TraitService s, CancellationToken ct) => s.SaveRatingsAsync(id, termId, kind, r, ct));

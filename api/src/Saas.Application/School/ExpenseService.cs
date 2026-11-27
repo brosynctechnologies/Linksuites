@@ -58,9 +58,12 @@ public sealed class ExpenseService(
         return Dto(expense);
     }
 
+    public const string PayrollExpense = "This expense is a finalised payroll run, so it can't be changed or deleted.";
+
     public async Task<ExpenseDto> UpdateAsync(Guid id, SaveExpenseRequest r, CancellationToken ct)
     {
         var expense = await FindAsync(id, ct);
+        if (expense.PayrollRunId is not null) throw new ConflictException(PayrollExpense, "payroll_expense");
         var (category, date, note) = await CleanAsync(r, ct);
         expense.Category = category;
         expense.AmountMinor = r.AmountMinor;
@@ -73,6 +76,7 @@ public sealed class ExpenseService(
     public async Task DeleteAsync(Guid id, CancellationToken ct)
     {
         var expense = await FindAsync(id, ct);
+        if (expense.PayrollRunId is not null) throw new ConflictException(PayrollExpense, "payroll_expense");
         var key = expense.ReceiptKey;
         db.SchoolExpenses.Remove(expense);
         await db.SaveChangesAsync(ct);

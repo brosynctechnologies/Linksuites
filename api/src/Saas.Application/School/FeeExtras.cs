@@ -25,7 +25,15 @@ public sealed class FeeExtras(IAppDbContext db)
                               orderby l.LoanedOn, l.Id
                               select new { StudentId = l.StudentId!.Value, b.Title, Amount = l.FineMinor!.Value }).ToListAsync(ct);
 
+        var assignments = db.TransportAssignments.AsNoTracking().Where(a => a.TermId == termId);
+        if (studentIds is not null) assignments = assignments.Where(a => studentIds.Contains(a.StudentId));
+        var routeRows = await (from a in assignments
+                               join r in db.TransportRoutes on a.RouteId equals r.Id
+                               where r.FeeMinor > 0
+                               select new { a.StudentId, r.Name, r.FeeMinor }).ToListAsync(ct);
+
         var all = new List<(Guid StudentId, ExtraCharge Charge)>();
+        all.AddRange(routeRows.Select(r => (r.StudentId, new ExtraCharge(FeeItemKind.Transport, Describe("Transport", r.Name), r.FeeMinor))));
         all.AddRange(fineRows.Select(f => (f.StudentId, new ExtraCharge(FeeItemKind.LibraryFine, Describe("Library fine", f.Title), f.Amount))));
         return all.ToLookup(x => x.StudentId, x => x.Charge);
     }

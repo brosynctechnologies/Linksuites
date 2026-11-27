@@ -171,6 +171,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
     public DbSet<LibraryBook> LibraryBooks => Set<LibraryBook>();
     public DbSet<LibraryCopy> LibraryCopies => Set<LibraryCopy>();
     public DbSet<LibraryLoan> LibraryLoans => Set<LibraryLoan>();
+    public DbSet<SchoolBus> SchoolBuses => Set<SchoolBus>();
+    public DbSet<TransportRoute> TransportRoutes => Set<TransportRoute>();
+    public DbSet<TransportStop> TransportStops => Set<TransportStop>();
+    public DbSet<TransportAssignment> TransportAssignments => Set<TransportAssignment>();
     public DbSet<Location> Locations => Set<Location>();
     public DbSet<PropertyType> PropertyTypes => Set<PropertyType>();
     public DbSet<Amenity> Amenities => Set<Amenity>();
@@ -979,6 +983,38 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
             e.HasOne<Term>().WithMany().HasForeignKey(x => x.FineTermId).OnDelete(DeleteBehavior.Restrict);
             e.Property(x => x.BorrowerKind).HasConversion<string>().HasMaxLength(10);
             e.Property(x => x.FineNote).HasMaxLength(200);
+        });
+        b.Entity<SchoolBus>(e =>
+        {
+            e.HasIndex(x => x.TenantId);
+            e.Property(x => x.Name).HasMaxLength(80);
+            e.Property(x => x.PlateNo).HasMaxLength(20);
+            e.Property(x => x.DriverName).HasMaxLength(120);
+            e.Property(x => x.DriverPhone).HasMaxLength(30);
+        });
+        b.Entity<TransportRoute>(e =>
+        {
+            e.HasIndex(x => new { x.TenantId, x.Name }).IsUnique();
+            e.HasIndex(x => x.BusId);
+            e.HasOne<SchoolBus>().WithMany().HasForeignKey(x => x.BusId).OnDelete(DeleteBehavior.SetNull);
+            e.Property(x => x.Name).HasMaxLength(80);
+            e.Property(x => x.Description).HasMaxLength(300);
+        });
+        b.Entity<TransportStop>(e =>
+        {
+            e.HasIndex(x => new { x.RouteId, x.Order });
+            e.HasOne<TransportRoute>().WithMany().HasForeignKey(x => x.RouteId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.Name).HasMaxLength(80);
+        });
+        b.Entity<TransportAssignment>(e =>
+        {
+            e.HasIndex(x => new { x.StudentId, x.TermId }).IsUnique();
+            e.HasIndex(x => new { x.RouteId, x.TermId });
+            e.HasIndex(x => x.StopId);
+            e.HasOne<Student>().WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Term>().WithMany().HasForeignKey(x => x.TermId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<TransportRoute>().WithMany().HasForeignKey(x => x.RouteId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<TransportStop>().WithMany().HasForeignKey(x => x.StopId).OnDelete(DeleteBehavior.Restrict);
         });
         b.Entity<ImportBatch>(e =>
         {
