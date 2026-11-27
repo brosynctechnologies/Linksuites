@@ -52,7 +52,11 @@ public class OtpCode : Entity
     public DateTimeOffset ExpiresAt { get; set; }
     public DateTimeOffset? UsedAt { get; set; }
     public int Attempts { get; set; }
+    /// <summary>Where the code was sent. Only an emailed code proves the mailbox: a texted one never confirms an email or takes an account over.</summary>
+    public OtpChannel Channel { get; set; } = OtpChannel.Email;
 }
+
+public enum OtpChannel { Email, Sms }
 
 public class RefreshToken : Entity
 {

@@ -24,11 +24,12 @@ public static class SmsEndpoints
         sms.MapPost("/purchases/verify", (VerifySmsPurchaseRequest r, SmsService s, CancellationToken ct) => s.VerifyAsync(r, ct))
             .RequireRateLimiting(RateLimits.Admin);
 
-        // "SMS me the code": the sign-in code to the phone on the account, when the email didn't come. Always 204, so it never says
-        // whether an account or a phone exists. Shares the per-IP code limit with the emailed code, plus a per-account hourly limit.
-        app.MapPost("/api/auth/otp/sms", async (OtpRequest r, AuthService s, CancellationToken ct) =>
+        // "SMS me the code": the sign-in code to the account's confirmed phone, when the email didn't come. Always 204 at once: the lookup
+        // and the text happen in the background, so neither the answer nor its timing says whether an account or a phone exists. Shares
+        // the per-IP code limit with the emailed code, plus a per-account hourly limit.
+        app.MapPost("/api/auth/otp/sms", (OtpRequest r, AuthService s) =>
         {
-            await s.RequestOtpBySmsAsync(r, ct);
+            s.RequestOtpBySms(r);
             return Results.NoContent();
         }).Validate<OtpRequest>().RequireRateLimiting(RateLimits.Otp).WithTags("Auth");
 

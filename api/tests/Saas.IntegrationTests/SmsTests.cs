@@ -82,10 +82,15 @@ public sealed partial class SmsTests(ApiFixture api)
         return noon > DateTimeOffset.UtcNow ? noon : noon.AddDays(1);
     }
 
-    /// <summary>Adds texts straight to the queue (due now, any hour allowed by <paramref name="urgent"/>).</summary>
+    /// <summary>
+    /// Adds texts straight to the queue (due now, any hour allowed by <paramref name="urgent"/>). Business texts are order updates, and the
+    /// business's order-update switch is turned on first (the delivery checks it again).
+    /// </summary>
     private Task<List<Guid>> QueueRawAsync(Guid? tenantId, int count, string to = "2348030000001", bool urgent = false, DateTimeOffset? nextAt = null) =>
         api.WithDbAsync(async db =>
         {
+            if (tenantId is { } owner)
+                await db.SmsAccounts.IgnoreQueryFilters().Where(a => a.TenantId == owner).ExecuteUpdateAsync(u => u.SetProperty(a => a.OrderUpdates, true), Ct);
             var ids = new List<Guid>();
             for (var i = 0; i < count; i++)
             {
@@ -212,6 +217,33 @@ public sealed partial class SmsTests(ApiFixture api)
     }
 
     [Fact]
+    public async Task Queued_texts_are_refused_uncharged_when_the_switch_went_off_or_the_business_is_not_active()
+    {
+        var off = await SellerAsync("SmsSwitchedOff");
+        var suspended = await SellerAsync("SmsSuspended");
+        var on = await SellerAsync("SmsStillOn");
+        foreach (var s in new[] { off, suspended, on }) await CreditAsync(s.TenantId, 5_000);
+        // Queued while order updates were on; then one owner switched them off and another business was suspended.
+        await QueueRawAsync(off.TenantId, 1);
+        (await off.Client.PutAsJsonAsync("/api/sms/settings", new { enabledTypes = Array.Empty<string>() }, Ct)).EnsureSuccessStatusCode();
+        await QueueRawAsync(suspended.TenantId, 1);
+        await QueueRawAsync(on.TenantId, 1);
+        await api.WithDbAsync(db => db.Tenants.Where(t => t.Id == suspended.TenantId).ExecuteUpdateAsync(u => u.SetProperty(t => t.Status, TenantStatus.Suspended), Ct));
+
+        await RunAsync(NextNoon());
+
+        foreach (var s in new[] { off, suspended })
+        {
+            var refused = Assert.Single(await MessagesAsync(s.TenantId));
+            Assert.Equal(SmsStatus.Refused, refused.Status);
+            Assert.Equal(0, refused.ChargedMinor);
+            Assert.Equal(5_000, await BalanceAsync(s.TenantId));
+        }
+        Assert.Equal(SmsStatus.Sent, Assert.Single(await MessagesAsync(on.TenantId)).Status);
+        Assert.Equal(4_500, await BalanceAsync(on.TenantId));
+    }
+
+    [Fact]
     public async Task Two_delivery_runs_at_once_send_and_charge_each_text_once()
     {
         var s = await SellerAsync("SmsTwice");
@@ -278,8 +310,28 @@ public sealed partial class SmsTests(ApiFixture api)
     [GeneratedRegex(@"\b(\d{6})\b")]
     private static partial Regex Code();
 
+    /// <summary>Waits until the "SMS me the code" requests sent so far have been handled in the background.</summary>
+    private async Task CodesHandledAsync()
+    {
+        var queue = Host.Services.GetRequiredService<Saas.Infrastructure.Auth.SmsCodeQueue>();
+        for (var i = 0; i < 200 && !queue.Idle; i++) await Task.Delay(50, Ct);
+        Assert.True(queue.Idle, "the SMS code queue didn't drain");
+    }
+
+    private async Task<HttpStatusCode> AskSmsCodeAsync(HttpClient client, object body)
+    {
+        var status = (await client.PostAsJsonAsync("/api/auth/otp/sms", body, Ct)).StatusCode;
+        await CodesHandledAsync();
+        return status;
+    }
+
+    private Task SetPhoneAsync(Guid userId, string? phone, bool confirmed, bool? emailConfirmed = null) =>
+        api.WithDbAsync(db => db.Users.Where(u => u.Id == userId).ExecuteUpdateAsync(x => x
+            .SetProperty(u => u.PhoneNumber, phone).SetProperty(u => u.PhoneNumberConfirmed, confirmed)
+            .SetProperty(u => u.EmailConfirmed, u => emailConfirmed ?? u.EmailConfirmed), Ct));
+
     [Fact]
-    public async Task Sign_in_code_by_sms_goes_to_the_phone_on_file_and_signs_in()
+    public async Task Sign_in_code_by_sms_goes_only_to_a_confirmed_phone_and_signs_in()
     {
         var (_, auth) = await api.SignupAsync("SmsCode");
         var email = auth.GetProperty("user").GetProperty("email").GetString()!;
@@ -287,14 +339,23 @@ public sealed partial class SmsTests(ApiFixture api)
         var client = Host.CreateClient();
 
         // No phone on the account: nothing is sent, and the answer is the same.
-        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsJsonAsync("/api/auth/otp/sms", new { email }, Ct)).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsJsonAsync("/api/auth/otp/sms", new { email = "nobody-" + Guid.NewGuid() + "@example.com" }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, await AskSmsCodeAsync(client, new { email }));
+        Assert.Equal(HttpStatusCode.NoContent, await AskSmsCodeAsync(client, new { email = "nobody-" + Guid.NewGuid() + "@example.com" }));
         Task<List<SmsMessage>> CodesAsync() => api.WithDbAsync(db => db.SmsMessages.AsNoTracking().Where(m => m.UserId == userId).ToListAsync(Ct));
         Assert.Empty(await CodesAsync());
 
-        await api.WithDbAsync(db => db.Users.Where(u => u.Id == userId).ExecuteUpdateAsync(x => x.SetProperty(u => u.PhoneNumber, "08031110000"), Ct));
-        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsJsonAsync("/api/auth/otp/sms", new { email, product = "whatsapp-orders" }, Ct)).StatusCode);
+        // A phone nobody confirmed (typed in, never proved with a texted code) gets nothing; nor does a confirmed phone on an account
+        // whose email isn't confirmed.
+        await SetPhoneAsync(userId, "08031110000", confirmed: false);
+        Assert.Equal(HttpStatusCode.NoContent, await AskSmsCodeAsync(client, new { email }));
+        await SetPhoneAsync(userId, "08031110000", confirmed: true, emailConfirmed: false);
+        Assert.Equal(HttpStatusCode.NoContent, await AskSmsCodeAsync(client, new { email }));
+        Assert.Empty(await CodesAsync());
+
+        await SetPhoneAsync(userId, "08031110000", confirmed: true, emailConfirmed: true);
+        Assert.Equal(HttpStatusCode.NoContent, await AskSmsCodeAsync(client, new { email, product = "whatsapp-orders" }));
         var text = Assert.Single(await CodesAsync());
+        Assert.Equal(OtpChannel.Sms, (await api.WithDbAsync(db => db.OtpCodes.AsNoTracking().Where(o => o.Target == email).OrderByDescending(o => o.CreatedAt).FirstAsync(Ct))).Channel);
         Assert.Equal(SmsType.SignInCode, text.Type);
         Assert.Null(text.TenantId);
         Assert.True(text.Urgent);
@@ -308,9 +369,92 @@ public sealed partial class SmsTests(ApiFixture api)
         Assert.Equal(HttpStatusCode.OK, signedIn.StatusCode);
 
         // At most 2 texts an hour per account.
-        await client.PostAsJsonAsync("/api/auth/otp/sms", new { email }, Ct);
-        await client.PostAsJsonAsync("/api/auth/otp/sms", new { email }, Ct);
+        await AskSmsCodeAsync(client, new { email });
+        await AskSmsCodeAsync(client, new { email });
         Assert.Equal(2, (await CodesAsync()).Count);
+    }
+
+    [Fact]
+    public async Task The_hourly_sms_code_limit_holds_for_requests_at_once()
+    {
+        var (_, auth) = await api.SignupAsync("SmsCodeRace");
+        var email = auth.GetProperty("user").GetProperty("email").GetString()!;
+        var userId = auth.GetProperty("user").GetProperty("id").GetGuid();
+        await SetPhoneAsync(userId, "08031110001", confirmed: true, emailConfirmed: true);
+        // Several servers handling requests for one account at the same moment: the per-account lock makes count-and-send one step.
+        await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => Task.Run(() =>
+            InScopeAsync(async sp => { await sp.GetRequiredService<Saas.Infrastructure.Auth.AuthService>().SendOtpBySmsAsync(new(email), Ct); return 0; }), Ct)));
+        Assert.Equal(2, await api.WithDbAsync(db => db.SmsMessages.CountAsync(m => m.UserId == userId && m.Type == SmsType.SignInCode, Ct)));
+    }
+
+    [Fact]
+    public async Task A_texted_code_never_confirms_the_email_or_takes_the_account_over()
+    {
+        // An account from before codes at sign-up: a password, email never confirmed. A texted code (here written straight to the table, as
+        // the sender only texts confirmed accounts) signs in but proves the phone, not the mailbox.
+        var kit = new SchoolKit(api);
+        var (_, userId, email) = await kit.ParentAccountAsync();
+        await SetPhoneAsync(userId, "08031110002", confirmed: true, emailConfirmed: false);
+        await api.WithDbAsync(async db =>
+        {
+            db.OtpCodes.Add(new OtpCode
+            {
+                Target = email, Purpose = "login", CodeHash = Saas.Application.Common.Codes.Sha256($"{email}:246810"),
+                ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(10), Channel = OtpChannel.Sms,
+            });
+            return await db.SaveChangesAsync(Ct);
+        });
+        var signedIn = await Host.CreateClient().PostAsJsonAsync("/api/auth/parent/otp/verify", new { email, code = "246810" }, Ct);
+        Assert.Equal(HttpStatusCode.OK, signedIn.StatusCode);
+        var user = await api.WithDbAsync(db => db.Users.AsNoTracking().SingleAsync(u => u.Id == userId, Ct));
+        Assert.False(user.EmailConfirmed);
+        Assert.NotNull(user.PasswordHash); // no takeover: the password stays
+    }
+
+    [Fact]
+    public async Task A_new_parent_phone_is_confirmed_with_a_texted_code_before_it_is_saved()
+    {
+        var kit = new SchoolKit(api);
+        var school = await kit.SchoolAsync($"Sms Phone School {Guid.NewGuid().ToString("N")[..6]}");
+        var classId = await kit.ClassAsync(school);
+        var studentId = await kit.StudentAsync(school, classId, "Ada");
+        var guardianId = await kit.GuardianAsync(school, studentId, "Ada Parent", "08030000009", $"ada-{Guid.NewGuid():N}@example.com");
+        var (signedIn, userId) = await kit.ParentAsync(school, guardianId);
+        var parent = ApiFixture.On(Host, signedIn);
+        var phone = "080" + Random.Shared.Next(10_000_000, 99_999_999);
+        var guardianBefore = await api.WithDbAsync(db => db.Guardians.IgnoreQueryFilters().Where(g => g.Id == guardianId).Select(g => g.Phone).FirstAsync(Ct));
+
+        var pending = await Json(await parent.PutAsJsonAsync("/api/parent/profile/phone", new { phone }, Ct));
+        Assert.Equal(JsonValueKind.Null, pending.GetProperty("phone").ValueKind); // nothing saved yet
+        Assert.False(pending.GetProperty("phoneConfirmed").GetBoolean());
+        var normalised = pending.GetProperty("pendingPhone").GetString()!;
+        Assert.Equal(normalised, (await Json(await parent.GetAsync("/api/parent/profile", Ct))).GetProperty("pendingPhone").GetString());
+        var text = Assert.Single(await api.WithDbAsync(db => db.SmsMessages.AsNoTracking().Where(m => m.UserId == userId && m.Type == SmsType.PhoneCode).ToListAsync(Ct)));
+        Assert.Equal("234" + phone[1..], text.To);
+        Assert.Null(text.TenantId); // paid by the platform
+        Assert.Equal(guardianBefore, await api.WithDbAsync(db => db.Guardians.IgnoreQueryFilters().Where(g => g.Id == guardianId).Select(g => g.Phone).FirstAsync(Ct)));
+
+        // A wrong code is refused; the right one saves the phone confirmed and the guardian record follows.
+        var code = Code().Match(text.Text).Groups[1].Value;
+        var wrong = code == "000000" ? "111111" : "000000";
+        Assert.Equal(HttpStatusCode.BadRequest, (await parent.PostAsJsonAsync("/api/parent/profile/phone/confirm", new { phone, code = wrong }, Ct)).StatusCode);
+        var confirmed = await Json(await parent.PostAsJsonAsync("/api/parent/profile/phone/confirm", new { phone, code }, Ct));
+        Assert.Equal(normalised, confirmed.GetProperty("phone").GetString());
+        Assert.True(confirmed.GetProperty("phoneConfirmed").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, confirmed.GetProperty("pendingPhone").ValueKind);
+        var user = await api.WithDbAsync(db => db.Users.AsNoTracking().SingleAsync(u => u.Id == userId, Ct));
+        Assert.True(user.PhoneNumberConfirmed);
+        Assert.Equal(normalised, await api.WithDbAsync(db => db.Guardians.IgnoreQueryFilters().Where(g => g.Id == guardianId).Select(g => g.Phone).FirstAsync(Ct)));
+        Assert.True(await api.WithDbAsync(db => db.AuditLogs.AnyAsync(a => a.ActorId == userId && a.Action == "user.phone_change", Ct)));
+        // The code is spent.
+        Assert.Equal(HttpStatusCode.BadRequest, (await parent.PostAsJsonAsync("/api/parent/profile/phone/confirm", new { phone, code }, Ct)).StatusCode);
+
+        // At most 3 codes in 10 minutes (this was the first).
+        var other = "081" + Random.Shared.Next(10_000_000, 99_999_999);
+        Assert.Equal(HttpStatusCode.OK, (await parent.PutAsJsonAsync("/api/parent/profile/phone", new { phone = other }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await parent.PutAsJsonAsync("/api/parent/profile/phone", new { phone = other }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await parent.PutAsJsonAsync("/api/parent/profile/phone", new { phone = other }, Ct)).StatusCode);
+        Assert.Equal(normalised, (await Json(await parent.GetAsync("/api/parent/profile", Ct))).GetProperty("phone").GetString()); // unchanged
     }
 
     [Fact]

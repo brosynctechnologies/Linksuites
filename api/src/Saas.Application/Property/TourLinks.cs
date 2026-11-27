@@ -25,16 +25,17 @@ public static partial class TourLinks
     private static readonly HashSet<string> VimeoHosts = ["vimeo.com", "www.vimeo.com", "player.vimeo.com"];
     private static readonly HashSet<string> MatterportHosts = ["my.matterport.com", "matterport.com", "www.matterport.com"];
 
-    [GeneratedRegex("^[A-Za-z0-9_-]{11}$")]
+    // \z, not $: $ also matches before a final newline, so "id\n" would pass.
+    [GeneratedRegex(@"^[A-Za-z0-9_-]{11}\z")]
     private static partial Regex YouTubeId();
 
-    [GeneratedRegex("^[0-9]{1,12}$")]
+    [GeneratedRegex(@"^[0-9]{1,12}\z")]
     private static partial Regex VimeoNumber();
 
-    [GeneratedRegex("^[0-9a-f]{6,20}$")]
+    [GeneratedRegex(@"^[0-9a-f]{6,20}\z")]
     private static partial Regex VimeoHash();
 
-    [GeneratedRegex("^[A-Za-z0-9]{11}$")]
+    [GeneratedRegex(@"^[A-Za-z0-9]{11}\z")]
     private static partial Regex MatterportId();
 
     private static TourLink None => new(null, null, null, null);

@@ -68,7 +68,8 @@ public class SmsMessage : Entity
     public DateTimeOffset? SentAt { get; set; }
 }
 
-public enum SmsType { SignInCode, AppointmentReminder, AbsenceAlert, OrderUpdate }
+/// <summary><see cref="PhoneCode"/>: the code that confirms a new phone number on an account (platform-paid, like sign-in codes).</summary>
+public enum SmsType { SignInCode, AppointmentReminder, AbsenceAlert, OrderUpdate, PhoneCode }
 
 /// <summary>Refused: the business had no credit left when it was due. Expired: it couldn't go before <see cref="SmsMessage.ExpiresAt"/>.</summary>
 public enum SmsStatus { Queued, Sending, Sent, Failed, Refused, Expired }

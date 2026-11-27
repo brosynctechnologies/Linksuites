@@ -90,6 +90,9 @@ public static class DependencyInjection
             services.AddScoped<Saas.Application.Sms.ISmsSender, LogSmsSender>();
         if (sms.Enabled && config.GetValue("Jobs:SmsEnabled", true))
             services.AddHostedService<SmsDeliveryHostedService>();
+        // "SMS me the code" requests are looked up and texted off the request path (a constant-time answer).
+        services.AddSingleton<SmsCodeQueue>();
+        services.AddHostedService(sp => sp.GetRequiredService<SmsCodeQueue>());
 
         services.Configure<StorageOptions>(config.GetSection(StorageOptions.Section));
         if (string.Equals(config[$"{StorageOptions.Section}:Provider"], "R2", StringComparison.OrdinalIgnoreCase))

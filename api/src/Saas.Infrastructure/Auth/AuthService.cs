@@ -53,7 +53,8 @@ public sealed class AuthService(
     IOptions<JwtOptions> jwtOptions,
     TimeProvider clock,
     IDbErrors dbErrors,
-    Saas.Application.Sms.SmsOutbox sms)
+    Saas.Application.Sms.SmsOutbox sms,
+    SmsCodeQueue smsCodes)
 {
     private const string OtpPurpose = "login";
     private readonly JwtOptions _jwt = jwtOptions.Value;
@@ -233,7 +234,8 @@ public sealed class AuthService(
         var email = r.Email.Trim().ToLowerInvariant();
         if (await users.FindByEmailAsync(email) is { EmailConfirmed: false } pending && !await PasswordIsAsync(pending, r.Password))
             await ValidateNewPasswordAsync(pending, r.Password);
-        var user = await ConsumeCodeAsync(new OtpVerifyRequest(email, r.Code), ct);
+        // Only an emailed code confirms a sign-up (a texted one proves the phone, not the mailbox).
+        var (user, _) = await ConsumeCodeAsync(new OtpVerifyRequest(email, r.Code), ct, emailedOnly: true);
         if (!user.EmailConfirmed)
         {
             await SetProvenPasswordAsync(user, r.Password);
@@ -321,25 +323,44 @@ public sealed class AuthService(
     }
 
     /// <summary>
-    /// Wave 4 (paid SMS): "SMS me the code" for when the emailed code didn't arrive. Texts a new 6-digit code (the same code sign-in, paid
-    /// by the platform) to the phone on the account. Does nothing, silently, when SMS is off, the account doesn't exist or has no usable
-    /// phone, or the account reached the code limits (3 codes in 10 minutes, <see cref="Saas.Application.Sms.SmsOptions.SignInCodesPerHour"/>
-    /// texts an hour), so the answer never reveals an account or a phone.
+    /// Wave 4 (paid SMS): "SMS me the code" for when the emailed code didn't arrive. Only queues the request (<see cref="SmsCodeQueue"/>), so
+    /// the endpoint does the same work, and takes the same time, whatever the account; <see cref="SendOtpBySmsAsync"/> does the rest.
     /// </summary>
-    public async Task RequestOtpBySmsAsync(OtpRequest r, CancellationToken ct)
+    public void RequestOtpBySms(OtpRequest r)
+    {
+        if (sms.Enabled) smsCodes.Enqueue(r);
+    }
+
+    /// <summary>
+    /// Texts a new 6-digit sign-in code (paid by the platform) to the account's phone. Only to an account whose phone was confirmed with a
+    /// texted code and whose email is confirmed, so a code never goes to a number nobody proved. Does nothing, silently, when SMS is off, the
+    /// account doesn't exist, has no confirmed phone or email, or reached the code limits (3 codes in 10 minutes,
+    /// <see cref="Saas.Application.Sms.SmsOptions.SignInCodesPerHour"/> texts an hour). The limits are claimed under a per-account advisory
+    /// lock, so requests at once (several servers) can't share one count. The code is recorded as texted: using it never confirms the email.
+    /// </summary>
+    public async Task SendOtpBySmsAsync(OtpRequest r, CancellationToken ct)
     {
         if (!sms.Enabled) return;
         var email = r.Email.Trim().ToLowerInvariant();
         var user = await users.FindByEmailAsync(email);
-        if (user is null || StudentLogins.IsStudentEmail(user.Email) || string.IsNullOrWhiteSpace(user.PhoneNumber)) return;
+        if (user is null || StudentLogins.IsStudentEmail(user.Email) || string.IsNullOrWhiteSpace(user.PhoneNumber)
+            || !user.PhoneNumberConfirmed || !user.EmailConfirmed) return;
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.LockAsync(SmsCodeLockKey(user.Id), ct);
         var now = clock.GetUtcNow();
         if (await db.OtpCodes.CountAsync(o => o.Target == email && o.Purpose == OtpPurpose && o.CreatedAt > now.AddMinutes(-10), ct) >= 3) return;
         var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
         var product = Known(r.Product) ?? await AccountProductAsync(db, user.Id, ct);
         if (!await sms.SignInCodeAsync(user, code, Products.Brand(product), ct)) return;
-        db.OtpCodes.Add(new OtpCode { Target = email, Purpose = OtpPurpose, CodeHash = HashOtp(email, code), ExpiresAt = now.AddMinutes(10) });
+        db.OtpCodes.Add(new OtpCode
+        {
+            Target = email, Purpose = OtpPurpose, CodeHash = HashOtp(email, code), ExpiresAt = now.AddMinutes(10), Channel = OtpChannel.Sms,
+        });
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
     }
+
+    private static long SmsCodeLockKey(Guid userId) => BitConverter.ToInt64(userId.ToByteArray(), 0) ^ 0x05_C0DE_5A15;
 
     /// <summary>
     /// Adds a 6-digit code for <paramref name="email"/> and queues the "otp" email (saved with the caller's next save). The code serves both
@@ -377,23 +398,28 @@ public sealed class AuthService(
 
     public async Task<AuthResponse> VerifyOtpAsync(OtpVerifyRequest r, CancellationToken ct)
     {
-        var user = await ConsumeCodeAsync(r, ct);
+        var (user, channel) = await ConsumeCodeAsync(r, ct);
         // Rulings (Task 15 fix rounds 3 and 4, R2 and R3): the email is confirmed only once a membership is found (a refused business sign-in
         // leaves the account unconfirmed), and a first confirmation of an account from before codes at sign-up takes it over here too
         // (password removed, stamp rotated, refresh tokens revoked) before the session is issued (final fix pass B: legacy accounts only).
+        // A texted code proves the phone, not the mailbox: it confirms nothing and takes nothing over.
         return await LoginUserAsync(user, r.Product, ct, beforeIssue: async () =>
         {
+            if (channel != OtpChannel.Email) return;
             var legacy = await IsLegacyUnconfirmedAsync(user);
             if (await ConfirmEmailAsync(user) && legacy) await TakeOverForMailboxOwnerAsync(user, ct);
         });
     }
 
-    /// <summary>Signs in with an emailed code to a customer session (no business attached), as parents and learners use.</summary>
+    /// <summary>Signs in with an emailed (or texted) code to a customer session (no business attached), as parents and learners use.</summary>
     public async Task<AuthResponse> CustomerVerifyOtpAsync(OtpVerifyRequest r, CancellationToken ct)
     {
-        var user = await ConsumeCodeAsync(r, ct);
-        var legacy = await IsLegacyUnconfirmedAsync(user);
-        if (await ConfirmEmailAsync(user) && legacy) await TakeOverForMailboxOwnerAsync(user, ct);
+        var (user, channel) = await ConsumeCodeAsync(r, ct);
+        if (channel == OtpChannel.Email)
+        {
+            var legacy = await IsLegacyUnconfirmedAsync(user);
+            if (await ConfirmEmailAsync(user) && legacy) await TakeOverForMailboxOwnerAsync(user, ct);
+        }
         user.LastLoginAt = clock.GetUtcNow();
         await users.UpdateAsync(user);
         return await IssueAsync(user, null, null, ct);
@@ -418,13 +444,16 @@ public sealed class AuthService(
         await EndEarlierSessionsAsync(user, ct);
     }
 
-    /// <summary>Checks and uses the emailed code; the account it was sent to. Confirms nothing (see <see cref="ConfirmEmailAsync"/>).</summary>
-    private async Task<AppUser> ConsumeCodeAsync(OtpVerifyRequest r, CancellationToken ct)
+    /// <summary>
+    /// Checks and uses the sign-in code; the account it was sent to and where the code went (<see cref="OtpChannel"/>). Confirms nothing (see
+    /// <see cref="ConfirmEmailAsync"/>). <paramref name="emailedOnly"/>: only an emailed code counts (a sign-up's confirmation).
+    /// </summary>
+    private async Task<(AppUser User, OtpChannel Channel)> ConsumeCodeAsync(OtpVerifyRequest r, CancellationToken ct, bool emailedOnly = false)
     {
         var email = r.Email.Trim().ToLowerInvariant();
         var now = clock.GetUtcNow();
         var otp = await db.OtpCodes
-            .Where(o => o.Target == email && o.Purpose == OtpPurpose && o.UsedAt == null && o.ExpiresAt > now)
+            .Where(o => o.Target == email && o.Purpose == OtpPurpose && o.UsedAt == null && o.ExpiresAt > now && (!emailedOnly || o.Channel == OtpChannel.Email))
             .OrderByDescending(o => o.CreatedAt).FirstOrDefaultAsync(ct);
         var invalid = new BadRequestException("That code is wrong or has expired. Request a new one.");
         if (otp is null || otp.Attempts >= 5) throw invalid;
@@ -440,7 +469,7 @@ public sealed class AuthService(
         otp.UsedAt = now;
         await db.SaveChangesAsync(ct);
 
-        return await users.FindByEmailAsync(email) ?? throw invalid;
+        return (await users.FindByEmailAsync(email) ?? throw invalid, otp.Channel);
     }
 
     /// <summary>

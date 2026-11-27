@@ -181,7 +181,7 @@ public sealed class CareMaternityTests(ApiFixture api)
         var w = await WorldAsync("Maternity Portal Clinic");
         var pregnancyId = await BookAsync(w);
         var card = await Json(await w.Midwife.PostAsJsonAsync($"/api/care/pregnancies/{pregnancyId}/antenatal-visits",
-            new { visitDate = Today.AddDays(-7), fundalHeightCm = 27m, foetalHeartRate = 144, systolic = 112, diastolic = 70, notes = "Matreviewed note" }, Ct));
+            new { visitDate = Today.AddDays(-7), fundalHeightCm = 27m, foetalHeartRate = 144, systolic = 112, diastolic = 70, urinalysis = "Matprotein trace", notes = "Matreviewed note" }, Ct));
         await Json(await w.Midwife.PostAsJsonAsync($"/api/care/pregnancies/{pregnancyId}/antenatal-visits", new { systolic = 116, diastolic = 72, notes = "Matunreviewed note" }, Ct));
         var (portal, _) = await kit.PortalAccountAsync(w.Clinic, w.PatientId, "Self");
         var path = $"/api/care-portal/patients/{w.PatientId}/antenatal";
@@ -192,7 +192,13 @@ public sealed class CareMaternityTests(ApiFixture api)
         var body = await (await portal.GetAsync(path, Ct)).Content.ReadAsStringAsync(Ct);
         var mine = Assert.Single(JsonDocument.Parse(body).RootElement.EnumerateArray());
         var visit = Assert.Single(mine.GetProperty("visits").EnumerateArray());
-        Assert.Equal(("Matreviewed note", 144), (visit.GetProperty("notes").GetString(), visit.GetProperty("foetalHeartRate").GetInt32()));
+        Assert.Equal(144, visit.GetProperty("foetalHeartRate").GetInt32());
+        Assert.False(string.IsNullOrEmpty(visit.GetProperty("gestation").GetString()));
+        // Measurements, dates and flags only: the clinicians' free-text notes and the urinalysis stay in the clinic.
+        Assert.False(visit.TryGetProperty("notes", out _));
+        Assert.False(visit.TryGetProperty("urinalysis", out _));
+        Assert.DoesNotContain("Matreviewed", body);
+        Assert.DoesNotContain("Matprotein", body);
         Assert.DoesNotContain("Matunreviewed", body);
         Assert.DoesNotContain("Matbooking", body); // booking notes stay in the clinic
         Assert.DoesNotContain(w.DoctorId.ToString(), body);

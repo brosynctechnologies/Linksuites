@@ -5302,6 +5302,12 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("attempts");
 
+                    b.Property<string>("Channel")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("channel");
+
                     b.Property<string>("CodeHash")
                         .IsRequired()
                         .HasColumnType("text")

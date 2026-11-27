@@ -347,6 +347,7 @@ public sealed partial class CarePlatformTests(ApiFixture api)
         ["DELETE /api/care/hmo/claims/{id:guid}"] = Hmo,
         ["POST /api/care/hmo/claims/{id:guid}/status"] = Hmo,
         ["POST /api/care/hmo/claims/{id:guid}/payments"] = Hmo,
+        ["POST /api/care/hmo/claims/{id:guid}/move-to-patient"] = Hmo,
         ["GET /api/care/hmo/claims/{id:guid}/claim.pdf"] = Hmo,
         ["GET /api/care/hmo/claims/{id:guid}/claim.csv"] = Hmo,
         ["GET /api/care/hmo/debtors"] = HmoMoney,

@@ -229,18 +229,16 @@ public sealed class PayrollService(IAppDbContext db, ITenantContext tenant, ICur
             sb.Append(string.Join(',', new[]
             {
                 Csv(p.StaffNo), Csv(p.Name), Csv(p.BankName), Csv(p.AccountNumber), Csv(p.AccountName),
-                (p.NetMinor / 100m).ToString("0.00", CultureInfo.InvariantCulture), Csv($"{school} salary {Label(run.Year, run.Month)}"),
+                Csv((p.NetMinor / 100m).ToString("0.00", CultureInfo.InvariantCulture)), Csv($"{school} salary {Label(run.Year, run.Month)}"),
             })).Append("\r\n");
         return (new UTF8Encoding(true).GetBytes(sb.ToString()), $"bank-schedule-{run.Year}-{run.Month:D2}.csv");
     }
 
-    /// <summary>A CSV cell: quoted when needed, and a leading = + - @ neutralised so a spreadsheet never runs it as a formula.</summary>
-    private static string Csv(string? value)
-    {
-        var v = value ?? "";
-        if (v.Length > 0 && "=+-@".Contains(v[0])) v = "'" + v;
-        return v.IndexOfAny([',', '"', '\n', '\r']) >= 0 ? $"\"{v.Replace("\"", "\"\"")}\"" : v;
-    }
+    /// <summary>
+    /// Every cell goes through the platform's one CSV writer: always quoted, and a leading = + - @ tab or carriage return neutralised so a
+    /// spreadsheet never runs it as a formula.
+    /// </summary>
+    private static string Csv(string? value) => Platform.Csv.Cell(value);
 
     private async Task<PayrollRun> DraftAsync(Guid id, CancellationToken ct)
     {

@@ -430,7 +430,7 @@ public sealed class PortalService(
     {
         var who = await portal.RequirePatientAsync(patientId, ct);
         await RecordGuard.LogPortalReadAsync(db, who, portal.CustomerUserId(), RecordGuard.Areas.Maternity, clock.GetUtcNow(), ct);
-        return await MaternityService.PortalCardsAsync(db, text, patientId, ct);
+        return await MaternityService.PortalCardsAsync(db, patientId, ct);
     }
 
     private Task<List<TestRequestDto>> ReviewedResultsAsync(Guid patientId, CancellationToken ct) =>

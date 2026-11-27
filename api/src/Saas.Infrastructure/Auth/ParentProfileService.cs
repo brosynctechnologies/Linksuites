@@ -11,49 +11,133 @@ using Saas.Infrastructure.Persistence;
 
 namespace Saas.Infrastructure.Auth;
 
-public sealed record ParentProfileDto(string FullName, string Email, string? Phone);
+/// <param name="PhoneConfirmed">The phone was confirmed with a texted code (only a confirmed phone gets sign-in codes by SMS).</param>
+/// <param name="PendingPhone">A new number waiting for its texted code (<c>POST /profile/phone/confirm</c>), or null.</param>
+public sealed record ParentProfileDto(string FullName, string Email, string? Phone, bool PhoneConfirmed, string? PendingPhone);
 public sealed record ParentPhoneRequest(string? Phone);
+public sealed record ParentPhoneConfirmRequest(string? Phone, string? Code);
 public sealed record ParentEmailRequest(string? Email, string? CurrentPassword = null);
 /// <param name="RefreshToken">This device's refresh token, kept when every other session is signed out.</param>
 public sealed record ParentEmailConfirmRequest(string? Email, string? Code, string? RefreshToken = null);
 
 /// <summary>
 /// The parent's own phone and email (the parent portal's profile). Parent sessions only: <see cref="ParentAccess.CustomerUserId"/> refuses
-/// business tokens. The phone changes at once. The email changes only once a 6-digit code sent to the new address is entered, so nobody
-/// can move the account to a mailbox they don't hold; the old address is told. Each guardian record linked to the account, in every school,
-/// takes the new phone or email too, unless another guardian of that school already has it (the school's record then stays as it is).
+/// business tokens. A new phone is texted a 6-digit code and changes only once it is entered, so the account never holds (or sends sign-in
+/// codes to) a number nobody proved; with SMS off on the server it is saved at once but stays unconfirmed, and an unconfirmed phone never
+/// gets sign-in codes. The email changes only once a 6-digit code sent to the new address is entered, so nobody can move the account to a
+/// mailbox they don't hold; the old address is told. Each guardian record linked to the account, in every school, takes the new phone (when
+/// it is saved) or email too, unless another guardian of that school already has it (the school's record then stays as it is).
 /// </summary>
 public sealed class ParentProfileService(
     AppDbContext db, UserManager<AppUser> users, ParentAccess parents, NotificationQueue notifications, Saas.Application.Platform.AuthSessions sessions,
-    TimeProvider clock)
+    Saas.Application.Sms.SmsOutbox sms, TimeProvider clock)
 {
     public const string BadPhone = "Enter a phone number such as 0803 123 4567 or +234 803 123 4567.";
     public const string BadCode = "That code is wrong or has expired. Request a new one.";
     public const string EmailTaken = "Another account already uses this email address.";
+    public const string TooManyCodes = "We have sent several codes already. Wait a few minutes, then ask for a new one.";
     public const int CodesPer10Minutes = 3;
     public const int MaxAttempts = 5;
 
     private static string Purpose(Guid userId) => $"email-change:{userId:N}";
+    private static string PhonePurpose(Guid userId) => $"phone-change:{userId:N}";
     private static string Hash(string email, string code) => Codes.Sha256($"{email}:{code}");
 
-    public async Task<ParentProfileDto> GetAsync() => ToDto(await MeAsync());
+    public async Task<ParentProfileDto> GetAsync(CancellationToken ct = default)
+    {
+        var user = await MeAsync();
+        return ToDto(user, await PendingPhoneAsync(user, ct));
+    }
 
+    /// <summary>
+    /// A new phone. With SMS on: nothing changes yet; a 6-digit code is texted to the new number (at most 3 codes in 10 minutes), and the
+    /// number is saved, confirmed, at <see cref="ConfirmPhoneAsync"/>. With SMS off: saved at once, unconfirmed (never used for codes).
+    /// The same number again, already confirmed, changes nothing.
+    /// </summary>
     public async Task<ParentProfileDto> SetPhoneAsync(ParentPhoneRequest r, CancellationToken ct)
     {
         var user = await MeAsync();
         if (string.IsNullOrWhiteSpace(r.Phone) || !StudentService.TryNormalisePhone(r.Phone, out var phone) || phone is null)
             throw BadRequestException.Field("phone", BadPhone);
-        user.PhoneNumber = phone;
-        await users.UpdateAsync(user);
+        if (phone == user.PhoneNumber && user.PhoneNumberConfirmed) return ToDto(user, null);
 
-        var linked = await db.Guardians.IgnoreQueryFilters().Where(g => g.UserId == user.Id && g.Phone != phone).ToListAsync(ct);
+        if (!sms.Enabled)
+        {
+            // No way to text a code: the number is kept for the school's records, unconfirmed, so it never receives sign-in codes.
+            user.PhoneNumber = phone;
+            user.PhoneNumberConfirmed = false;
+            await users.UpdateAsync(user);
+            await SyncGuardianPhonesAsync(user.Id, phone, ct);
+            await db.SaveChangesAsync(ct);
+            return ToDto(user, null);
+        }
+
+        var now = clock.GetUtcNow();
+        var purpose = PhonePurpose(user.Id);
+        if (await db.OtpCodes.CountAsync(o => o.Purpose == purpose && o.CreatedAt > now.AddMinutes(-10), ct) >= CodesPer10Minutes)
+            throw new BadRequestException(TooManyCodes);
+        var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
+        if (!sms.PhoneCode(user.Id, phone, code, Products.Brand(Products.School))) throw BadRequestException.Field("phone", BadPhone);
+        db.OtpCodes.Add(new OtpCode
+        {
+            Target = phone, Purpose = purpose, CodeHash = Hash(phone, code), ExpiresAt = now.AddMinutes(10), Channel = OtpChannel.Sms,
+        });
+        await db.SaveChangesAsync(ct);
+        return ToDto(user, phone);
+    }
+
+    /// <summary>
+    /// Checks the code texted to the new phone (5 tries, 10 minutes, each try counted and the code spent in conditional updates), then saves
+    /// the phone as confirmed and gives it to the linked guardian records. Audited.
+    /// </summary>
+    public async Task<ParentProfileDto> ConfirmPhoneAsync(ParentPhoneConfirmRequest r, CancellationToken ct)
+    {
+        var user = await MeAsync();
+        if (string.IsNullOrWhiteSpace(r.Phone) || !StudentService.TryNormalisePhone(r.Phone, out var phone) || phone is null)
+            throw BadRequestException.Field("phone", BadPhone);
+        var code = (r.Code ?? "").Trim();
+        if (code.Length != 6 || !code.All(char.IsAsciiDigit)) throw BadRequestException.Field("code", "Enter the 6-digit code.");
+
+        var now = clock.GetUtcNow();
+        var purpose = PhonePurpose(user.Id);
+        var otp = await db.OtpCodes.AsNoTracking().Where(o => o.Target == phone && o.Purpose == purpose && o.UsedAt == null && o.ExpiresAt > now)
+            .OrderByDescending(o => o.CreatedAt).FirstOrDefaultAsync(ct);
+        if (otp is null || otp.Attempts >= MaxAttempts) throw new BadRequestException(BadCode);
+        var counted = await db.OtpCodes.Where(o => o.Id == otp.Id && o.Attempts < MaxAttempts && o.UsedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(o => o.Attempts, o => o.Attempts + 1), ct);
+        if (counted == 0) throw new BadRequestException(BadCode);
+        if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(otp.CodeHash), Encoding.UTF8.GetBytes(Hash(phone, code))))
+            throw new BadRequestException(BadCode);
+        if (await db.OtpCodes.Where(o => o.Id == otp.Id && o.UsedAt == null).ExecuteUpdateAsync(s => s.SetProperty(o => o.UsedAt, now), ct) == 0)
+            throw new BadRequestException(BadCode);
+
+        user.PhoneNumber = phone;
+        user.PhoneNumberConfirmed = true;
+        await users.UpdateAsync(user);
+        await SyncGuardianPhonesAsync(user.Id, phone, ct);
+        db.AuditLogs.Add(new AuditLog { ActorId = user.Id, Action = "user.phone_change", EntityType = "User", EntityId = user.Id.ToString(), CreatedAt = now });
+        await db.SaveChangesAsync(ct);
+        return ToDto(user, null);
+    }
+
+    private async Task SyncGuardianPhonesAsync(Guid userId, string phone, CancellationToken ct)
+    {
+        var linked = await db.Guardians.IgnoreQueryFilters().Where(g => g.UserId == userId && g.Phone != phone).ToListAsync(ct);
         foreach (var guardian in linked)
         {
             if (await db.Guardians.IgnoreQueryFilters().AnyAsync(g => g.TenantId == guardian.TenantId && g.Id != guardian.Id && g.Phone == phone, ct)) continue;
             guardian.Phone = phone;
         }
-        await db.SaveChangesAsync(ct);
-        return ToDto(user);
+    }
+
+    /// <summary>The newest number waiting for its code (not the current one), or null.</summary>
+    private async Task<string?> PendingPhoneAsync(AppUser user, CancellationToken ct)
+    {
+        var purpose = PhonePurpose(user.Id);
+        var now = clock.GetUtcNow();
+        var pending = await db.OtpCodes.AsNoTracking().Where(o => o.Purpose == purpose && o.UsedAt == null && o.ExpiresAt > now && o.Attempts < MaxAttempts)
+            .OrderByDescending(o => o.CreatedAt).Select(o => o.Target).FirstOrDefaultAsync(ct);
+        return pending == user.PhoneNumber && user.PhoneNumberConfirmed ? null : pending;
     }
 
     /// <summary>Sends a 6-digit code to the new address. Nothing changes until it is entered at <see cref="ConfirmEmailAsync"/>.</summary>
@@ -72,7 +156,7 @@ public sealed class ParentProfileService(
         var now = clock.GetUtcNow();
         var purpose = Purpose(user.Id);
         if (await db.OtpCodes.CountAsync(o => o.Purpose == purpose && o.CreatedAt > now.AddMinutes(-10), ct) >= CodesPer10Minutes)
-            throw new BadRequestException("We have sent several codes already. Wait a few minutes, then ask for a new one.");
+            throw new BadRequestException(TooManyCodes);
         var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
         db.OtpCodes.Add(new OtpCode { Target = email, Purpose = purpose, CodeHash = Hash(email, code), ExpiresAt = now.AddMinutes(10) });
         notifications.Email(email, "email.change_code",
@@ -147,7 +231,7 @@ public sealed class ParentProfileService(
             new Dictionary<string, string> { ["name"] = user.FullName, ["email"] = email, ["product"] = Products.School }, userId: user.Id);
         db.AuditLogs.Add(new AuditLog { ActorId = user.Id, Action = "user.email_change", EntityType = "User", EntityId = user.Id.ToString(), CreatedAt = now });
         await db.SaveChangesAsync(ct);
-        return ToDto(user);
+        return ToDto(user, await PendingPhoneAsync(user, ct));
     }
 
     private async Task<AppUser> MeAsync()
@@ -169,5 +253,6 @@ public sealed class ParentProfileService(
         return email;
     }
 
-    private static ParentProfileDto ToDto(AppUser user) => new(user.FullName, user.Email!, user.PhoneNumber);
+    private static ParentProfileDto ToDto(AppUser user, string? pendingPhone) =>
+        new(user.FullName, user.Email!, user.PhoneNumber, user.PhoneNumberConfirmed, pendingPhone);
 }

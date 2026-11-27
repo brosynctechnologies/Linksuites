@@ -10,7 +10,7 @@ import { methodLabel } from "@/lib/inpatient";
 import { useAction } from "@/lib/mutate";
 import { canHandleHmo } from "@/lib/roles";
 import { useApi } from "@/lib/use-api";
-import { CLAIM_STATUS, NEXT_STATUS, monthLabel, type HmoClaimDto, type HmoClaimStatus } from "@/lib/types/hmo";
+import { CLAIM_STATUS, monthLabel, nextStatuses, type HmoClaimDto, type HmoClaimStatus } from "@/lib/types/hmo";
 import { ApiErrorView, Badge, Button, Card, ErrorBox, Input, NoAccess, Notice, PageHeader, PageLoader, SectionTitle, Select, cx } from "@/components/ui";
 
 /**
@@ -26,6 +26,7 @@ export default function HmoClaimPage() {
   const claim = useApi<HmoClaimDto>(allowed ? `/api/care/hmo/claims/${encodeURIComponent(id)}` : null);
   const files = useAction();
   const discard = useAction();
+  const rebill = useAction();
   const [message, setMessage] = useState<string | null>(null);
 
   if (!allowed) return <NoAccess text="HMO claims are for the cashier and the medical director." />;
@@ -44,6 +45,12 @@ export default function HmoClaimPage() {
     if (!window.confirm("Discard this draft claim? Its bills can be claimed again.")) return;
     const res = await discard.run(() => api(`/api/care/hmo/claims/${c.id}`, { method: "DELETE" }));
     if (res.ok) router.push("/app/hmo");
+  }
+  async function moveToPatient() {
+    const count = d.billsToMoveToPatient;
+    if (!window.confirm(`Move the HMO portion of ${plural(count, "bill")} to the ${count === 1 ? "patient" : "patients"}? Each patient then owes the whole bill.`)) return;
+    const res = await rebill.run(() => api<HmoClaimDto>(`/api/care/hmo/claims/${c.id}/move-to-patient`, { method: "POST" }));
+    if (res.ok) updated(res.data, `Moved to the ${count === 1 ? "patient" : "patients"}. ${count === 1 ? "The bill is" : "The bills are"} now the patient's to pay.`);
   }
 
   return (
@@ -93,7 +100,21 @@ export default function HmoClaimPage() {
         ))}
       </dl>
 
-      {NEXT_STATUS[c.status].length > 0 && <StatusForm claim={d} onDone={(n) => updated(n, `Marked ${CLAIM_STATUS[n.claim.status].label.toLowerCase()}.`)} />}
+      {d.billsToMoveToPatient > 0 && (
+        <Notice tone="warning">
+          <p>
+            The HMO rejected this claim, so {plural(d.billsToMoveToPatient, "bill")} still {d.billsToMoveToPatient === 1 ? "shows" : "show"} an HMO portion
+            nobody will pay. Move {d.billsToMoveToPatient === 1 ? "it" : "them"} to the patient, or split the bill again if you will claim it afresh.
+          </p>
+          <Button className="mt-2" variant="secondary" loading={rebill.busy} onClick={moveToPatient}>
+            Move the HMO portions to the patients
+          </Button>
+        </Notice>
+      )}
+      <ErrorBox error={rebill.error} />
+      {nextStatuses(c).length > 0 && (
+        <StatusForm key={`${c.status}-${c.paidMinor}`} claim={d} onDone={(n) => updated(n, `Marked ${CLAIM_STATUS[n.claim.status].label.toLowerCase()}.`)} />
+      )}
       {(c.status === "Submitted" || c.status === "PartPaid") && (
         <PaymentForm claim={d} onDone={(n) => updated(n, "Payment recorded. Move the status when the HMO has finished paying.")} />
       )}
@@ -174,7 +195,7 @@ export default function HmoClaimPage() {
 }
 
 function StatusForm({ claim, onDone }: { claim: HmoClaimDto; onDone: (c: HmoClaimDto) => void }) {
-  const options = NEXT_STATUS[claim.claim.status];
+  const options = nextStatuses(claim.claim);
   const [status, setStatus] = useState<HmoClaimStatus>(options[0]);
   const [comment, setComment] = useState("");
   const { busy, error, run } = useAction();
@@ -202,7 +223,14 @@ function StatusForm({ claim, onDone }: { claim: HmoClaimDto; onDone: (c: HmoClai
             </option>
           ))}
         </Select>
-        <Input label="Comment" maxLength={500} value={comment} onChange={(e) => setComment(e.target.value)} error={error?.field("comment")} hint="Such as how it was sent, or why the HMO rejected it." />
+        <Input label="Comment" maxLength={500} value={comment} onChange={(e) => setComment(e.target.value)} error={error?.field("comment")} hint={
+            status === "Paid" && writeOff > 0
+              ? `Required: why ${money(writeOff)} is written off.`
+              : claim.claim.paidMinor > 0
+                ? "The HMO has paid part of this claim, so it can't be rejected: close it as paid and say why the rest is written off."
+                : "Such as how it was sent, or why the HMO rejected it."
+          }
+        />
         <Button type="submit" loading={busy}>
           Save
         </Button>

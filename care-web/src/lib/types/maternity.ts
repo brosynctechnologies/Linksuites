@@ -102,8 +102,6 @@ export interface PortalAntenatalVisitDto {
   systolic: number | null;
   diastolic: number | null;
   weightKg: number | null;
-  urinalysis: string | null;
-  notes: string | null;
   flags: string[];
 }
 

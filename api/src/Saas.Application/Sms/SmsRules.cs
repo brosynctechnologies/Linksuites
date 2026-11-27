@@ -129,6 +129,7 @@ public static class SmsRules
         SmsType.AppointmentReminder => "Appointment reminders",
         SmsType.AbsenceAlert => "Absence alerts to parents",
         SmsType.OrderUpdate => "Order status updates to customers",
+        SmsType.PhoneCode => "Phone confirmation codes",
         _ => "Sign-in codes",
     };
 

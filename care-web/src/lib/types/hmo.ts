@@ -90,6 +90,8 @@ export interface HmoClaimDto {
   lines: HmoClaimLineDto[];
   events: HmoClaimEventDto[];
   payments: HmoPaymentDto[];
+  /** A rejected claim with no payments: its bills that still carry an HMO portion (prompt to move them to the patients). */
+  billsToMoveToPatient: number;
 }
 
 export interface HmoDebtorDto {
@@ -125,11 +127,16 @@ export function monthLabel(month: string): string {
   return new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
 }
 
-/** The moves a claim's status can make by hand (as the API allows). */
+/** The moves a claim's status can make by hand (as the API allows). Rejected only while the HMO has paid nothing: see `nextStatuses`. */
 export const NEXT_STATUS: Record<HmoClaimStatus, HmoClaimStatus[]> = {
   Draft: ["Submitted"],
   Submitted: ["PartPaid", "Paid", "Rejected"],
-  PartPaid: ["Paid", "Rejected"],
+  PartPaid: ["Paid"],
   Paid: [],
   Rejected: [],
 };
+
+/** The moves this claim can make: a claim the HMO paid anything towards can't be rejected (close it as paid, writing off the rest). */
+export function nextStatuses(claim: HmoClaimSummaryDto): HmoClaimStatus[] {
+  return NEXT_STATUS[claim.status].filter((s) => s !== "Rejected" || claim.paidMinor === 0);
+}
