@@ -39,10 +39,13 @@ public sealed record AntenatalCardDto(
     PregnancyStatus Status, int? GestationDays, string? Gestation, string? Notes, string? EndReason, DateTimeOffset BookedAt, string BookedByName,
     IReadOnlyList<AntenatalVisitDto> Visits, DeliveryDto? Delivery, IReadOnlyList<PostnatalCheckDto> PostnatalChecks, IReadOnlyList<string> RiskFlags);
 
-/// <summary>The portal's antenatal card: the dates and the visits a doctor has reviewed (no staff names or ids).</summary>
+/// <summary>
+/// The portal's antenatal card: the dates and the visits a doctor has reviewed, measurements and risk flags only (no staff names or ids, no
+/// free-text notes, no urinalysis).
+/// </summary>
 public sealed record PortalAntenatalVisitDto(
     DateOnly VisitDate, string Gestation, decimal? FundalHeightCm, int? FoetalHeartRate, int? Systolic, int? Diastolic, decimal? WeightKg,
-    string? Urinalysis, string? Notes, IReadOnlyList<string> Flags);
+    IReadOnlyList<string> Flags);
 public sealed record PortalAntenatalCardDto(Guid Id, DateOnly? Lmp, DateOnly Edd, PregnancyStatus Status, IReadOnlyList<PortalAntenatalVisitDto> Visits);
 
 /// <summary>Gestation and the maternity risk flags: the one place their thresholds live.</summary>
@@ -281,16 +284,22 @@ public sealed class MaternityService(
     // ---------- Portal ----------
 
     /// <summary>The patient's antenatal cards for the portal: reviewed visits only. The caller has passed the portal check and logged the read.</summary>
-    public static async Task<IReadOnlyList<PortalAntenatalCardDto>> PortalCardsAsync(IAppDbContext db, ClinicalText text, Guid patientId, CancellationToken ct)
+    /// <summary>
+    /// The portal's antenatal cards: dates, measurements and risk flags of the reviewed visits only. The clinicians' free-text visit notes
+    /// and the urinalysis are never read here (they stay in the clinic, as the booking notes do), so any linked portal account sees no
+    /// free text.
+    /// </summary>
+    public static async Task<IReadOnlyList<PortalAntenatalCardDto>> PortalCardsAsync(IAppDbContext db, Guid patientId, CancellationToken ct)
     {
         var pregnancies = await db.Pregnancies.AsNoTracking().Where(p => p.PatientId == patientId).OrderByDescending(p => p.BookedAt).ToListAsync(ct);
         var ids = pregnancies.Select(p => p.Id).ToList();
         var visits = (await db.AntenatalVisits.AsNoTracking().Where(v => ids.Contains(v.PregnancyId) && v.ReviewedAt != null)
-            .OrderBy(v => v.VisitDate).ThenBy(v => v.RecordedAt).ToListAsync(ct)).ToLookup(v => v.PregnancyId);
+            .OrderBy(v => v.VisitDate).ThenBy(v => v.RecordedAt)
+            .Select(v => new { v.PregnancyId, v.VisitDate, v.GestationDays, v.FundalHeightCm, v.FoetalHeartRate, v.Systolic, v.Diastolic, v.WeightKg, v.Flags })
+            .ToListAsync(ct)).ToLookup(v => v.PregnancyId);
         return pregnancies.Where(p => visits[p.Id].Any())
             .Select(p => new PortalAntenatalCardDto(p.Id, p.Lmp, p.Edd, p.Status, visits[p.Id].Select(v => new PortalAntenatalVisitDto(v.VisitDate,
-                MaternityRules.Label(v.GestationDays), v.FundalHeightCm, v.FoetalHeartRate, v.Systolic, v.Diastolic, v.WeightKg, text.Read(v.Urinalysis),
-                text.Read(v.Notes), v.Flags)).ToList()))
+                MaternityRules.Label(v.GestationDays), v.FundalHeightCm, v.FoetalHeartRate, v.Systolic, v.Diastolic, v.WeightKg, v.Flags)).ToList()))
             .ToList();
     }
 

@@ -7,7 +7,7 @@ import { portalHref, usePatientApi, usePortal, whose } from "@/lib/portal";
 import { useApi } from "@/lib/use-api";
 import { PREGNANCY_STATUS, bp, type PortalAntenatalCardDto } from "@/lib/types/maternity";
 
-/** Wave 4: the mother's antenatal card (`GET /api/care-portal/patients/{id}/antenatal`): the visits a doctor has reviewed. */
+/** Wave 4: the mother's antenatal card (`GET /api/care-portal/patients/{id}/antenatal`): the visits a doctor has reviewed, measurements and flags only (the clinicians' notes and the urinalysis stay in the clinic). */
 export default function PortalAntenatalPage() {
   const { patient } = usePortal();
   const cards = useApi<PortalAntenatalCardDto[]>(usePatientApi("/antenatal"));
@@ -31,11 +31,9 @@ export default function PortalAntenatalPage() {
                   <span className="font-bold">{formatDay(v.visitDate)}</span>, {v.gestation}. Blood pressure {bp(v.systolic, v.diastolic)}
                   {v.foetalHeartRate !== null && `, baby's heart rate ${v.foetalHeartRate}`}
                   {v.fundalHeightCm !== null && `, fundal height ${v.fundalHeightCm} cm`}
-                  {v.weightKg !== null && `, weight ${v.weightKg} kg`}
-                  {v.urinalysis && `, urine ${v.urinalysis}`}.
+                  {v.weightKg !== null && `, weight ${v.weightKg} kg`}.
                 </p>
                 {v.flags.length > 0 && <p className="text-arterial">{v.flags.join(", ")}</p>}
-                {v.notes && <p className="text-slate-700">{v.notes}</p>}
               </li>
             ))}
           </ul>
