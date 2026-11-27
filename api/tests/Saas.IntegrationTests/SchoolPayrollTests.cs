@@ -127,4 +127,23 @@ public sealed class SchoolPayrollTests(ApiFixture api)
         var ahead = today.AddMonths(3);
         await ProblemAsync(await s.Bursar.PostAsJsonAsync("/api/school/payroll/runs", new { year = ahead.Year, month = ahead.Month }, Ct), HttpStatusCode.BadRequest);
     }
+
+    [Fact]
+    public async Task Every_bank_schedule_cell_is_quoted_and_formula_safe_including_tab_and_carriage_return()
+    {
+        var s = await SetupAsync("Payroll Csv School");
+        await Json(await s.Bursar.PutAsJsonAsync($"/api/school/payroll/salaries/{s.TeacherStaffId}", Pay(10_000_000, 0, 0), Ct));
+        var last = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(1)).AddMonths(-1);
+        var runId = (await Json(await s.Bursar.PostAsJsonAsync("/api/school/payroll/runs", new { year = last.Year, month = last.Month }, Ct))).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.OK, (await s.Bursar.PostAsync($"/api/school/payroll/runs/{runId}/finalise", null, Ct)).StatusCode);
+        // Values that reached a payslip some other way (an older save, an import): a leading tab or carriage return starts a formula too.
+        await api.WithDbAsync(db => db.Payslips.IgnoreQueryFilters().Where(p => p.RunId == runId).ExecuteUpdateAsync(u => u
+            .SetProperty(p => p.AccountName, "\t=HYPERLINK(1)")
+            .SetProperty(p => p.BankName, "\r+SUM(1)"), Ct));
+
+        var text = await (await s.Bursar.GetAsync($"/api/school/payroll/runs/{runId}/bank-schedule.csv", Ct)).Content.ReadAsStringAsync(Ct);
+        Assert.Contains("\"'\t=HYPERLINK(1)\"", text);
+        Assert.Contains("\"'\r+SUM(1)\"", text);
+        Assert.Contains("\"100000.00\"", text); // every cell, the amount too, goes through the shared cell writer
+    }
 }
