@@ -10,11 +10,16 @@ import { useAction } from "@/lib/mutate";
 import { useApi } from "@/lib/use-api";
 import { useChild } from "../_shared";
 
-/** `GET /api/parent/profile`. `phone` is stored as +234…; null until the parent adds one. */
+/**
+ * `GET /api/parent/profile`. `phone` is stored as +234…; null until the parent adds one. `phoneConfirmed`: proved with a texted code (only
+ * then can sign-in codes go to it by SMS). `pendingPhone`: a new number waiting for its texted code.
+ */
 interface ParentProfileDto {
   fullName: string;
   email: string;
   phone: string | null;
+  phoneConfirmed: boolean;
+  pendingPhone: string | null;
 }
 
 export default function ParentAccountPage() {
@@ -59,11 +64,14 @@ function Profile({ profile, onSaved }: { profile: ParentProfileDto; onSaved: () 
         <dt className="text-muted">Email</dt>
         <dd className="break-all text-ink">{profile.email}</dd>
         <dt className="text-muted">Phone</dt>
-        <dd className="text-ink">{profile.phone ?? "Not added yet"}</dd>
+        <dd className="text-ink">
+          {profile.phone ?? "Not added yet"}
+          {profile.phone && !profile.phoneConfirmed && <span className="block text-xs text-muted">Not confirmed: sign-in codes aren&apos;t texted to it.</span>}
+        </dd>
       </dl>
       {!support && (
         <div className="grid gap-6 md:grid-cols-2">
-          <PhoneForm current={profile.phone} onSaved={onSaved} />
+          <PhoneForm current={profile.phone} pending={profile.pendingPhone} onSaved={onSaved} />
           <EmailForm current={profile.email} onSaved={onSaved} />
         </div>
       )}
@@ -71,20 +79,85 @@ function Profile({ profile, onSaved }: { profile: ParentProfileDto; onSaved: () 
   );
 }
 
-function PhoneForm({ current, onSaved }: { current: string | null; onSaved: () => void }) {
-  const [phone, setPhone] = useState(current ?? "");
+/**
+ * A new phone is texted a 6-digit code and saved only once the code is entered (`POST /api/parent/profile/phone/confirm`). When texts are
+ * off on the server the answer has no `pendingPhone`: the number is saved at once, unconfirmed.
+ */
+function PhoneForm({ current, pending, onSaved }: { current: string | null; pending: string | null; onSaved: () => void }) {
+  const [phone, setPhone] = useState(pending ?? current ?? "");
+  const [sentTo, setSentTo] = useState<string | null>(pending);
+  const [code, setCode] = useState("");
   const [saved, setSaved] = useState(false);
   const save = useAction();
+  const confirm = useAction();
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     setSaved(false);
     const outcome = await save.run(() => api<ParentProfileDto>("/api/parent/profile/phone", { method: "PUT", body: { phone } }));
     if (outcome.ok) {
+      if (outcome.data.pendingPhone) {
+        setSentTo(outcome.data.pendingPhone);
+        setCode("");
+      } else {
+        setPhone(outcome.data.phone ?? "");
+        setSaved(true);
+        onSaved();
+      }
+    }
+  }
+
+  async function confirmCode(e: FormEvent) {
+    e.preventDefault();
+    if (!sentTo) return;
+    const outcome = await confirm.run(() => api<ParentProfileDto>("/api/parent/profile/phone/confirm", { method: "POST", body: { phone: sentTo, code } }));
+    if (outcome.ok) {
       setPhone(outcome.data.phone ?? "");
+      setSentTo(null);
+      setCode("");
       setSaved(true);
       onSaved();
     }
+  }
+
+  if (sentTo) {
+    const codeError = confirm.error?.field("code");
+    return (
+      <form onSubmit={confirmCode} className="max-w-sm space-y-3">
+        <h3 className="text-sm font-bold text-ink">Phone number</h3>
+        <p className="text-sm text-muted">
+          We texted a 6-digit code to <span className="font-bold text-ink">{sentTo}</span>. Enter it to make this your phone number.
+          {current ? ` Until then, you keep ${current}.` : ""}
+        </p>
+        <Input
+          label="Code"
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          pattern="[0-9]{6}"
+          maxLength={6}
+          required
+          error={codeError}
+          value={code}
+          onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+        />
+        {confirm.error && !codeError && <ErrorBox error={confirm.error} />}
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" loading={confirm.busy}>
+            Confirm phone number
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => {
+              setSentTo(null);
+              confirm.setError(null);
+            }}
+          >
+            Use a different number
+          </Button>
+        </div>
+      </form>
+    );
   }
 
   const fieldError = save.error?.field("phone");
@@ -97,7 +170,7 @@ function PhoneForm({ current, onSaved }: { current: string | null; onSaved: () =
         inputMode="tel"
         autoComplete="tel"
         required
-        hint="Your children's schools use it to reach you."
+        hint="Your children's schools use it to reach you. We'll text a code to check it's yours."
         error={fieldError}
         value={phone}
         onChange={(e) => setPhone(e.target.value)}

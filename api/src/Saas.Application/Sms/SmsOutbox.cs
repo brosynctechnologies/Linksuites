@@ -33,7 +33,7 @@ public sealed class SmsOutbox(IAppDbContext db, SmsOptions options, TimeProvider
     public async Task<bool> QueueAsync(Guid tenantId, SmsType type, string? phone, string text, string? tail, CancellationToken ct,
         DateTimeOffset? expiresAt = null)
     {
-        if (!options.Enabled || type == SmsType.SignInCode || string.IsNullOrWhiteSpace(phone)) return false;
+        if (!options.Enabled || type is SmsType.SignInCode or SmsType.PhoneCode || string.IsNullOrWhiteSpace(phone)) return false;
         if (!accounts.TryGetValue(tenantId, out var entry))
         {
             var account = await db.SmsAccounts.IgnoreQueryFilters().AsNoTracking().FirstOrDefaultAsync(a => a.TenantId == tenantId, ct);
@@ -58,12 +58,32 @@ public sealed class SmsOutbox(IAppDbContext db, SmsOptions options, TimeProvider
     }
 
     /// <summary>
+    /// The code that confirms <paramref name="phone"/> as the account's new number, paid by the platform. Urgent, lives 10 minutes. False when
+    /// SMS is off or the number isn't usable. The caller limits how many it sends.
+    /// </summary>
+    public bool PhoneCode(Guid userId, string phone, string code, string brand)
+    {
+        if (!options.Enabled) return false;
+        var to = PhoneNumbers.Normalize(phone, "NG");
+        if (to is null) return false;
+        var now = clock.GetUtcNow();
+        var text = SmsRules.Fit($"Your {brand} code to confirm this phone number is {code}. It expires in 10 minutes. Don't share it with anyone.", null);
+        db.SmsMessages.Add(new SmsMessage
+        {
+            UserId = userId, Type = SmsType.PhoneCode, To = to, Text = text, Pages = SmsRules.Count(text).Pages,
+            CostMinor = SmsRules.Count(text).Pages * options.PriceMinor, Urgent = true, NextAttemptAt = now, ExpiresAt = now + CodeLifetime,
+        });
+        return true;
+    }
+
+    /// <summary>
     /// A sign-in code to the account's phone, paid by the platform. Urgent (any hour), lives 10 minutes. False when SMS is off, the
-    /// account has no usable phone, or it already had <see cref="SmsOptions.SignInCodesPerHour"/> codes by SMS this hour.
+    /// account has no usable confirmed phone (or no confirmed email), or it already had <see cref="SmsOptions.SignInCodesPerHour"/> codes by
+    /// SMS this hour. The caller holds a per-account lock, so the hourly count and the new text are one step.
     /// </summary>
     public async Task<bool> SignInCodeAsync(AppUser user, string code, string brand, CancellationToken ct)
     {
-        if (!options.Enabled) return false;
+        if (!options.Enabled || !user.PhoneNumberConfirmed || !user.EmailConfirmed) return false;
         var to = PhoneNumbers.Normalize(user.PhoneNumber, "NG");
         if (to is null) return false;
         var now = clock.GetUtcNow();

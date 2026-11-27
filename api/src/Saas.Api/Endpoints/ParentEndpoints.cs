@@ -35,10 +35,13 @@ public static class ParentEndpoints
         var parent = app.MapGroup("/api/parent").RequireAuthorization().WithTags("School: parents");
         parent.MapGet("/children", (ParentAccess p, CancellationToken ct) => p.ChildrenAsync(ct));
 
-        // The parent's own phone and email. The email changes only once the code sent to the new address is entered.
-        parent.MapGet("/profile", (ParentProfileService s) => s.GetAsync());
+        // The parent's own phone and email. Each changes only once the code sent to the new number or address is entered (with SMS off on
+        // the server, a phone is saved at once but stays unconfirmed).
+        parent.MapGet("/profile", (ParentProfileService s, CancellationToken ct) => s.GetAsync(ct));
         parent.MapPut("/profile/phone", (ParentPhoneRequest r, ParentProfileService s, CancellationToken ct) => s.SetPhoneAsync(r, ct))
-            .RequireRateLimiting(RateLimits.PublicWrite);
+            .RequireRateLimiting(RateLimits.Otp);
+        parent.MapPost("/profile/phone/confirm", (ParentPhoneConfirmRequest r, ParentProfileService s, CancellationToken ct) => s.ConfirmPhoneAsync(r, ct))
+            .RequireRateLimiting(RateLimits.Otp);
         parent.MapPost("/profile/email", async (ParentEmailRequest r, ParentProfileService s, CancellationToken ct) =>
         {
             await s.RequestEmailChangeAsync(r, ct);

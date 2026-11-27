@@ -123,8 +123,10 @@ public sealed class SchoolWaveOneTests(ApiFixture api)
         var bad = await ProblemAsync(await parent.PutAsJsonAsync("/api/parent/profile/phone", new { phone = "12" }, Ct), HttpStatusCode.BadRequest);
         Assert.Equal("Enter a phone number such as 0803 123 4567 or +234 803 123 4567.", bad.GetProperty("detail").GetString());
 
+        // SMS is off on this host: no code can be texted, so the phone is saved at once but stays unconfirmed (never used for sign-in codes).
         var saved = await Json(await parent.PutAsJsonAsync("/api/parent/profile/phone", new { phone = "0803 123 4567" }, Ct));
         Assert.Equal("+2348031234567", saved.GetProperty("phone").GetString());
+        Assert.False(saved.GetProperty("phoneConfirmed").GetBoolean());
         Assert.Equal("+2348031234567", (await Json(await parent.GetAsync("/api/parent/profile", Ct))).GetProperty("phone").GetString());
         var guardianPhone = await api.WithDbAsync(db => db.Guardians.IgnoreQueryFilters().Where(g => g.Id == guardianId).Select(g => g.Phone).FirstAsync(Ct));
         Assert.Equal("+2348031234567", guardianPhone);

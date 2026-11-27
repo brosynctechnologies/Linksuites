@@ -449,9 +449,18 @@ return check, the Paystack webhook, the OPay callback or the background re-check
 transaction, so it is added once. A wrong amount adds nothing and emails Finance (`payments.mismatch`, kind "SMS credit").
 Bank transfer isn't offered for SMS credit (online only; Finance can add credit by hand for a business that paid another way).
 
-"SMS me the code" (`/api/auth/otp/sms`): a new 6-digit sign-in code (the same codes as the emailed ones, verified at the same routes)
-texted to the phone on the account, when SMS is on. It shares the 3-codes-per-10-minutes limit and allows 2 texts per account an hour;
-it never says whether the account or a phone exists.
+"SMS me the code" (`/api/auth/otp/sms`): a new 6-digit sign-in code (verified at the same routes as the emailed ones) texted to the
+account's phone, when SMS is on, and only when that phone was confirmed with a texted code (`PhoneNumberConfirmed`) and the email is
+confirmed; an unconfirmed phone never gets codes. The route only queues the request and answers 204 at once: the lookup and the text
+happen in the background, so neither the answer nor its timing says whether the account or a phone exists. It shares the
+3-codes-per-10-minutes limit and allows 2 texts per account an hour, both claimed under a per-account advisory lock (requests at once on
+several servers can't share one count). Each code records its channel (`otp_codes.channel`: Email or Sms): a texted code signs in but
+proves the phone, not the mailbox, so it never confirms the email, never finishes a sign-up and never takes over a legacy unconfirmed
+account (only an emailed code does). Phone confirmation codes (SMS type `PhoneCode`, platform-paid) are sent by the parent profile
+(`PUT /api/parent/profile/phone`, see SCHOOL_API.md).
+
+Queued business texts are checked again when due: if the business is no longer active or has switched that kind of text off since, the
+text is Refused ("This kind of text was switched off, or the business isn't active.") and never charged.
 
 ### Admins (SuperAdmin)
 | Method | Path | Body | Returns |
