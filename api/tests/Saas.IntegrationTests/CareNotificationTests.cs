@@ -302,6 +302,11 @@ public sealed class CareNotificationTests(ApiFixture api)
         var preview = await Json(await owner.PostAsync("/api/care/imports/care-patients/preview", Form(csv, $"{ImportFile}.csv"), Ct));
         await Json(await owner.PostAsync($"/api/care/imports/{preview.GetProperty("token").GetString()}/confirm", null, Ct));
 
+        // Maternity (Wave 4): a high blood pressure at an antenatal visit tells the patient's doctor (care.maternity_risk), no value.
+        var pregnancyId = Id(await Json(await nurse.PostAsJsonAsync($"/api/care/patients/{patientId}/pregnancies",
+            new { lmp = Today.AddDays(-196), gravida = 1, parity = 0, notes = $"{Condition} booking" }, Ct)));
+        await Json(await nurse.PostAsJsonAsync($"/api/care/pregnancies/{pregnancyId}/antenatal-visits", new { systolic = 162, diastolic = 112 }, Ct));
+
         // Every kind was written, in-app; every email kind went to the outbox.
         var inApp = await InAppAsync(tenantId);
         var emails = await EmailsAsync(tenantId);
