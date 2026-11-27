@@ -243,6 +243,10 @@ public interface IAppDbContext
     DbSet<Saas.Domain.Care.HmoClaimLine> HmoClaimLines { get; }
     DbSet<Saas.Domain.Care.HmoClaimEvent> HmoClaimEvents { get; }
     DbSet<Saas.Domain.Care.HmoPayment> HmoPayments { get; }
+    DbSet<Saas.Domain.Care.Pregnancy> Pregnancies { get; }
+    DbSet<Saas.Domain.Care.AntenatalVisit> AntenatalVisits { get; }
+    DbSet<Saas.Domain.Care.DeliveryRecord> DeliveryRecords { get; }
+    DbSet<Saas.Domain.Care.PostnatalCheck> PostnatalChecks { get; }
 
     DatabaseFacade Database { get; }
     Microsoft.EntityFrameworkCore.ChangeTracking.ChangeTracker ChangeTracker { get; }

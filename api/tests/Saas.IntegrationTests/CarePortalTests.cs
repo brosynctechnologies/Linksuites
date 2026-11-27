@@ -1274,6 +1274,7 @@ public sealed class CarePortalTests(ApiFixture api)
         ["GET /api/care-portal/patients/{id:guid}/notifications/unread-count"] = w => $"{P(w.PatientId)}/notifications/unread-count",
         ["GET /api/care-portal/patients/{id:guid}/contact"] = w => $"{P(w.PatientId)}/contact",
         ["GET /api/care-portal/patients/{id:guid}/results"] = w => $"{P(w.PatientId)}/results",
+        ["GET /api/care-portal/patients/{id:guid}/antenatal"] = w => $"{P(w.PatientId)}/antenatal", // wave 4: reviewed visits only
         ["GET /api/care-portal/invites/{token}"] = w => $"/api/care-portal/invites/{w.InviteToken}",
     };
 

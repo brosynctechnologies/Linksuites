@@ -324,6 +324,16 @@ public sealed partial class CarePlatformTests(ApiFixture api)
         ["GET /api/care/pharmacy/prescriptions/{id:guid}"] = Dispensers,
         ["POST /api/care/pharmacy/prescriptions/{id:guid}/dispense"] = Dispensers,
         // Wave 4, HMO claims: every member reads the HMO list; the cashier and the director do the rest; the cover is the desk's too.
+        // Wave 4, maternity: clinical staff (nurses stand for midwives) and the director; doctors review visits.
+        ["GET /api/care/patients/{id:guid}/pregnancies"] = Clinical,
+        ["POST /api/care/patients/{id:guid}/pregnancies"] = Clinical,
+        ["GET /api/care/pregnancies/{id:guid}"] = Clinical,
+        ["PUT /api/care/pregnancies/{id:guid}"] = Clinical,
+        ["POST /api/care/pregnancies/{id:guid}/end"] = Clinical,
+        ["POST /api/care/pregnancies/{id:guid}/antenatal-visits"] = Clinical,
+        ["POST /api/care/antenatal-visits/{id:guid}/review"] = Doctors,
+        ["POST /api/care/pregnancies/{id:guid}/delivery"] = Clinical,
+        ["POST /api/care/pregnancies/{id:guid}/postnatal-checks"] = Clinical,
         ["GET /api/care/hmo/providers"] = Everyone,
         ["POST /api/care/hmo/providers"] = Hmo,
         ["PUT /api/care/hmo/providers/{id:guid}"] = Hmo,

@@ -16,7 +16,7 @@ import type { CareMeDto, ClinicalRole, Role } from "./types";
 
 export const CLINICAL_ROLES: { value: ClinicalRole; label: string }[] = [
   { value: "Doctor", label: "Doctor" },
-  { value: "Nurse", label: "Nurse" },
+  { value: "Nurse", label: "Nurse or midwife" },
   { value: "FrontDesk", label: "Front desk" },
   { value: "LabScientist", label: "Lab scientist" },
   { value: "Pharmacist", label: "Pharmacist" },
@@ -52,7 +52,7 @@ export function careRoleLabel(memberRole: Role | string | null | undefined, clin
 export type ClinicRoleKey = "Admin" | "Doctor" | "Nurse" | "FrontDesk" | "LabScientist" | "Pharmacist" | "Cashier";
 export const CLINIC_ROLES: { key: ClinicRoleKey; label: string; memberRole: Role; clinicalRole: ClinicalRole; text: string }[] = [
   { key: "Doctor", label: "Doctor", memberRole: "Staff", clinicalRole: "Doctor", text: "Consultations, diagnoses, prescriptions, tests, admissions and ward rounds." },
-  { key: "Nurse", label: "Nurse", memberRole: "Staff", clinicalRole: "Nurse", text: "Vitals and triage, nursing notes, the fluid chart and doses." },
+  { key: "Nurse", label: "Nurse or midwife", memberRole: "Staff", clinicalRole: "Nurse", text: "Vitals and triage, nursing notes, the fluid chart and doses; antenatal visits, deliveries and postnatal checks." },
   { key: "FrontDesk", label: "Front desk", memberRole: "Staff", clinicalRole: "FrontDesk", text: "Registration, appointments, check-in, the queue and beds. No clinical notes." },
   { key: "LabScientist", label: "Lab scientist", memberRole: "Staff", clinicalRole: "LabScientist", text: "The lab worklist, samples, labels and lab results. No clinical notes." },
   { key: "Pharmacist", label: "Pharmacist", memberRole: "Staff", clinicalRole: "Pharmacist", text: "Pharmacy stock, receipts, counts and dispensing. No clinical notes." },

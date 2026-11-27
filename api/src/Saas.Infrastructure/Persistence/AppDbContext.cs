@@ -235,6 +235,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
     public DbSet<Saas.Domain.Care.HmoClaimLine> HmoClaimLines => Set<Saas.Domain.Care.HmoClaimLine>();
     public DbSet<Saas.Domain.Care.HmoClaimEvent> HmoClaimEvents => Set<Saas.Domain.Care.HmoClaimEvent>();
     public DbSet<Saas.Domain.Care.HmoPayment> HmoPayments => Set<Saas.Domain.Care.HmoPayment>();
+    public DbSet<Saas.Domain.Care.Pregnancy> Pregnancies => Set<Saas.Domain.Care.Pregnancy>();
+    public DbSet<Saas.Domain.Care.AntenatalVisit> AntenatalVisits => Set<Saas.Domain.Care.AntenatalVisit>();
+    public DbSet<Saas.Domain.Care.DeliveryRecord> DeliveryRecords => Set<Saas.Domain.Care.DeliveryRecord>();
+    public DbSet<Saas.Domain.Care.PostnatalCheck> PostnatalChecks => Set<Saas.Domain.Care.PostnatalCheck>();
 
     /// <summary>Read by the global query filters on every query; null means "no tenant", which matches no rows.</summary>
     public Guid? CurrentTenantId => tenant.TenantId;
@@ -1706,6 +1710,40 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
             e.HasOne<Saas.Domain.Care.HmoClaim>().WithMany().HasForeignKey(x => x.ClaimId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Saas.Domain.Care.HmoProvider>().WithMany().HasForeignKey(x => x.ProviderId).OnDelete(DeleteBehavior.Restrict);
             e.Property(x => x.Reference).HasMaxLength(100);
+        });
+        // Wave 4, maternity (clinical: free text is ClinicalText ciphertext, unbounded).
+        b.Entity<Saas.Domain.Care.Pregnancy>(e =>
+        {
+            e.HasIndex(x => new { x.TenantId, x.PatientId });
+            // One active pregnancy per patient: the backstop behind the service's check.
+            e.HasIndex(x => x.PatientId).IsUnique().HasFilter("status = 'Active'").HasDatabaseName("ux_pregnancies_active");
+            e.HasOne<Saas.Domain.Care.Patient>().WithMany().HasForeignKey(x => x.PatientId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(12);
+        });
+        b.Entity<Saas.Domain.Care.AntenatalVisit>(e =>
+        {
+            e.HasIndex(x => x.PregnancyId);
+            e.HasIndex(x => new { x.TenantId, x.PatientId });
+            e.HasOne<Saas.Domain.Care.Pregnancy>().WithMany().HasForeignKey(x => x.PregnancyId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Saas.Domain.Care.Patient>().WithMany().HasForeignKey(x => x.PatientId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.FundalHeightCm).HasPrecision(5, 1);
+            e.Property(x => x.WeightKg).HasPrecision(5, 1);
+        });
+        b.Entity<Saas.Domain.Care.DeliveryRecord>(e =>
+        {
+            e.HasIndex(x => x.PregnancyId).IsUnique();
+            e.HasOne<Saas.Domain.Care.Pregnancy>().WithMany().HasForeignKey(x => x.PregnancyId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Saas.Domain.Care.Patient>().WithMany().HasForeignKey(x => x.PatientId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.Mode).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Babies).HasColumnType("jsonb")
+                .HasConversion(JsonConverter<List<Saas.Domain.Care.DeliveryBaby>>(), JsonComparer<List<Saas.Domain.Care.DeliveryBaby>>());
+        });
+        b.Entity<Saas.Domain.Care.PostnatalCheck>(e =>
+        {
+            e.HasIndex(x => x.PregnancyId);
+            e.HasOne<Saas.Domain.Care.Pregnancy>().WithMany().HasForeignKey(x => x.PregnancyId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Saas.Domain.Care.Patient>().WithMany().HasForeignKey(x => x.PatientId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.TemperatureC).HasPrecision(4, 1);
         });
         b.Entity<ExchangeRate>(e =>
         {

@@ -67,11 +67,13 @@ public sealed class RecordGuard(
         public const string HmoCover = "hmo-cover";
         /// <summary>Wave 4: an HMO claim naming the patient (with diagnosis codes and services), read by the cashier or the director.</summary>
         public const string HmoClaim = "hmo-claim";
+        /// <summary>Wave 4: the maternity record (pregnancies, the antenatal card, the delivery and postnatal checks).</summary>
+        public const string Maternity = "maternity";
 
         public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
         {
             Record, Consultation, Admission, Prescription, Result, Discharge, Pdf, File, Triage, NursingNotes, Fluids, WardRounds, MedicationChart,
-            WardVitals, Bills, Lab, Dispensing, HmoCover, HmoClaim,
+            WardVitals, Bills, Lab, Dispensing, HmoCover, HmoClaim, Maternity,
         };
 
         /// <summary>
@@ -99,6 +101,7 @@ public sealed class RecordGuard(
             [Dispensing] = "Dispensing",
             [HmoCover] = "HMO cover",
             [HmoClaim] = "HMO claim",
+            [Maternity] = "Maternity record",
         };
 
         /// <summary>The access-log label for <paramref name="area"/>; an unknown area (none is written) shows as the patient record.</summary>

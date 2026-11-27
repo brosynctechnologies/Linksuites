@@ -274,6 +274,30 @@ the balance), payments, credit, receipts, online checkout and the patient debtor
 covers in full is `Paid` with nothing paid. Bills (staff and portal) carry `hmoMinor`; staff bills also `hmoProviderId, hmoProviderName,
 patientShareMinor, hmoClaimId`.
 
+### Maternity (wave 4)
+
+Clinical: doctors, nurses (midwives join as nurses; the staff screens say "Nurse or midwife") and the medical director. Every route opens
+the patient's record through the record guard (area `maternity`, logged): a care relationship, or the `X-Care-Reason` header (409
+`emergency_reason_required` without it; an emergency open tells the director). Non-clinical staff get 403 before any lookup; another
+clinic's ids are 404. Free text (booking notes, urinalysis, visit notes, the mother's condition, delivery and postnatal notes, the end
+reason) is stored through ClinicalText.
+
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| GET | `/api/care/patients/{id}/pregnancies` | Clinical | Newest first: `{ id, lmp, edd, gravida, parity, status (Active\|Delivered\|Ended), gestationDays (today, active only), bookedAt, visits, riskFlags }`. |
+| POST | `/api/care/patients/{id}/pregnancies` | Clinical | `{ lmp?, edd?, gravida?, parity?, notes? }`: the LMP or the EDD (EDD = LMP + 280 days when only the LMP is given; within the next 43 weeks). 409 `not_female`, `pregnancy_active` (one at a time). → the card. |
+| GET | `/api/care/pregnancies/{id}` | Clinical | The antenatal card: patient, dates, gestation today ("28w 0d"), notes, `visits` (oldest first, with `gestation`, readings, `urinalysis`, `notes`, `flags`, who recorded and who reviewed), `delivery`, `postnatalChecks`, `riskFlags`. |
+| PUT | `/api/care/pregnancies/{id}` | Clinical | As POST, on an active pregnancy (409 `pregnancy_closed`). |
+| POST | `/api/care/pregnancies/{id}/end` | Clinical | `{ reason }`: ended without a delivery here. |
+| POST | `/api/care/pregnancies/{id}/antenatal-visits` | Clinical | `{ visitDate? (today; not future; 0–45 weeks), fundalHeightCm? (5–50), foetalHeartRate? (50–220), systolic?, diastolic?, weightKg?, urinalysis? (200), notes? }`. Gestation is from the EDD at the visit date. Flags: "High blood pressure" (≥ 140 systolic or ≥ 90 diastolic), "Severe high blood pressure" (≥ 160/110), "Foetal heart rate outside 110–160", "Fundal height differs from gestation" (more than 3 cm off the weeks, 20–40 weeks). |
+| POST | `/api/care/antenatal-visits/{id}/review` | Doctors | A doctor or the director reviews a visit; the mother's portal shows it from then on. |
+| POST | `/api/care/pregnancies/{id}/delivery` | Clinical | `{ deliveredAt, mode (Vaginal\|AssistedVaginal\|Caesarean), babies: [{ sex, weightGrams? (300–7000), apgar1?, apgar5? (0–10), outcome (LiveBirth\|Stillbirth\|NeonatalDeath) }] (1–6), motherCondition?, notes? }`. One per pregnancy; marks it Delivered. |
+| POST | `/api/care/pregnancies/{id}/postnatal-checks` | Clinical | `{ checkDate? (on or after the delivery), systolic?, diastolic?, temperatureC?, motherNotes?, babyNotes? }`. 409 `not_delivered`. Flags: blood pressure as above, "High temperature" (≥ 38 °C). |
+
+A risk flag (the blood pressure ones, the foetal heart rate, a postnatal fever) sends `care.maternity_risk` in-app, "A pregnant patient you
+are caring for has a risk flag." → `/app/maternity/{pregnancyId}`, to the doctors with a live care relationship (visit, admitting or
+covering doctor) except the one who recorded it, or to the medical director when no doctor is caring for her. No value in the notice.
+
 ### Wards, beds and admissions
 
 | Method | Path | Who | Notes |
@@ -396,6 +420,7 @@ and support-view tokens get 403 "Sign in to your patient portal account to use t
 | GET | `/api/care-portal/patients/{id}/notifications` | portal account | `[{ id, kind, title, body, link, createdAt, readAt }]`, newest 50: this account's care notices at this clinic for this patient. Mark one read with `POST /api/me/notifications/{id}/read`. |
 | GET | `/api/care-portal/patients/{id}/notifications/unread-count` | portal account | Wave 1. `{ count }`: every unread notice for this patient at this clinic (not only the newest 50). |
 | GET | `/api/care-portal/patients/{id}/results` | portal account | Wave 1. Reviewed results only: `[{ id, kind, description, resultText, hasFile, resultedAt, corrected }]`. A portal read (access-log area `result`). `corrected`: it replaced a result entered in error (the earlier one is never shown); the record's `results` carry it too. |
+| GET | `/api/care-portal/patients/{id}/antenatal` | portal account | Wave 4. The antenatal cards with only the visits a doctor has reviewed: `[{ id, lmp, edd, status, visits: [{ visitDate, gestation, fundalHeightCm, foetalHeartRate, systolic, diastolic, weightKg, urinalysis, notes, flags }] }]` (no booking notes, no staff). A portal read (access-log area `maternity`). Bills also carry `hmoMinor`, the part the HMO covers. |
 
 There is no portal reschedule route: the portal cancels and books again (spec gap, see Task 20 report).
 
@@ -420,6 +445,7 @@ Wave 4 staff notices (in-app only):
 | `care.critical_result` | the doctor who ordered a lab test with a critical value (not when they entered it) | "A lab test you ordered has a critical result." → `/app/results-to-review` |
 | `care.low_stock` | pharmacists and the medical director, once per fall to the reorder level | "{item} is low: {n} {unit} left (reorder at {level})." → `/app/pharmacy/items/{id}` |
 | `care.near_expiry` | pharmacists and the medical director, once per batch | "{n} batches expire within 90 days." → `/app/pharmacy/alerts` |
+| `care.maternity_risk` | the doctors caring for the patient (or the medical director) | "A pregnant patient you are caring for has a risk flag." → `/app/maternity/{id}` |
 
 ## care-web
 
@@ -429,7 +455,8 @@ Wave 4 staff notices (in-app only):
 | `/app/...` | staff | Guarded by `RequireSession`: a clinic session only. A portal session sees "This is the staff app". |
 | `/app/lab`, `/app/lab/orders/{id}`, `/app/lab/catalogue`, `/app/lab/turnaround` | lab, leadership | Wave 4: the worklist, one order (collect, label, results with ranges and flags, corrections), the catalogue and turnaround. |
 | `/app/pharmacy`, `/app/pharmacy/items/{id}`, `/app/pharmacy/dispense`, `/app/pharmacy/dispense/{id}`, `/app/pharmacy/receive`, `/app/pharmacy/counts`, `/app/pharmacy/alerts`, `/app/pharmacy/reports` | pharmacy, leadership | Wave 4: stock, dispensing, receipts, counts, alerts and reports. |
+| `/app/patients/{id}/maternity`, `/app/maternity/{id}` | clinical | Wave 4: a patient's pregnancies (book one) and the antenatal card (visits, review, delivery, postnatal checks). |
 | `/app/hmo`, `/app/hmo/claims/{id}`, `/app/hmo/providers`, `/app/hmo/debtors` | cashier, director | Wave 4: claims (make, PDF/CSV, status, HMO payments), the HMO list (every member reads it) and HMO debtors. The bill page splits a bill with the HMO; the patient page records the cover (front desk, cashier, leadership). |
 | `/portal/sign-in` | patients | Code (default) or password sign in, and new accounts. |
 | `/portal/invite/{token}` | patients | Public preview, then sign in and choose the relationship to accept. |
-| `/portal`, `/portal/record`, `/portal/results`, `/portal/access-log`, `/portal/bills`, `/portal/pay/return`, `/portal/appointments`, `/portal/contact`, `/portal/notifications` | patients | Guarded by `RequirePortalSession`: a customer session only. A staff or support session sees "You're signed in as staff". The chosen patient travels as `?patient={id}`. |
+| `/portal`, `/portal/record`, `/portal/results`, `/portal/access-log`, `/portal/antenatal`, `/portal/bills`, `/portal/pay/return`, `/portal/appointments`, `/portal/contact`, `/portal/notifications` | patients | Guarded by `RequirePortalSession`: a customer session only. A staff or support session sees "You're signed in as staff". The chosen patient travels as `?patient={id}`. |

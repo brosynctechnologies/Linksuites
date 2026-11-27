@@ -134,6 +134,7 @@ public static class DependencyInjection
         services.AddScoped<Care.LabService>();
         services.AddScoped<Care.PharmacyService>();
         services.AddScoped<Care.HmoService>();
+        services.AddScoped<Care.MaternityService>();
         services.AddScoped<Care.PaymentService>();
         services.AddScoped<Care.OnlinePaymentService>();
         services.AddScoped<Care.WardService>();

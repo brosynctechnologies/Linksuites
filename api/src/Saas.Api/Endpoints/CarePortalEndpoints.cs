@@ -76,5 +76,7 @@ public static class CarePortalEndpoints
 
         // Wave 1: reviewed results only (a portal read, logged like the record).
         me.MapGet("/patients/{id:guid}/results", (Guid id, PortalService s, CancellationToken ct) => s.ResultsAsync(id, ct));
+        // Wave 4: the antenatal card, reviewed visits only (a portal read, logged like the record).
+        me.MapGet("/patients/{id:guid}/antenatal", (Guid id, PortalService s, CancellationToken ct) => s.AntenatalAsync(id, ct));
     }
 }

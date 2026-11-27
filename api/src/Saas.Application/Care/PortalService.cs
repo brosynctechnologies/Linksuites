@@ -139,6 +139,7 @@ public sealed class PortalService(
         [RecordGuard.Areas.Dispensing] = "A prescription at the pharmacy",
         [RecordGuard.Areas.HmoCover] = "Your HMO cover",
         [RecordGuard.Areas.HmoClaim] = "A claim to your HMO",
+        [RecordGuard.Areas.Maternity] = "Your antenatal card",
     };
 
     /// <summary>The patient-facing label of an access-log area; an area added later without a label reads as the record.</summary>
@@ -420,6 +421,16 @@ public sealed class PortalService(
         var who = await portal.RequirePatientAsync(patientId, ct);
         await RecordGuard.LogPortalReadAsync(db, who, portal.CustomerUserId(), RecordGuard.Areas.Result, clock.GetUtcNow(), ct);
         return (await ReviewedResultsAsync(patientId, ct)).Select(ToPortal).ToList();
+    }
+
+    /// <summary>
+    /// Wave 4: the patient's antenatal cards, with only the visits a doctor has reviewed (as results). A portal read (area maternity).
+    /// </summary>
+    public async Task<IReadOnlyList<PortalAntenatalCardDto>> AntenatalAsync(Guid patientId, CancellationToken ct)
+    {
+        var who = await portal.RequirePatientAsync(patientId, ct);
+        await RecordGuard.LogPortalReadAsync(db, who, portal.CustomerUserId(), RecordGuard.Areas.Maternity, clock.GetUtcNow(), ct);
+        return await MaternityService.PortalCardsAsync(db, text, patientId, ct);
     }
 
     private Task<List<TestRequestDto>> ReviewedResultsAsync(Guid patientId, CancellationToken ct) =>
