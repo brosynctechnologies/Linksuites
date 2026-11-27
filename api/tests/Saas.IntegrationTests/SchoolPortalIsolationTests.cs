@@ -59,6 +59,7 @@ public sealed class SchoolPortalIsolationTests(ApiFixture api)
         $"/api/parent/children/{studentId}/subject-attendance",
         $"/api/parent/children/{studentId}/library",
         $"/api/parent/children/{studentId}/transport",
+        $"/api/parent/children/{studentId}/hostel",
         $"/api/parent/children/{studentId}/invoices",
         $"/api/parent/children/{studentId}/timetable",
         $"/api/parent/children/{studentId}/announcements",

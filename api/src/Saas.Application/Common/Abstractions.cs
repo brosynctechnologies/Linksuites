@@ -179,6 +179,14 @@ public interface IAppDbContext
     DbSet<TransportRoute> TransportRoutes { get; }
     DbSet<TransportStop> TransportStops { get; }
     DbSet<TransportAssignment> TransportAssignments { get; }
+    DbSet<Hostel> Hostels { get; }
+    DbSet<HostelRoom> HostelRooms { get; }
+    DbSet<HostelBed> HostelBeds { get; }
+    DbSet<BedAllocation> BedAllocations { get; }
+    DbSet<ExeatRequest> ExeatRequests { get; }
+    DbSet<StaffSalary> StaffSalaries { get; }
+    DbSet<PayrollRun> PayrollRuns { get; }
+    DbSet<Payslip> Payslips { get; }
 
     // Property Listing Website
     DbSet<Location> Locations { get; }

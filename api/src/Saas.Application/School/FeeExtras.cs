@@ -32,7 +32,17 @@ public sealed class FeeExtras(IAppDbContext db)
                                where r.FeeMinor > 0
                                select new { a.StudentId, r.Name, r.FeeMinor }).ToListAsync(ct);
 
+        var beds = db.BedAllocations.AsNoTracking().Where(a => a.TermId == termId);
+        if (studentIds is not null) beds = beds.Where(a => studentIds.Contains(a.StudentId));
+        var hostelRows = await (from a in beds
+                                join b in db.HostelBeds on a.BedId equals b.Id
+                                join r in db.HostelRooms on b.RoomId equals r.Id
+                                join h in db.Hostels on r.HostelId equals h.Id
+                                where h.FeeMinor > 0
+                                select new { a.StudentId, h.Name, h.FeeMinor }).ToListAsync(ct);
+
         var all = new List<(Guid StudentId, ExtraCharge Charge)>();
+        all.AddRange(hostelRows.Select(h => (h.StudentId, new ExtraCharge(FeeItemKind.Hostel, Describe("Hostel", h.Name), h.FeeMinor))));
         all.AddRange(routeRows.Select(r => (r.StudentId, new ExtraCharge(FeeItemKind.Transport, Describe("Transport", r.Name), r.FeeMinor))));
         all.AddRange(fineRows.Select(f => (f.StudentId, new ExtraCharge(FeeItemKind.LibraryFine, Describe("Library fine", f.Title), f.Amount))));
         return all.ToLookup(x => x.StudentId, x => x.Charge);

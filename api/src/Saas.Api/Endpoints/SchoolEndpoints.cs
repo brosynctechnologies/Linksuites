@@ -196,6 +196,60 @@ public static class SchoolEndpoints
             return Results.NoContent();
         });
 
+        // Hostel: leadership sets up hostels, rooms and beds and allocates beds per term (the hostel fee goes on the invoice). Exeats: a
+        // house master (a duty leadership gives) or leadership; anyone else is refused by the service before anything is looked up.
+        var hostels = school.MapGroup("").RequireAuthorization(admin);
+        hostels.MapGet("/hostels", (Guid? termId, HostelService s, CancellationToken ct) => s.ListAsync(termId, ct));
+        hostels.MapPost("/hostels", (SaveHostelRequest r, HostelService s, CancellationToken ct) => s.CreateAsync(r, ct));
+        hostels.MapGet("/hostels/{id:guid}", (Guid id, Guid? termId, HostelService s, CancellationToken ct) => s.GetAsync(id, termId, ct));
+        hostels.MapPut("/hostels/{id:guid}", (Guid id, SaveHostelRequest r, HostelService s, CancellationToken ct) => s.UpdateAsync(id, r, ct));
+        hostels.MapDelete("/hostels/{id:guid}", async (Guid id, HostelService s, CancellationToken ct) => { await s.DeleteAsync(id, ct); return Results.NoContent(); });
+        hostels.MapPost("/hostels/{id:guid}/rooms", (Guid id, AddRoomRequest r, HostelService s, CancellationToken ct) => s.AddRoomAsync(id, r, ct));
+        hostels.MapDelete("/hostel-rooms/{id:guid}", async (Guid id, HostelService s, CancellationToken ct) => { await s.DeleteRoomAsync(id, ct); return Results.NoContent(); });
+        hostels.MapPost("/hostel-rooms/{id:guid}/beds", (Guid id, AddBedRequest r, HostelService s, CancellationToken ct) => s.AddBedAsync(id, r, ct));
+        hostels.MapDelete("/hostel-beds/{id:guid}", async (Guid id, HostelService s, CancellationToken ct) => { await s.DeleteBedAsync(id, ct); return Results.NoContent(); });
+        hostels.MapPut("/hostel-beds/{id:guid}/allocation", (Guid id, AllocateBedRequest r, HostelService s, CancellationToken ct) => s.AllocateAsync(id, r, ct));
+        hostels.MapDelete("/hostel-beds/{id:guid}/allocation", async (Guid id, Guid? termId, HostelService s, CancellationToken ct) =>
+        {
+            await s.DeallocateAsync(id, termId, ct);
+            return Results.NoContent();
+        });
+        school.MapGet("/hostels/boarders", (string? q, HostelService s, CancellationToken ct) => s.BoardersAsync(q, ct));
+        school.MapGet("/exeats", (string? status, HostelService s, CancellationToken ct) => s.ListExeatsAsync(status, ct));
+        school.MapPost("/exeats", (CreateExeatRequest r, HostelService s, CancellationToken ct) => s.CreateExeatAsync(r, ct));
+        school.MapPost("/exeats/{id:guid}/decision", (Guid id, DecideExeatRequest r, HostelService s, CancellationToken ct) => s.DecideAsync(id, r, ct));
+
+        // Payroll: the proprietor and the bursar only (not the principal). Every member reads their own finalised payslips.
+        var payroll = school.MapGroup("/payroll").RequireAuthorization(p => p.RequireRole("Owner", "Accountant"));
+        payroll.MapGet("/salaries", (PayrollService s, CancellationToken ct) => s.ListSalariesAsync(ct));
+        payroll.MapPut("/salaries/{staffId:guid}", (Guid staffId, SaveSalaryRequest r, PayrollService s, CancellationToken ct) => s.SaveSalaryAsync(staffId, r, ct));
+        payroll.MapDelete("/salaries/{staffId:guid}", async (Guid staffId, PayrollService s, CancellationToken ct) => { await s.RemoveSalaryAsync(staffId, ct); return Results.NoContent(); });
+        payroll.MapGet("/runs", (PayrollService s, CancellationToken ct) => s.ListRunsAsync(ct));
+        payroll.MapPost("/runs", (CreatePayrollRunRequest r, PayrollService s, CancellationToken ct) => s.CreateRunAsync(r, ct));
+        payroll.MapGet("/runs/{id:guid}", (Guid id, PayrollService s, CancellationToken ct) => s.GetRunAsync(id, ct));
+        payroll.MapDelete("/runs/{id:guid}", async (Guid id, PayrollService s, CancellationToken ct) => { await s.DeleteRunAsync(id, ct); return Results.NoContent(); });
+        payroll.MapPost("/runs/{id:guid}/refresh", (Guid id, PayrollService s, CancellationToken ct) => s.RefreshRunAsync(id, ct));
+        payroll.MapPost("/runs/{id:guid}/finalise", (Guid id, PayrollService s, CancellationToken ct) => s.FinaliseAsync(id, ct));
+        payroll.MapGet("/runs/{id:guid}/bank-schedule.csv", async (Guid id, PayrollService s, HttpContext http, CancellationToken ct) =>
+        {
+            var (csv, name) = await s.BankScheduleAsync(id, ct);
+            http.Response.Headers.CacheControl = "private, no-store";
+            return Results.File(csv, "text/csv", name);
+        });
+        payroll.MapGet("/payslips/{id:guid}.pdf", async (Guid id, PayrollService s, HttpContext http, CancellationToken ct) =>
+        {
+            var (pdf, name) = await s.PayslipPdfAsync(id, ct);
+            http.Response.Headers.CacheControl = "private, no-store";
+            return Results.File(pdf, "application/pdf", name);
+        });
+        school.MapGet("/my-payslips", (PayrollService s, CancellationToken ct) => s.MyPayslipsAsync(ct));
+        school.MapGet("/my-payslips/{id:guid}.pdf", async (Guid id, PayrollService s, HttpContext http, CancellationToken ct) =>
+        {
+            var (pdf, name) = await s.MyPayslipPdfAsync(id, ct);
+            http.Response.Headers.CacheControl = "private, no-store";
+            return Results.File(pdf, "application/pdf", name);
+        });
+
         // Trait ratings: the class teacher of the child's class, or leadership. The bursar is refused before the student is looked up.
         school.MapGet("/students/{id:guid}/traits", (Guid id, Guid? termId, TraitKind? kind, TraitService s, CancellationToken ct) => s.GetRatingsAsync(id, termId, kind, ct));
         school.MapPut("/students/{id:guid}/traits", (Guid id, Guid? termId, TraitKind? kind, SaveTraitRatingsRequest r, TraitService s, CancellationToken ct) => s.SaveRatingsAsync(id, termId, kind, r, ct));

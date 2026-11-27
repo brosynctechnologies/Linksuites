@@ -202,6 +202,8 @@ public static class DependencyInjection
         services.AddScoped<School.FeeExtras>();
         services.AddScoped<School.LibraryService>();
         services.AddScoped<School.TransportService>();
+        services.AddScoped<School.HostelService>();
+        services.AddScoped<School.PayrollService>();
         services.AddScoped<School.ScoreService>();
         services.AddScoped<School.AssignmentService>();
         services.AddScoped<School.LessonPlanService>();

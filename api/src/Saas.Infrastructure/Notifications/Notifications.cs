@@ -212,6 +212,10 @@ public static class EmailTemplates
             "school.library_overdue" => ($"{P("child")} has an overdue library book at {P("school")}",
                 $"Hello {P("guardian")},\n\n{P("child")} still has these library books from {P("school")}, and they are overdue:\n\n{P("books")}\n\n" +
                 $"Please help {P("child")} return them soon. You can see the loans in the parent portal: {P("link")}"),
+            "school.exeat_decision" => ($"Exeat for {P("child")} {P("decision")} at {P("school")}",
+                $"Hello {P("guardian")},\n\n{P("school")} has {P("decision")} the exeat request for {P("child")}: {P("when")}.\n\n" +
+                (P("note").Length > 0 ? $"Note from the school: {P("note")}\n\n" : "") +
+                $"See the request in the parent portal: {P("link")}"),
             "school.payment_unverified" => ($"Check an online fee payment at {P("school")}",
                 $"Hello,\n\nA parent's online payment of {P("amount")} for {P("child")}'s invoice {P("invoice")} couldn't be checked with the school's " +
                 $"current Paystack key, so it was not applied. This can happen after the Paystack key was changed or removed.\n\nPaystack reference: {P("reference")}\n\n" +
@@ -356,7 +360,7 @@ public static class EmailTemplates
             "invoice.sent" or "invoice.reminder" or "quote.sent" or "receipt" or "booking.confirmed" or "booking.reminder"
                 or "team.invite" => "business",
             "school.guardian_invite" or "school.absent" or "school.results_published" or "school.receipt" or "school.fee_reminder"
-                or "school.announcement" or "school.message" or "school.library_overdue" => "school",
+                or "school.announcement" or "school.message" or "school.library_overdue" or "school.exeat_decision" => "school",
             "care.appointment_booked" or "care.appointment_changed" or "care.appointment_reminder" or "care.result_ready"
                 or "care.summary_ready" or "care.bill_due" or "care.payment_received" or "care.patient_invite" => "clinic",
             _ => null,

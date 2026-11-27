@@ -578,6 +578,8 @@ public class SchoolExpense : TenantEntity
     public string? Note { get; set; }
     public string? ReceiptKey { get; set; }
     public Guid? RecordedBy { get; set; }
+    /// <summary>Set on the expense a finalised payroll run records (its gross pay); such an expense can't be edited or deleted.</summary>
+    public Guid? PayrollRunId { get; set; }
 }
 
 /// <summary>One due date of a payment plan. The instalments of an invoice add up to its total.</summary>
