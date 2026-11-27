@@ -246,6 +246,67 @@ public static class CareEndpoints
         care.MapPost("/pharmacy/prescriptions/{id:guid}/dispense", (Guid id, DispenseRequest r, PharmacyService s, CancellationToken ct) =>
             s.DispenseAsync(id, r, ct));
 
+        // Wave 4, HMO claims (the owner chose one generic claim file for any HMO). Every member reads the HMO list; the cashier and the
+        // director edit it, split bills, make and track claims, record the HMO's payments and read the debtors report (the support view reads
+        // the list and the report only). A patient's cover is the desk's, the cashier's and leadership's, each read written to the access log.
+        // Roles are checked in HmoService.
+        care.MapGet("/hmo/providers", (bool? active, HmoService s, CancellationToken ct) => s.ProvidersAsync(active, ct));
+        care.MapPost("/hmo/providers", (SaveHmoProviderRequest r, HmoService s, CancellationToken ct) => s.CreateProviderAsync(r, ct));
+        care.MapPut("/hmo/providers/{id:guid}", (Guid id, SaveHmoProviderRequest r, HmoService s, CancellationToken ct) => s.UpdateProviderAsync(id, r, ct));
+        care.MapGet("/patients/{id:guid}/hmo-cover", (Guid id, HmoService s, CancellationToken ct) => s.CoverAsync(id, ct));
+        care.MapPut("/patients/{id:guid}/hmo-cover", (Guid id, SaveHmoCoverRequest r, HmoService s, CancellationToken ct) => s.SaveCoverAsync(id, r, ct));
+        care.MapDelete("/patients/{id:guid}/hmo-cover", async (Guid id, HmoService s, CancellationToken ct) =>
+        {
+            await s.RemoveCoverAsync(id, ct);
+            return Results.NoContent();
+        });
+        care.MapPost("/bills/{id:guid}/hmo", (Guid id, HmoSplitRequest r, HmoService s, CancellationToken ct) => s.SplitAsync(id, r, ct));
+        care.MapGet("/hmo/claims", (Guid? providerId, HmoClaimStatus? status, HmoService s, CancellationToken ct) => s.ClaimsAsync(providerId, status, ct));
+        care.MapPost("/hmo/claims", (CreateHmoClaimRequest r, HmoService s, CancellationToken ct) => s.CreateClaimAsync(r, ct));
+        care.MapGet("/hmo/claims/{id:guid}", (Guid id, HmoService s, CancellationToken ct) => s.GetClaimAsync(id, ct));
+        care.MapDelete("/hmo/claims/{id:guid}", async (Guid id, HmoService s, CancellationToken ct) =>
+        {
+            await s.DiscardClaimAsync(id, ct);
+            return Results.NoContent();
+        });
+        care.MapPost("/hmo/claims/{id:guid}/status", (Guid id, HmoClaimStatusRequest r, HmoService s, CancellationToken ct) => s.SetStatusAsync(id, r, ct));
+        care.MapPost("/hmo/claims/{id:guid}/payments", (Guid id, HmoPaymentRequest r, HmoService s, CancellationToken ct) => s.RecordPaymentAsync(id, r, ct));
+        care.MapGet("/hmo/claims/{id:guid}/claim.pdf", async (Guid id, HmoService s, HttpContext http, CancellationToken ct) =>
+        {
+            var (pdf, name) = await s.ClaimPdfAsync(id, ct);
+            http.Response.Headers.CacheControl = "private, no-store";
+            return Results.File(pdf, "application/pdf", name);
+        });
+        care.MapGet("/hmo/claims/{id:guid}/claim.csv", async (Guid id, HmoService s, HttpContext http, CancellationToken ct) =>
+        {
+            var (csv, name) = await s.ClaimCsvAsync(id, ct);
+            http.Response.Headers.CacheControl = "private, no-store";
+            return Results.File(csv, "text/csv", name);
+        });
+        care.MapGet("/hmo/debtors", (HmoService s, CancellationToken ct) => s.DebtorsAsync(ct));
+        care.MapGet("/hmo/debtors.csv", async (HmoService s, CancellationToken ct) => Results.File(await s.DebtorsCsvAsync(ct), "text/csv", "hmo-debtors.csv"));
+
+        // Wave 4, maternity: clinical only (doctors, nurses and midwives, the director). Every read and write opens the record through
+        // RecordGuard (area maternity): a care relationship, or the X-Care-Reason header with the director's notice. Doctors review visits.
+        care.MapGet("/patients/{id:guid}/pregnancies", (Guid id, [FromHeader(Name = RecordGuard.ReasonHeader)] string? reason, MaternityService s,
+            CancellationToken ct) => s.ListAsync(id, reason, ct));
+        care.MapPost("/patients/{id:guid}/pregnancies", (Guid id, SavePregnancyRequest r, [FromHeader(Name = RecordGuard.ReasonHeader)] string? reason,
+            MaternityService s, CancellationToken ct) => s.CreateAsync(id, r, reason, ct));
+        care.MapGet("/pregnancies/{id:guid}", (Guid id, [FromHeader(Name = RecordGuard.ReasonHeader)] string? reason, MaternityService s, CancellationToken ct) =>
+            s.CardAsync(id, reason, ct));
+        care.MapPut("/pregnancies/{id:guid}", (Guid id, SavePregnancyRequest r, [FromHeader(Name = RecordGuard.ReasonHeader)] string? reason,
+            MaternityService s, CancellationToken ct) => s.UpdateAsync(id, r, reason, ct));
+        care.MapPost("/pregnancies/{id:guid}/end", (Guid id, EndPregnancyRequest r, [FromHeader(Name = RecordGuard.ReasonHeader)] string? reason,
+            MaternityService s, CancellationToken ct) => s.EndAsync(id, r, reason, ct));
+        care.MapPost("/pregnancies/{id:guid}/antenatal-visits", (Guid id, AntenatalVisitRequest r, [FromHeader(Name = RecordGuard.ReasonHeader)] string? reason,
+            MaternityService s, CancellationToken ct) => s.AddVisitAsync(id, r, reason, ct));
+        care.MapPost("/antenatal-visits/{id:guid}/review", (Guid id, [FromHeader(Name = RecordGuard.ReasonHeader)] string? reason, MaternityService s,
+            CancellationToken ct) => s.ReviewAsync(id, reason, ct));
+        care.MapPost("/pregnancies/{id:guid}/delivery", (Guid id, DeliveryRequest r, [FromHeader(Name = RecordGuard.ReasonHeader)] string? reason,
+            MaternityService s, CancellationToken ct) => s.DeliverAsync(id, r, reason, ct));
+        care.MapPost("/pregnancies/{id:guid}/postnatal-checks", (Guid id, PostnatalCheckRequest r, [FromHeader(Name = RecordGuard.ReasonHeader)] string? reason,
+            MaternityService s, CancellationToken ct) => s.AddPostnatalAsync(id, r, reason, ct));
+
         // Bills: everyone reads (clinical references only for clinical staff); the cashier or leadership adds manual lines and removes lines.
         // Wave 1: ?q= (bill number, patient number or name) and paging (?offset=&limit=, at most 200 a page).
         care.MapGet("/bills", (Guid? patientId, BillStatus? status, string? q, int? offset, int? limit, BillingService s, CancellationToken ct) =>

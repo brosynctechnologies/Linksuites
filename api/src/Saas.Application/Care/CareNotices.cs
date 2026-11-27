@@ -53,13 +53,15 @@ public sealed class CareNotices(
     public const string LowStock = "care.low_stock";
     /// <summary>Wave 4: batches expiring within 90 days, to pharmacists and the medical director (in-app, once per batch).</summary>
     public const string NearExpiry = "care.near_expiry";
+    /// <summary>Wave 4: an antenatal or postnatal reading with a risk flag (high blood pressure, foetal heart rate), to the patient's doctors (in-app).</summary>
+    public const string MaternityRisk = "care.maternity_risk";
 
     /// <summary>Every kind this helper writes, for tests and the web app's icons.</summary>
     public static readonly IReadOnlyList<string> Kinds =
     [
         AppointmentBooked, AppointmentChanged, AppointmentReminder, ResultReady, SummaryReady, BillDue, PaymentReceived,
         PatientWaiting, CriticalVital, MissedDose, LowDeposit, EmergencyAccess, PaymentMismatch, PaymentUnverified, ImportFinished,
-        PatientInvite, PortalLinked, CriticalResult, LowStock, NearExpiry,
+        PatientInvite, PortalLinked, CriticalResult, LowStock, NearExpiry, MaternityRisk,
     ];
 
     /// <summary>
@@ -80,6 +82,7 @@ public sealed class CareNotices(
     public static string SummaryReadyFor(string firstName) => $"{firstName}'s discharge summary is ready in your CareLink portal.";
     public const string CriticalVitalText = "A patient you are seeing has a critical vital sign.";
     public const string CriticalResultText = "A lab test you ordered has a critical result.";
+    public const string MaternityRiskText = "A pregnant patient you are caring for has a risk flag.";
     public const string EmergencyAccessText = "Emergency access was used on a patient record.";
 
     private Guid TenantId => tenant.TenantId ?? throw new ForbiddenException();
@@ -182,6 +185,9 @@ public sealed class CareNotices(
     /// Wave 4: the fixed critical-result sentence, with no test or value, to the doctor who ordered the test (in-app only). The link opens
     /// the doctor's results to review, where the result waits.
     /// </summary>
+    public void MaternityRiskFor(Guid userId, Guid pregnancyId) =>
+        feed.Add(userId, Products.Care, MaternityRisk, "Maternity risk flag", MaternityRiskText, $"/app/maternity/{pregnancyId}", TenantId);
+
     public void CriticalResultFor(Guid doctorId) =>
         feed.Add(doctorId, Products.Care, CriticalResult, "Critical lab result", CriticalResultText, "/app/results-to-review", TenantId);
 

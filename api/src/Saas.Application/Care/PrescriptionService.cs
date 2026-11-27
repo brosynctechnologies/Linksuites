@@ -52,6 +52,9 @@ public interface ICarePdf
 
     /// <summary>Wave 4: a lab sample label (70 × 35 mm): patient, sample number, test and collection time.</summary>
     Task<byte[]> LabLabelAsync(LabLabelData data, CancellationToken ct);
+
+    /// <summary>Wave 4: an HMO claim (A4 landscape, generic for every HMO): letterhead, HMO and period, each encounter, totals.</summary>
+    Task<byte[]> HmoClaimAsync(HmoClaimPdfData data, CancellationToken ct);
 }
 
 /// <summary>Where a prescription or test request was written: the patient and the consultation (with its visit) or the admission.</summary>

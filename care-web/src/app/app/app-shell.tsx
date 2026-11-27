@@ -63,6 +63,7 @@ export const NAV: NavItem[] = [
   { href: "/app/admissions", label: "Inpatients", icon: WardIcon, needs: "desk" },
   { href: "/app/bills", label: "Bills", icon: BillIcon, needs: "cashier" },
   { href: "/app/reports", label: "Reports", icon: ReportIcon, needs: "cashier" },
+  { href: "/app/hmo", label: "HMO claims", icon: BillIcon, needs: "hmo" },
   { href: "/app/unsigned-notes", label: "Unsigned notes", icon: NoteIcon, needs: "director" },
   { href: "/app/results-to-review", label: "Results to review", icon: CheckIcon, needs: "doctor" },
   { href: "/app/lab", label: "Lab", icon: LabIcon, needs: "lab" },

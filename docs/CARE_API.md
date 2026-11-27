@@ -246,6 +246,58 @@ batches expire.
 | PUT | `/api/care/settings/paystack` | Director | `{ secretKey, force? }`. Clinic plan or higher (402 otherwise). Stored encrypted. A replaced key still confirms checkouts for 7 days. |
 | DELETE | `/api/care/settings/paystack?force=` | Director | 204. |
 
+### HMO claims (wave 4)
+
+One generic claim file (PDF and CSV) for any HMO, the owner's choice. "Cashier and director" = the cashier (Accountant) and the medical
+director (Owner); not an admin, never the support view. Money in kobo.
+
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| GET | `/api/care/hmo/providers?active=` | Everyone | `[{ id, name, contactName, phone, claimEmail, tariff, active }]`, by name. No patient data. |
+| POST, PUT | `/api/care/hmo/providers`, `/api/care/hmo/providers/{id}` | Cashier and director | `{ name, contactName?, phone?, claimEmail?, tariff?, active? }`. 409 `hmo_exists` (same name, any case). |
+| GET | `/api/care/patients/{id}/hmo-cover` | Front desk, cashier, leadership | `{ patientId, providerId, providerName, scheme, memberNumber, expiresOn, principal, principalName, expired }` or `null`. Every read writes an access-log row (area `hmo-cover`, the reader's role: "Front desk", "Cashier", "Admin"…). Never the support view, never clinical-only staff. |
+| PUT | `/api/care/patients/{id}/hmo-cover` | Front desk, cashier, leadership | `{ providerId, scheme, memberNumber, expiresOn?, principal?, principalName? }` (an active HMO; `scheme` is the plan). One cover per patient. Audited `care.hmo_cover_added` / `_changed` with ids only (never the member number). |
+| DELETE | `/api/care/patients/{id}/hmo-cover` | Front desk, cashier, leadership | 204. Bills already split keep their split. |
+| POST | `/api/care/bills/{id}/hmo` | Cashier and director | `{ hmoProviderId, lines: [{ lineId, hmoMinor } \| { lineId, sharePercent }] }`: the HMO's share of each covered line (0 to the line's amount, or a percentage rounded to the kobo); lines left out are the patient's; no HMO (or nothing covered) puts the whole bill back on the patient. Under the bill lock → the bill. 400 `lines`/`hmoProviderId`; 409 `no_hmo_cover` (no cover with that HMO), `hmo_cover_expired` (expired before the bill's date), `bill_on_claim` (the bill is on a claim that isn't Rejected). Audited `care.bill_hmo_split` (ids and amounts). |
+| GET | `/api/care/hmo/claims?providerId=&status=` | Cashier and director | Newest month first, at most 500: `{ id, providerId, providerName, month, status, encounters, totalMinor, paidMinor, writtenOffMinor, outstandingMinor, createdAt, submittedAt, closedAt, comment }`. |
+| POST | `/api/care/hmo/claims` | Cashier and director | `{ hmoProviderId, month: "yyyy-MM" }` (not a future month). A Draft claim from every bill split with that HMO, opened in that Lagos month, with an HMO share, not already on a claim that isn't Rejected (a later claim for the same month takes bills added since). Each encounter is frozen: patient name and number, member number and plan, service date (the bill's Lagos date), bill number, diagnosis codes (codes only, primary first: the visit's consultation, or the admission and the consultation it came from) and the covered services. 409 `nothing_to_claim`. Under the bill lock. → the claim. |
+| GET | `/api/care/hmo/claims/{id}` | Cashier and director | `{ claim, claimEmail, lines: [{ …, diagnosisCodes, services: [{ description, quantity, amountMinor, hmoMinor }], amountMinor }], events: [{ from, to, comment, byName, at }], payments: [{ amountMinor, receivedOn, method, reference, recordedByName, at }] }`. Every read (and the PDF, the CSV, creation and each change) writes an access-log row per patient on it (area `hmo-claim`). |
+| GET | `/api/care/hmo/claims/{id}/claim.pdf`, `/claim.csv` | Cashier and director | Private (`no-store`). The PDF: letterhead, HMO, period, status, each encounter and the total. The CSV: `clinic,hmo,period,patient_name,patient_number,member_number,plan,service_date,bill_number,diagnosis_codes,service,quantity,amount,hmo_amount`, one row per covered service, then a total row; formula-safe cells, a byte order mark. |
+| DELETE | `/api/care/hmo/claims/{id}` | Cashier and director | Discards a Draft (409 `claim_not_draft` otherwise); its bills can be claimed again. |
+| POST | `/api/care/hmo/claims/{id}/status` | Cashier and director | `{ status, comment? }` (up to 500). By hand: Draft → Submitted → PartPaid (needs a recorded payment: 409 `claim_no_payment`) → Paid, or Rejected from Submitted or PartPaid. Paid and Rejected close the claim and write off total − paid. 409 `claim_status` for any other move. A Rejected claim frees its bills (split again, or claim again). |
+| POST | `/api/care/hmo/claims/{id}/payments` | Cashier and director | `{ amountMinor, receivedOn?, method? (Transfer default, Cash, Pos), reference? }` on a Submitted or PartPaid claim (409 `claim_not_open`), up to total − paid (400 `amountMinor`). The status doesn't move by itself. Audited `care.hmo_payment`. |
+| GET | `/api/care/hmo/debtors`, `/api/care/hmo/debtors.csv` | Cashier and director (support view reads) | Per HMO: `openClaims, claimedMinor, paidMinor, outstandingMinor` (Submitted and PartPaid claims), `draftMinor`, `unclaimedMinor` (HMO portions of bills not yet on a claim), `oldestSubmittedAt`; totals. Money only. |
+
+The bill split is money-exact: `hmoMinor` on the bill is the sum of its lines' `hmoMinor` (removed lines left out; a covered line on an
+open claim can't be removed, 409 `bill_on_claim`); `patientShareMinor` = total − HMO portion; the balance, discounts and waivers (at most
+the balance), payments, credit, receipts, online checkout and the patient debtors report all use the patient's portion only. A bill the HMO
+covers in full is `Paid` with nothing paid. Bills (staff and portal) carry `hmoMinor`; staff bills also `hmoProviderId, hmoProviderName,
+patientShareMinor, hmoClaimId`.
+
+### Maternity (wave 4)
+
+Clinical: doctors, nurses (midwives join as nurses; the staff screens say "Nurse or midwife") and the medical director. Every route opens
+the patient's record through the record guard (area `maternity`, logged): a care relationship, or the `X-Care-Reason` header (409
+`emergency_reason_required` without it; an emergency open tells the director). Non-clinical staff get 403 before any lookup; another
+clinic's ids are 404. Free text (booking notes, urinalysis, visit notes, the mother's condition, delivery and postnatal notes, the end
+reason) is stored through ClinicalText.
+
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| GET | `/api/care/patients/{id}/pregnancies` | Clinical | Newest first: `{ id, lmp, edd, gravida, parity, status (Active\|Delivered\|Ended), gestationDays (today, active only), bookedAt, visits, riskFlags }`. |
+| POST | `/api/care/patients/{id}/pregnancies` | Clinical | `{ lmp?, edd?, gravida?, parity?, notes? }`: the LMP or the EDD (EDD = LMP + 280 days when only the LMP is given; within the next 43 weeks). 409 `not_female`, `pregnancy_active` (one at a time). → the card. |
+| GET | `/api/care/pregnancies/{id}` | Clinical | The antenatal card: patient, dates, gestation today ("28w 0d"), notes, `visits` (oldest first, with `gestation`, readings, `urinalysis`, `notes`, `flags`, who recorded and who reviewed), `delivery`, `postnatalChecks`, `riskFlags`. |
+| PUT | `/api/care/pregnancies/{id}` | Clinical | As POST, on an active pregnancy (409 `pregnancy_closed`). |
+| POST | `/api/care/pregnancies/{id}/end` | Clinical | `{ reason }`: ended without a delivery here. |
+| POST | `/api/care/pregnancies/{id}/antenatal-visits` | Clinical | `{ visitDate? (today; not future; 0–45 weeks), fundalHeightCm? (5–50), foetalHeartRate? (50–220), systolic?, diastolic?, weightKg?, urinalysis? (200), notes? }`. Gestation is from the EDD at the visit date. Flags: "High blood pressure" (≥ 140 systolic or ≥ 90 diastolic), "Severe high blood pressure" (≥ 160/110), "Foetal heart rate outside 110–160", "Fundal height differs from gestation" (more than 3 cm off the weeks, 20–40 weeks). |
+| POST | `/api/care/antenatal-visits/{id}/review` | Doctors | A doctor or the director reviews a visit; the mother's portal shows it from then on. |
+| POST | `/api/care/pregnancies/{id}/delivery` | Clinical | `{ deliveredAt, mode (Vaginal\|AssistedVaginal\|Caesarean), babies: [{ sex, weightGrams? (300–7000), apgar1?, apgar5? (0–10), outcome (LiveBirth\|Stillbirth\|NeonatalDeath) }] (1–6), motherCondition?, notes? }`. One per pregnancy; marks it Delivered. |
+| POST | `/api/care/pregnancies/{id}/postnatal-checks` | Clinical | `{ checkDate? (on or after the delivery), systolic?, diastolic?, temperatureC?, motherNotes?, babyNotes? }`. 409 `not_delivered`. Flags: blood pressure as above, "High temperature" (≥ 38 °C). |
+
+A risk flag (the blood pressure ones, the foetal heart rate, a postnatal fever) sends `care.maternity_risk` in-app, "A pregnant patient you
+are caring for has a risk flag." → `/app/maternity/{pregnancyId}`, to the doctors with a live care relationship (visit, admitting or
+covering doctor) except the one who recorded it, or to the medical director when no doctor is caring for her. No value in the notice.
+
 ### Wards, beds and admissions
 
 | Method | Path | Who | Notes |
@@ -368,6 +420,7 @@ and support-view tokens get 403 "Sign in to your patient portal account to use t
 | GET | `/api/care-portal/patients/{id}/notifications` | portal account | `[{ id, kind, title, body, link, createdAt, readAt }]`, newest 50: this account's care notices at this clinic for this patient. Mark one read with `POST /api/me/notifications/{id}/read`. |
 | GET | `/api/care-portal/patients/{id}/notifications/unread-count` | portal account | Wave 1. `{ count }`: every unread notice for this patient at this clinic (not only the newest 50). |
 | GET | `/api/care-portal/patients/{id}/results` | portal account | Wave 1. Reviewed results only: `[{ id, kind, description, resultText, hasFile, resultedAt, corrected }]`. A portal read (access-log area `result`). `corrected`: it replaced a result entered in error (the earlier one is never shown); the record's `results` carry it too. |
+| GET | `/api/care-portal/patients/{id}/antenatal` | portal account | Wave 4. The antenatal cards with only the visits a doctor has reviewed: `[{ id, lmp, edd, status, visits: [{ visitDate, gestation, fundalHeightCm, foetalHeartRate, systolic, diastolic, weightKg, urinalysis, notes, flags }] }]` (no booking notes, no staff). A portal read (access-log area `maternity`). Bills also carry `hmoMinor`, the part the HMO covers. |
 
 There is no portal reschedule route: the portal cancels and books again (spec gap, see Task 20 report).
 
@@ -392,6 +445,7 @@ Wave 4 staff notices (in-app only):
 | `care.critical_result` | the doctor who ordered a lab test with a critical value (not when they entered it) | "A lab test you ordered has a critical result." → `/app/results-to-review` |
 | `care.low_stock` | pharmacists and the medical director, once per fall to the reorder level | "{item} is low: {n} {unit} left (reorder at {level})." → `/app/pharmacy/items/{id}` |
 | `care.near_expiry` | pharmacists and the medical director, once per batch | "{n} batches expire within 90 days." → `/app/pharmacy/alerts` |
+| `care.maternity_risk` | the doctors caring for the patient (or the medical director) | "A pregnant patient you are caring for has a risk flag." → `/app/maternity/{id}` |
 
 ## care-web
 
@@ -401,9 +455,11 @@ Wave 4 staff notices (in-app only):
 | `/app/...` | staff | Guarded by `RequireSession`: a clinic session only. A portal session sees "This is the staff app". |
 | `/app/lab`, `/app/lab/orders/{id}`, `/app/lab/catalogue`, `/app/lab/turnaround` | lab, leadership | Wave 4: the worklist, one order (collect, label, results with ranges and flags, corrections), the catalogue and turnaround. |
 | `/app/pharmacy`, `/app/pharmacy/items/{id}`, `/app/pharmacy/dispense`, `/app/pharmacy/dispense/{id}`, `/app/pharmacy/receive`, `/app/pharmacy/counts`, `/app/pharmacy/alerts`, `/app/pharmacy/reports` | pharmacy, leadership | Wave 4: stock, dispensing, receipts, counts, alerts and reports. |
+| `/app/patients/{id}/maternity`, `/app/maternity/{id}` | clinical | Wave 4: a patient's pregnancies (book one) and the antenatal card (visits, review, delivery, postnatal checks). |
+| `/app/hmo`, `/app/hmo/claims/{id}`, `/app/hmo/providers`, `/app/hmo/debtors` | cashier, director | Wave 4: claims (make, PDF/CSV, status, HMO payments), the HMO list (every member reads it) and HMO debtors. The bill page splits a bill with the HMO; the patient page records the cover (front desk, cashier, leadership). |
 | `/portal/sign-in` | patients | Code (default) or password sign in, and new accounts. |
 | `/portal/invite/{token}` | patients | Public preview, then sign in and choose the relationship to accept. |
-| `/portal`, `/portal/record`, `/portal/results`, `/portal/access-log`, `/portal/bills`, `/portal/pay/return`, `/portal/appointments`, `/portal/contact`, `/portal/notifications` | patients | Guarded by `RequirePortalSession`: a customer session only. A staff or support session sees "You're signed in as staff". The chosen patient travels as `?patient={id}`. |
+| `/portal`, `/portal/record`, `/portal/results`, `/portal/access-log`, `/portal/antenatal`, `/portal/bills`, `/portal/pay/return`, `/portal/appointments`, `/portal/contact`, `/portal/notifications` | patients | Guarded by `RequirePortalSession`: a customer session only. A staff or support session sees "You're signed in as staff". The chosen patient travels as `?patient={id}`. |
 
 ## Paid SMS (Wave 4)
 

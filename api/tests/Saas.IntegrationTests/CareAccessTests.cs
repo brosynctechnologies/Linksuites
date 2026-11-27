@@ -72,11 +72,11 @@ public sealed partial class CareAccessTests(ApiFixture api)
     /// clinical GET is proved to write the access log (Review Focus 5).
     /// </summary>
     internal static IReadOnlySet<string> ClinicalReadRoutes =>
-        ClinicalReads(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid())
+        ClinicalReads(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid())
             .Select(r => "GET " + Regex.Replace(r.Path, "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", "{id:guid}").Replace("/superseded/{id:guid}/", "/superseded/{amendmentId:guid}/", StringComparison.Ordinal))
             .ToHashSet(StringComparer.Ordinal);
 
-    private static IEnumerable<(string Area, string Path)> ClinicalReads(Guid patientId, Guid visitId, Guid prescriptionId, Guid testId, Guid admissionId, Guid amendmentId) =>
+    private static IEnumerable<(string Area, string Path)> ClinicalReads(Guid patientId, Guid visitId, Guid prescriptionId, Guid testId, Guid admissionId, Guid amendmentId, Guid pregnancyId) =>
     [
         ("record", $"/api/care/patients/{patientId}"),
         ("record", $"/api/care/visits/{visitId}/vitals"),
@@ -102,13 +102,16 @@ public sealed partial class CareAccessTests(ApiFixture api)
         // Wave 4: department reads. The lab opening a lab order, the pharmacy a prescription to dispense it (the doctor is both).
         ("lab", $"/api/care/lab/orders/{testId}"),
         ("dispensing", $"/api/care/pharmacy/prescriptions/{prescriptionId}"),
+        // Wave 4: maternity, the patient's pregnancies and one antenatal card.
+        ("maternity", $"/api/care/patients/{patientId}/pregnancies"),
+        ("maternity", $"/api/care/pregnancies/{pregnancyId}"),
     ];
 
     /// <summary>
     /// Seeds a prescription and a resulted test with a file for the patient straight into the database (no visit, consultation or triage,
     /// so the access log holds only the reads under test). Returns their ids.
     /// </summary>
-    private async Task<(Guid Prescription, Guid Test, Guid Admission, Guid Amendment)> SeedOrdersAsync(CareKit.Clinic clinic, Guid patientId, Guid doctorId)
+    private async Task<(Guid Prescription, Guid Test, Guid Admission, Guid Amendment, Guid Pregnancy)> SeedOrdersAsync(CareKit.Clinic clinic, Guid patientId, Guid doctorId)
     {
         var text = api.Services.GetRequiredService<ClinicalText>();
         var storage = api.Services.GetRequiredService<IFileStorage>();
@@ -143,6 +146,12 @@ public sealed partial class CareAccessTests(ApiFixture api)
             TenantId = clinic.TenantId, TestRequestId = test.Id, PatientId = patientId, ResultFileKey = key, ResultFileType = "application/pdf",
             ResultedBy = doctorId, ResultedAt = DateTimeOffset.UtcNow, SupersededBy = doctorId, SupersededAt = DateTimeOffset.UtcNow, Reason = text.Protect("Seeded reason"),
         };
+        // Wave 4: a pregnancy (no visits), for the maternity reads.
+        var pregnancy = new Pregnancy
+        {
+            TenantId = clinic.TenantId, PatientId = patientId, Edd = CareCalendar.Today(DateTimeOffset.UtcNow).AddDays(100), BookedByUserId = doctorId,
+            BookedAt = DateTimeOffset.UtcNow,
+        };
         await api.WithDbAsync(db =>
         {
             db.Prescriptions.Add(prescription);
@@ -150,9 +159,10 @@ public sealed partial class CareAccessTests(ApiFixture api)
             db.Admissions.Add(admission);
             db.DischargeSummaries.Add(summary);
             db.TestResultAmendments.Add(amendment);
+            db.Pregnancies.Add(pregnancy);
             return db.SaveChangesAsync(Ct);
         });
-        return (prescription.Id, test.Id, admission.Id, amendment.Id);
+        return (prescription.Id, test.Id, admission.Id, amendment.Id, pregnancy.Id);
     }
 
     [Fact]
@@ -166,7 +176,7 @@ public sealed partial class CareAccessTests(ApiFixture api)
         var patientId = (await kit.PatientAsync(clinic, "Bisi", "Ade")).GetProperty("id").GetGuid();
         await kit.AssignAsync(clinic, patientId, doctorId);
         var visitId = (await kit.CheckInAsync(frontDesk, patientId)).GetProperty("id").GetGuid();
-        var (prescriptionId, testId, admissionId, amendmentId) = await SeedOrdersAsync(clinic, patientId, doctorId);
+        var (prescriptionId, testId, admissionId, amendmentId, pregnancyId) = await SeedOrdersAsync(clinic, patientId, doctorId);
 
         // Demographics-only reads by non-clinical staff (front desk, an admin without a clinical role) are not clinical reads: no row.
         await Json(await frontDesk.GetAsync($"/api/care/patients/{patientId}", Ct));
@@ -185,7 +195,7 @@ public sealed partial class CareAccessTests(ApiFixture api)
         Assert.Empty(await AccessLogAsync(patientId));
 
         var expected = 0;
-        foreach (var (area, path) in ClinicalReads(patientId, visitId, prescriptionId, testId, admissionId, amendmentId))
+        foreach (var (area, path) in ClinicalReads(patientId, visitId, prescriptionId, testId, admissionId, amendmentId, pregnancyId))
         {
             var read = await doctor.GetAsync(path, Ct);
             Assert.True(read.IsSuccessStatusCode, $"{path}: {(int)read.StatusCode} {await read.Content.ReadAsStringAsync(Ct)}");
@@ -224,7 +234,7 @@ public sealed partial class CareAccessTests(ApiFixture api)
         // Only the medical director reads the log: not a doctor, the front desk, or an admin with or without a clinical role.
         var entries = (await Json(await clinic.Owner.GetAsync($"/api/care/patients/{patientId}/access-log", Ct))).EnumerateArray().ToList();
         Assert.Equal(expected, entries.Count);
-        Assert.Equal("dispensing", entries[0].GetProperty("area").GetString()); // newest first: the last read in ClinicalReads (wave 4)
+        Assert.Equal("maternity", entries[0].GetProperty("area").GetString()); // newest first: the last read in ClinicalReads (wave 4)
         Assert.Equal("record", entries[^1].GetProperty("area").GetString());
         Assert.Equal("Doctor", entries[0].GetProperty("role").GetString());
         Assert.Equal("Doctor Staff", entries[0].GetProperty("staffName").GetString());
@@ -497,6 +507,8 @@ public sealed partial class CareAccessTests(ApiFixture api)
         "Walk nursing note", "Walk round note", "Walkdolol", "Walk dose note",
         // Task 10: the discharge summary's sections and an against-advice reason.
         "Walk discharge diagnoses", "Walk treatment course", "Walk condition stable", "Walk take home", "Walk ama reason",
+        // Wave 4: an antenatal visit's notes and urinalysis, and the booking notes.
+        "Walk antenatal note", "Walk urine protein", "Walk booking risk",
     ];
 
     /// <summary>Coded clinical values seeded into the walk's clinic (blood group, genotype): no JSON string value may equal one.</summary>
@@ -651,6 +663,32 @@ public sealed partial class CareAccessTests(ApiFixture api)
         ["GET /api/care/pharmacy/alerts"] = _ => "/api/care/pharmacy/alerts",
         ["GET /api/care/pharmacy/queue"] = _ => "/api/care/pharmacy/queue",
         ["GET /api/care/pharmacy/prescriptions/{id:guid}"] = w => $"/api/care/pharmacy/prescriptions/{w.Ids["prescription"]}",
+        // Wave 4, HMO claims: the HMO list (every member; no patient), a patient's cover (the desk, the cashier and leadership; logged), the
+        // claims (the cashier and the director only, see HmoClaimRoutes) and the HMO debtors report (money per HMO).
+        // Wave 4, maternity: clinical reads (403 for non-clinical staff).
+        ["GET /api/care/patients/{id:guid}/pregnancies"] = w => $"/api/care/patients/{w.Ids["patient"]}/pregnancies",
+        ["GET /api/care/pregnancies/{id:guid}"] = w => $"/api/care/pregnancies/{w.Ids["pregnancy"]}",
+        ["GET /api/care/hmo/providers"] = _ => "/api/care/hmo/providers",
+        ["GET /api/care/patients/{id:guid}/hmo-cover"] = w => $"/api/care/patients/{w.Ids["patient"]}/hmo-cover",
+        ["GET /api/care/hmo/claims"] = _ => "/api/care/hmo/claims",
+        ["GET /api/care/hmo/claims/{id:guid}"] = w => $"/api/care/hmo/claims/{w.Ids["hmoClaim"]}",
+        ["GET /api/care/hmo/claims/{id:guid}/claim.pdf"] = w => $"/api/care/hmo/claims/{w.Ids["hmoClaim"]}/claim.pdf",
+        ["GET /api/care/hmo/claims/{id:guid}/claim.csv"] = w => $"/api/care/hmo/claims/{w.Ids["hmoClaim"]}/claim.csv",
+        ["GET /api/care/hmo/debtors"] = _ => "/api/care/hmo/debtors",
+        ["GET /api/care/hmo/debtors.csv"] = _ => "/api/care/hmo/debtors.csv",
+    };
+
+    /// <summary>
+    /// Wave 4 (the owner's role choice): an HMO claim carries the patient's diagnosis codes and the covered services by name, because the HMO
+    /// pays against them. Claims are the cashier's and the medical director's only: every other non-clinical caller (front desk, an admin,
+    /// the support view) must get 403, and the cashier's body may hold codes and item names but never clinical free text (the diagnosis
+    /// text, notes, results). Every claim read writes an hmo-claim row per patient to the access log (CareHmoTests).
+    /// </summary>
+    private static readonly Dictionary<string, string> HmoClaimRoutes = new()
+    {
+        ["GET /api/care/hmo/claims/{id:guid}"] = "one claim: encounters with member numbers, diagnosis codes and covered services",
+        ["GET /api/care/hmo/claims/{id:guid}/claim.pdf"] = "the claim's PDF for the HMO",
+        ["GET /api/care/hmo/claims/{id:guid}/claim.csv"] = "the claim's CSV for the HMO",
     };
 
     /// <summary>
@@ -674,6 +712,8 @@ public sealed partial class CareAccessTests(ApiFixture api)
         // Wave 1: branding images, re-encoded WebP with no metadata.
         ["GET /api/care/settings/logo"] = "the clinic's logo image (the walk's clinic has one), printed on every letterhead",
         ["GET /api/care/staff/me/signature"] = "the caller's own signature image (404 when they have none); nobody reads another member's",
+        // Wave 4: the HMO debtors report is money per HMO (no patient).
+        ["GET /api/care/hmo/debtors.csv"] = "HMO debtors: the HMO's name, claim counts and money columns",
     };
 
     /// <summary>Wave 1: routes answering a picture (WebP) rather than JSON, and those that answer 404 when the caller has none.</summary>
@@ -860,6 +900,28 @@ public sealed partial class CareAccessTests(ApiFixture api)
         var leavingAdmission = await kit.AdmitAsync(clinic.Owner, leaving, "Walk admit reason, cough", "Walk admitting diagnosis, pneumonia");
         (await clinic.Owner.PostAsJsonAsync($"/api/care/admissions/{leavingAdmission}/discharge", new { type = "AgainstAdvice", amaReason = "Walk ama reason" }, Ct))
             .EnsureSuccessStatusCode();
+
+        // Wave 4, HMO claims: an HMO, the patient's cover, the walk's bill split (every line covered) and this month's claim for it.
+        var hmo = await clinic.Owner.PostAsJsonAsync("/api/care/hmo/providers", new { name = "Walk HMO", claimEmail = "claims@walk.example", tariff = "Walk tariff" }, Ct);
+        hmo.EnsureSuccessStatusCode();
+        var hmoId = (await hmo.Content.ReadFromJsonAsync<JsonElement>(ApiFixture.Json, Ct)).GetProperty("id").GetGuid();
+        (await clinic.Owner.PutAsJsonAsync($"/api/care/patients/{patientId}/hmo-cover", new { providerId = hmoId, scheme = "Walk plan", memberNumber = "WALK/1" }, Ct))
+            .EnsureSuccessStatusCode();
+        var billLines = await api.WithDbAsync(db => db.BillLines.IgnoreQueryFilters().Where(l => l.BillId == ids["bill"]).Select(l => l.Id).ToListAsync(Ct));
+        (await clinic.Owner.PostAsJsonAsync($"/api/care/bills/{ids["bill"]}/hmo", new { hmoProviderId = hmoId, lines = billLines.Select(l => new { lineId = l, sharePercent = 100 }) }, Ct))
+            .EnsureSuccessStatusCode();
+        var claim = await clinic.Owner.PostAsJsonAsync("/api/care/hmo/claims", new { hmoProviderId = hmoId, month = CareCalendar.Today(DateTimeOffset.UtcNow).ToString("yyyy-MM") }, Ct);
+        claim.EnsureSuccessStatusCode();
+        ids["hmoClaim"] = (await claim.Content.ReadFromJsonAsync<JsonElement>(ApiFixture.Json, Ct)).GetProperty("claim").GetProperty("id").GetGuid();
+
+        // Wave 4, maternity: a pregnancy with booking notes and an antenatal visit (notes, urinalysis, a high blood pressure flag).
+        var pregnancy = await clinic.Owner.PostAsJsonAsync($"/api/care/patients/{patientId}/pregnancies",
+            new { edd = CareCalendar.Today(DateTimeOffset.UtcNow).AddDays(60), gravida = 1, parity = 0, notes = "Walk booking risk" }, Ct);
+        pregnancy.EnsureSuccessStatusCode();
+        ids["pregnancy"] = (await pregnancy.Content.ReadFromJsonAsync<JsonElement>(ApiFixture.Json, Ct)).GetProperty("id").GetGuid();
+        (await clinic.Owner.PostAsJsonAsync($"/api/care/pregnancies/{ids["pregnancy"]}/antenatal-visits",
+            new { fundalHeightCm = 30m, foetalHeartRate = 140, systolic = 146, diastolic = 94, urinalysis = "Walk urine protein", notes = "Walk antenatal note" }, Ct))
+            .EnsureSuccessStatusCode();
         return new WalkWorld(clinic, ids);
     }
 
@@ -1033,6 +1095,16 @@ public sealed partial class CareAccessTests(ApiFixture api)
         var response = await client.GetAsync(path, Ct);
         if (response.StatusCode == HttpStatusCode.Forbidden) return;
         var body = await response.Content.ReadAsStringAsync(Ct);
+        if (HmoClaimRoutes.ContainsKey(route))
+        {
+            // Wave 4: the cashier reads claims (codes and service names, by design); nobody else outside clinical staff does.
+            if (role != "Cashier") failures.Add($"{role} {route} → {(int)response.StatusCode} (an HMO claim is the cashier's and the director's only: expected 403)");
+            else if (!response.IsSuccessStatusCode) failures.Add($"{role} {route} → {(int)response.StatusCode}: {body}");
+            else
+                foreach (var marker in ClinicalMarkers.Where(m => body.Contains(m, StringComparison.OrdinalIgnoreCase)))
+                    failures.Add($"{role} {route} → clinical text {marker} on an HMO claim");
+            return;
+        }
         // Final review I2: bill lines read by category for the cashier, front desk and support view, in every body and file they get.
         if (billItemNames && !PriceListRoutes.Contains(route))
             foreach (var marker in BillItemMarkers.Where(m => body.Contains(m, StringComparison.OrdinalIgnoreCase)))

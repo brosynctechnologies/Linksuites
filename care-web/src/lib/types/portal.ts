@@ -194,6 +194,8 @@ export interface PortalBillDto {
   finalisedAt: string | null;
   lines: PortalBillLineDto[];
   payments: PortalPaymentDto[];
+  /** Wave 4: what the patient's HMO covers on this bill (the balance is the patient's part only). */
+  hmoMinor: number;
 }
 /** `POST .../bills/{billId}/pay`: Paystack's checkout page and the reference it returns with. */
 export interface CareCheckoutResult {

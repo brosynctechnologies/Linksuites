@@ -26,6 +26,8 @@ export interface BillLineDto {
   createdAt: string;
   /** The Lagos day a bed line charges for (Wave 1); null for every other line. */
   chargeDay: string | null;
+  /** Wave 4: the HMO's share of this line (0 when the patient pays it). */
+  hmoMinor: number;
 }
 export interface CarePaymentDto {
   id: string;
@@ -69,6 +71,8 @@ export interface BillSummaryDto {
   finalisedAt: string | null;
   creditMinor: number;
   needsReview: boolean;
+  /** Wave 4: the HMO's portion of the bill (the patient's portion is total minus this). */
+  hmoMinor: number;
 }
 /** `GET /api/care/bills/{id}`. */
 export interface BillDto extends BillSummaryDto {
@@ -76,6 +80,11 @@ export interface BillDto extends BillSummaryDto {
   lines: BillLineDto[];
   payments: CarePaymentDto[];
   adjustments: BillAdjustmentDto[];
+  hmoProviderId: string | null;
+  hmoProviderName: string | null;
+  patientShareMinor: number;
+  /** The open HMO claim the bill is on (its split is then frozen). */
+  hmoClaimId: string | null;
 }
 export interface CareReversalResult {
   payment: CarePaymentDto;
