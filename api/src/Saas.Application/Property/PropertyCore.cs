@@ -15,6 +15,7 @@ public sealed class PropertyCore(IAppDbContext db, ITenantContext tenant, ICurre
     public string ListingUrl(string agencySlug, string listingSlug) => $"{Web}/listings/{agencySlug}/{listingSlug}";
     public string AgencyUrl(string slug) => $"{Web}/agencies/{slug}";
     public string AgentUrl(string slug) => $"{Web}/agents/{slug}";
+    public string ProjectUrl(string agencySlug, string projectSlug) => $"{Web}/projects/{agencySlug}/{projectSlug}";
 
     public async Task<AgencyProfile> AgencyAsync(CancellationToken ct)
     {
@@ -156,6 +157,11 @@ public sealed class PropertyUsage(IAppDbContext db) : IUsageProvider
     public async Task<IReadOnlyList<UsageItemDto>> GetAsync(Plan plan, CancellationToken ct)
     {
         var live = await db.Listings.CountAsync(l => l.Status == ListingStatus.Active || l.Status == ListingStatus.Pending || l.Status == ListingStatus.Hidden, ct);
-        return [new(LimitKeys.Listings, "Listings (live, in review or hidden)", live, plan.Limit(LimitKeys.Listings))];
+        var projects = await db.DevelopmentProjects.CountAsync(ProjectRules.Counted, ct);
+        return
+        [
+            new(LimitKeys.Listings, "Listings (live, in review or hidden)", live, plan.Limit(LimitKeys.Listings)),
+            new(LimitKeys.Projects, "Project pages (live, in review or hidden)", projects, plan.Limit(LimitKeys.Projects)),
+        ];
     }
 }

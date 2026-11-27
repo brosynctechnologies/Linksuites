@@ -45,7 +45,85 @@ public sealed class PhotoProcessor(IServiceScopeFactory scopes, ILogger<PhotoPro
         return stream is not null;
     }
 
-    public async Task<bool> ProcessNextAsync(CancellationToken ct)
+    /// <summary>Processes one waiting photo: a listing photo first, else a project's progress photo. False when none is waiting.</summary>
+    public async Task<bool> ProcessNextAsync(CancellationToken ct) => await ProcessNextListingAsync(ct) || await ProcessNextProjectAsync(ct);
+
+    /// <summary>
+    /// A developer project's progress photo: the same sizes and watermark as listing photos, and the original is deleted the same way.
+    /// Progress photos aren't checked for duplicates (several agencies may market the same estate with the developer's shots).
+    /// </summary>
+    private async Task<bool> ProcessNextProjectAsync(CancellationToken ct)
+    {
+        using var scope = scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var now = DateTimeOffset.UtcNow;
+        var staleBefore = now - Stale;
+        var candidate = await db.ProjectMedia.IgnoreQueryFilters().AsNoTracking()
+            .Where(m => m.Status == MediaStatus.Processing && (m.ClaimedAt == null || m.ClaimedAt < staleBefore))
+            .OrderBy(m => m.CreatedAt).Select(m => new { m.Id, m.TenantId }).FirstOrDefaultAsync(ct);
+        if (candidate is null) return false;
+        var claimed = await db.ProjectMedia.IgnoreQueryFilters()
+            .Where(m => m.Id == candidate.Id && m.Status == MediaStatus.Processing && (m.ClaimedAt == null || m.ClaimedAt < staleBefore))
+            .ExecuteUpdateAsync(s => s.SetProperty(m => m.ClaimedAt, now), ct);
+        if (claimed == 0) return true;
+
+        scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(candidate.TenantId);
+        var media = await db.ProjectMedia.FirstAsync(m => m.Id == candidate.Id, ct);
+        var storage = scope.ServiceProvider.GetRequiredService<IFileStorage>();
+        var processed = media.FullUrl is not null && media.CardUrl is not null && media.ThumbUrl is not null && !await ExistsAsync(storage, media.OriginalKey, ct);
+        if (!processed)
+        try
+        {
+            var agencyName = await db.AgencyProfiles.Select(a => a.Name).FirstAsync(ct);
+            await using var original = await storage.OpenReadAsync(media.OriginalKey, ct) ?? throw new InvalidOperationException("The upload is missing.");
+            using var bitmap = DecodeUpright(original) ?? throw new InvalidOperationException("Not a readable image.");
+            (media.Width, media.Height) = (bitmap.Width, bitmap.Height);
+            foreach (var width in PhotoSizes.Widths)
+            {
+                using var resized = Resize(bitmap, width);
+                if (width != PhotoSizes.Thumb) Watermark(resized, agencyName);
+                using var image = SKImage.FromBitmap(resized);
+                using var data = image.Encode(SKEncodedImageFormat.Webp, 80);
+                await using var stream = data.AsStream();
+                var url = await storage.SaveAsync(ProjectService.SizeKey(media, width), stream, "image/webp", ct);
+                if (width == PhotoSizes.Thumb) media.ThumbUrl = url;
+                else if (width == PhotoSizes.Card) media.CardUrl = url;
+                else media.FullUrl = url;
+            }
+            processed = true;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Project photo {Id} failed to process", media.Id);
+            media.Status = MediaStatus.Failed;
+            media.Error = ex is PhotoTooLargeException
+                ? "This photo is too large (over 50 megapixels). Export it smaller and upload it again."
+                : "We couldn't read this photo. Upload it again as a JPEG or PNG.";
+            try { await storage.DeleteAsync(media.OriginalKey, ct); }
+            catch (Exception deleteError) when (deleteError is not OperationCanceledException)
+            {
+                logger.LogWarning(deleteError, "Project photo {Id}: couldn't delete the original after a failure", media.Id);
+            }
+        }
+        if (processed)
+        {
+            try
+            {
+                await storage.DeleteAsync(media.OriginalKey, ct); // the original can carry the camera's GPS location
+                media.Status = MediaStatus.Ready;
+                media.Error = null;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning(ex, "Project photo {Id}: couldn't finish (deleting the original); will retry", media.Id);
+                media.Status = MediaStatus.Processing;
+            }
+        }
+        await db.SaveChangesAsync(ct);
+        return true;
+    }
+
+    private async Task<bool> ProcessNextListingAsync(CancellationToken ct)
     {
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();

@@ -306,6 +306,29 @@ export interface ModerationItemDto {
   submittedAt: string | null;
 }
 
+/** A developer project page waiting for a moderator (unverified agency) or hidden. */
+export interface ProjectModerationItemDto {
+  projectId: string;
+  name: string;
+  status: string;
+  note: string | null;
+  agencyName: string;
+  agencySlug: string;
+  agencyVerified: boolean;
+  areaName: string;
+  description: string;
+  stage: string;
+  houseTypeCount: number;
+  fromPriceMinor: number | null;
+  currency: string;
+  brochureUrl: string | null;
+  /** Every ready progress photo URL, in gallery order. */
+  photos: string[];
+  submittedAt: string;
+  /** The project's public page; it only resolves once the project is live. */
+  publicUrl: string;
+}
+
 export interface VerificationDocument {
   index: number;
   label: string;

@@ -58,7 +58,8 @@ public sealed record ListingFilter(
 
 // Agency side (tenant-owned)
 
-public enum AgencyKind { Agency, Agent, Landlord }
+/// <summary><c>Developer</c>: builds estates and sells off-plan; it can publish project pages (paid plans).</summary>
+public enum AgencyKind { Agency, Agent, Landlord, Developer }
 
 /// <summary>The business behind the listings: an agency, a solo agent or a landlord. One per tenant.</summary>
 [Audited]
@@ -96,6 +97,9 @@ public class AgentProfile : TenantEntity
     public int RatingCount { get; set; }
 }
 
+/// <summary>Hosts whose tours and videos are embedded on listing pages. Any other link is shown as a plain link.</summary>
+public enum EmbedProvider { YouTube, Vimeo, Matterport }
+
 public enum ListingPurpose { Rent, Sale, ShortLet }
 public enum PricePeriod { Year, Month, Total, Night }
 public enum ListingStatus { Draft, Pending, Active, Expired, Rented, Sold, Rejected, Hidden }
@@ -123,6 +127,14 @@ public class Listing : TenantEntity
     public bool Furnished { get; set; }
     public string? TourUrl { get; set; }
     public string? VideoUrl { get; set; }
+    /// <summary>Set when <see cref="TourUrl"/> is a YouTube, Vimeo or Matterport link the listing page can embed (see <c>TourLinks</c>).</summary>
+    public EmbedProvider? TourProvider { get; set; }
+    public string? TourId { get; set; }
+    /// <summary>Set when <see cref="VideoUrl"/> is a link the listing page can embed.</summary>
+    public EmbedProvider? VideoProvider { get; set; }
+    public string? VideoId { get; set; }
+    /// <summary>The agency's own development project this home is part of (a unit in an estate), if any.</summary>
+    public Guid? ProjectId { get; set; }
     public ListingStatus Status { get; set; } = ListingStatus.Draft;
     public string? ModerationNote { get; set; }
     /// <summary>
@@ -192,9 +204,11 @@ public class ListingMedia : TenantEntity
 
 public enum EnquiryStatus { New, Replied, Closed }
 
+/// <summary>A lead: about a listing, or about a developer's project (exactly one of the two).</summary>
 public class Enquiry : TenantEntity
 {
-    public Guid ListingId { get; set; }
+    public Guid? ListingId { get; set; }
+    public Guid? ProjectId { get; set; }
     public Guid AgentProfileId { get; set; }
     public Guid? UserId { get; set; }
     public required string Name { get; set; }
@@ -364,4 +378,85 @@ public class Stay : TenantEntity
     public DateTimeOffset? RefundPendingSince { get; set; }
     /// <summary>When Finance was told the refund couldn't be confirmed (once).</summary>
     public DateTimeOffset? RefundAlertedAt { get; set; }
+}
+
+// Developer projects (tenant-owned)
+
+/// <summary>Moderation state, as for listings: unverified agencies wait for a moderator before a project page is public.</summary>
+public enum ProjectStatus { Draft, Pending, Active, Rejected, Hidden }
+/// <summary>Where the estate is in its build.</summary>
+public enum ProjectStage { OffPlan, UnderConstruction, Completed, SoldOut }
+public enum PhaseStatus { Planned, UnderConstruction, Completed }
+
+public class ProjectPhase
+{
+    public string Name { get; set; } = "";
+    public PhaseStatus Status { get; set; }
+    /// <summary>Free text, e.g. "Q4 2027".</summary>
+    public string? Completion { get; set; }
+    public string? Description { get; set; }
+}
+
+public class ProjectHouseType
+{
+    public string Name { get; set; } = "";
+    public int Bedrooms { get; set; }
+    public int? SizeSqm { get; set; }
+    public long PriceMinor { get; set; }
+    public int? UnitsAvailable { get; set; }
+}
+
+public class ProjectPaymentPlan
+{
+    public string Name { get; set; } = "";
+    public int DepositPercent { get; set; }
+    /// <summary>Months to pay the balance; 0 is outright payment.</summary>
+    public int Months { get; set; }
+    public string? Note { get; set; }
+}
+
+/// <summary>A developer's estate page: phases, house types with prices, payment plans, a progress gallery and a brochure.</summary>
+[Audited]
+public class DevelopmentProject : TenantEntity
+{
+    /// <summary>The agent who receives this project's enquiries.</summary>
+    public Guid AgentProfileId { get; set; }
+    public required string Name { get; set; }
+    public required string Slug { get; set; }
+    public string Description { get; set; } = "";
+    /// <summary>The area (a <see cref="Location"/> of kind Area).</summary>
+    public Guid LocationId { get; set; }
+    public string Address { get; set; } = "";
+    public Point? Point { get; set; }
+    public ProjectStage Stage { get; set; }
+    public string Currency { get; set; } = "NGN";
+    public List<ProjectPhase> Phases { get; set; } = [];
+    public List<ProjectHouseType> HouseTypes { get; set; } = [];
+    public List<ProjectPaymentPlan> PaymentPlans { get; set; } = [];
+    /// <summary>The brochure PDF. Public (a sales brochure is made to be handed out), under the project's storage folder.</summary>
+    public string? BrochureKey { get; set; }
+    public string? BrochureUrl { get; set; }
+    public string? BrochureFileName { get; set; }
+    public ProjectStatus Status { get; set; } = ProjectStatus.Draft;
+    public string? ModerationNote { get; set; }
+    public DateTimeOffset? SubmittedAt { get; set; }
+    public DateTimeOffset? PublishedAt { get; set; }
+}
+
+/// <summary>A progress-gallery photo, processed by the listing photo pipeline into three watermarked sizes.</summary>
+public class ProjectMedia : TenantEntity
+{
+    public Guid ProjectId { get; set; }
+    public required string OriginalKey { get; set; }
+    public string FileName { get; set; } = "";
+    public string? Caption { get; set; }
+    public string? ThumbUrl { get; set; }
+    public string? CardUrl { get; set; }
+    public string? FullUrl { get; set; }
+    public int Width { get; set; }
+    public int Height { get; set; }
+    public int Position { get; set; }
+    public MediaStatus Status { get; set; } = MediaStatus.Processing;
+    public string? Error { get; set; }
+    public DateTimeOffset? ClaimedAt { get; set; }
 }

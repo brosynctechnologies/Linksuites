@@ -64,6 +64,8 @@ public static class LimitKeys
     public const string Listings = "listings";
     public const string ListingExpiryDays = "listing_expiry_days";
     public const string ListingStats = "listing_stats";
+    /// <summary>How many developer project pages may be live, in review or hidden at once (0 = none, -1 = unlimited).</summary>
+    public const string Projects = "projects";
 
     // Online Course Platform
     public const string Courses = "courses";

@@ -120,13 +120,14 @@ export function AgentPanel({ agent, agency, listing, showViewing }: { agent: Age
   );
 }
 
-function EnquiryForm({ listing }: { listing: ContactListing }) {
+/** The enquiry form; `endpoint` sends it somewhere else (a developer project's leads go to `/api/projects/{id}/enquiries`). */
+export function EnquiryForm({ listing, endpoint, greeting }: { listing: ContactListing; endpoint?: string; greeting?: string }) {
   const auth = useAuth();
   const [form, setForm] = useState({
     name: null as string | null,
     phone: "",
     email: null as string | null,
-    message: `Hello, is "${listing.title}" still available? I'd like to know more.`,
+    message: greeting ?? `Hello, is "${listing.title}" still available? I'd like to know more.`,
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
@@ -141,7 +142,7 @@ function EnquiryForm({ listing }: { listing: ContactListing }) {
     setBusy(true);
     setError(null);
     try {
-      await api(`/api/listings/${listing.id}/enquiries`, {
+      await api(endpoint ?? `/api/listings/${listing.id}/enquiries`, {
         method: "POST",
         body: { name: name.trim(), phone: form.phone.trim(), email: email.trim() || null, message: form.message.trim() || null },
       });

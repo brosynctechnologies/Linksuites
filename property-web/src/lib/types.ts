@@ -49,7 +49,7 @@ export type PricePeriod = "Year" | "Month" | "Total" | "Night";
 export type ListingStatus = "Draft" | "Pending" | "Active" | "Expired" | "Rented" | "Sold" | "Rejected" | "Hidden";
 export type CostKind = "AgencyFee" | "LegalFee" | "Caution" | "ServiceCharge" | "Other";
 export type MediaStatus = "Processing" | "Ready" | "Failed";
-export type AgencyKind = "Agency" | "Agent" | "Landlord";
+export type AgencyKind = "Agency" | "Agent" | "Landlord" | "Developer";
 export type LocationKind = "State" | "City" | "Area";
 export type EnquiryStatus = "New" | "Replied" | "Closed";
 export type InspectionStatus = "Requested" | "Confirmed" | "Done" | "Cancelled" | "NoShow";
@@ -186,6 +186,11 @@ export interface ListingDetailDto {
   publishedAt: string | null;
   lastConfirmedAt: string | null;
   similar: ListingCardDto[];
+  /** A YouTube, Vimeo or Matterport tour the page can embed; null when there is none or the link is on another host. */
+  tour: EmbedDto | null;
+  video: EmbedDto | null;
+  /** The live development project this home is part of. */
+  project: ProjectRefDto | null;
 }
 export interface AgentReviewDto {
   id: string;
@@ -277,7 +282,8 @@ export interface SavedSearchDto {
 }
 export interface MyEnquiryDto {
   id: string;
-  listingId: string;
+  listingId: string | null;
+  projectId: string | null;
   listingTitle: string;
   listingUrl: string | null;
   agencyName: string;
@@ -368,6 +374,7 @@ export interface SaveListingRequest {
   amenityIds?: string[];
   shortLet?: ShortLetInput | null;
   agentProfileId?: string | null;
+  projectId?: string | null;
 }
 export interface ListingMediaDto {
   id: string;
@@ -418,6 +425,7 @@ export interface StudioListingDto {
   media: ListingMediaDto[];
   createdAt: string;
   updatedAt: string | null;
+  projectId: string | null;
 }
 export interface StudioListingSummaryDto {
   id: string;
@@ -472,7 +480,9 @@ export interface AgentProfileDto {
 }
 export interface EnquiryDto {
   id: string;
-  listingId: string;
+  /** What the lead is about: a listing or a developer project (listingTitle is that item's title). */
+  listingId: string | null;
+  projectId: string | null;
   listingTitle: string;
   name: string;
   phone: string;
@@ -695,4 +705,156 @@ export interface PayoutSettings {
 export interface BankOption {
   name: string;
   code: string;
+}
+
+// ---- Wave 4 (4d): embedded tours and developer projects ----
+export type EmbedProvider = "YouTube" | "Vimeo" | "Matterport";
+/** A tour or video the listing page can play. The API builds `embedUrl` from an allow-list; the page never embeds any other URL. */
+export interface EmbedDto {
+  provider: EmbedProvider;
+  id: string;
+  embedUrl: string;
+  watchUrl: string;
+}
+export interface ProjectRefDto {
+  id: string;
+  name: string;
+  slug: string;
+  agencySlug: string;
+}
+export type ProjectStatus = "Draft" | "Pending" | "Active" | "Rejected" | "Hidden";
+export type ProjectStage = "OffPlan" | "UnderConstruction" | "Completed" | "SoldOut";
+export type PhaseStatus = "Planned" | "UnderConstruction" | "Completed";
+export interface PhaseDto {
+  name: string;
+  status: PhaseStatus;
+  completion: string | null;
+  description: string | null;
+}
+export interface HouseTypeDto {
+  name: string;
+  bedrooms: number;
+  sizeSqm: number | null;
+  priceMinor: number;
+  unitsAvailable: number | null;
+}
+export interface PaymentPlanDto {
+  name: string;
+  depositPercent: number;
+  months: number;
+  note: string | null;
+}
+export interface ProjectPhotoDto {
+  thumbUrl: string | null;
+  cardUrl: string | null;
+  fullUrl: string | null;
+  width: number;
+  height: number;
+  caption: string | null;
+}
+export interface ProjectCardDto {
+  id: string;
+  name: string;
+  slug: string;
+  agencySlug: string;
+  agencyName: string;
+  verified: boolean;
+  stage: ProjectStage;
+  areaName: string;
+  cityName: string | null;
+  coverUrl: string | null;
+  fromPriceMinor: number | null;
+  currency: string;
+  houseTypeCount: number;
+  minBedrooms: number | null;
+  maxBedrooms: number | null;
+  publishedAt: string | null;
+  updatedAt: string;
+}
+export interface ProjectDetailDto {
+  id: string;
+  name: string;
+  slug: string;
+  description: string;
+  stage: ProjectStage;
+  breadcrumb: LocationDto[];
+  address: string;
+  lat: number | null;
+  lng: number | null;
+  currency: string;
+  fromPriceMinor: number | null;
+  phases: PhaseDto[];
+  houseTypes: HouseTypeDto[];
+  paymentPlans: PaymentPlanDto[];
+  photos: ProjectPhotoDto[];
+  brochureUrl: string | null;
+  agent: AgentCardDto;
+  agency: AgencyCardDto;
+  listings: ListingCardDto[];
+  publishedAt: string | null;
+  updatedAt: string;
+}
+export interface SaveProjectRequest {
+  name: string;
+  description?: string | null;
+  locationId: string;
+  address?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+  stage: ProjectStage;
+  phases: PhaseDto[];
+  houseTypes: HouseTypeDto[];
+  paymentPlans: PaymentPlanDto[];
+  agentProfileId?: string | null;
+}
+export interface ProjectMediaDto {
+  id: string;
+  fileName: string;
+  caption: string | null;
+  thumbUrl: string | null;
+  cardUrl: string | null;
+  fullUrl: string | null;
+  status: MediaStatus;
+  position: number;
+  error: string | null;
+}
+export interface StudioProjectDto {
+  id: string;
+  name: string;
+  slug: string;
+  description: string;
+  locationId: string;
+  address: string;
+  lat: number | null;
+  lng: number | null;
+  stage: ProjectStage;
+  currency: string;
+  phases: PhaseDto[];
+  houseTypes: HouseTypeDto[];
+  paymentPlans: PaymentPlanDto[];
+  brochureUrl: string | null;
+  brochureFileName: string | null;
+  status: ProjectStatus;
+  moderationNote: string | null;
+  publishedAt: string | null;
+  agentProfileId: string;
+  publicUrl: string;
+  media: ProjectMediaDto[];
+  listingCount: number;
+  createdAt: string;
+  updatedAt: string | null;
+}
+export interface StudioProjectSummaryDto {
+  id: string;
+  name: string;
+  slug: string;
+  status: ProjectStatus;
+  stage: ProjectStage;
+  areaName: string;
+  coverUrl: string | null;
+  houseTypeCount: number;
+  fromPriceMinor: number | null;
+  currency: string;
+  listingCount: number;
+  updatedAt: string;
 }

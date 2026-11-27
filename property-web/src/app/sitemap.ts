@@ -1,9 +1,9 @@
 import type { MetadataRoute } from "next";
 import { connection } from "next/server";
 import { PURPOSES, SITE_URL } from "@/lib/config";
-import { listingPath } from "@/lib/format";
+import { listingPath, projectPath } from "@/lib/format";
 import { serverGet } from "@/lib/server-api";
-import type { AgencyPageDto, ListingCardDto, LocationDto, SearchResultDto } from "@/lib/types";
+import type { AgencyPageDto, ListingCardDto, LocationDto, Paged, ProjectCardDto, SearchResultDto } from "@/lib/types";
 
 /** One sitemap holds at most 50,000 URLs. Past that, split it with generateSitemaps. */
 const MAX_URLS = 50_000;
@@ -11,6 +11,7 @@ const PAGE_SIZE = 48;
 const MAX_LISTING_PAGES = 400;
 const MAX_LOCATIONS = 3_000;
 const MAX_AGENCIES = 1_000;
+const MAX_PROJECT_PAGES = 100;
 
 const url = (path: string) => `${SITE_URL}${path}`;
 
@@ -53,6 +54,22 @@ async function allListings(): Promise<ListingCardDto[]> {
   return [first.data.items.items, ...rest].flat();
 }
 
+/** Every live developer project page, from the public projects list. */
+async function allProjects(): Promise<ProjectCardDto[]> {
+  const path = (page: number) => `/api/projects?page=${page}&pageSize=${PAGE_SIZE}`;
+  const first = await serverGet<Paged<ProjectCardDto>>(path(1));
+  if (!first.ok) return [];
+  const pages = Math.min(MAX_PROJECT_PAGES, Math.ceil(first.data.total / PAGE_SIZE));
+  const rest = await inBatches(
+    Array.from({ length: Math.max(0, pages - 1) }, (_, i) => i + 2),
+    async (page) => {
+      const res = await serverGet<Paged<ProjectCardDto>>(path(page));
+      return res.ok ? res.data.items : [];
+    },
+  );
+  return [first.data.items, ...rest].flat();
+}
+
 /**
  * The marketplace's public pages: the landing pages, every search by purpose and place, area guides, listings,
  * agencies and their agents. Built per request from the public API (cached for minutes), so a build without the API
@@ -60,7 +77,7 @@ async function allListings(): Promise<ListingCardDto[]> {
  */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   await connection();
-  const [locations, listings] = await Promise.all([allLocations(), allListings()]);
+  const [locations, listings, projects] = await Promise.all([allLocations(), allListings(), allProjects()]);
 
   const agencySlugs = [...new Set(listings.map((l) => l.agencySlug))].slice(0, MAX_AGENCIES);
   const agencies = await inBatches(agencySlugs, async (slug) => {
@@ -85,6 +102,14 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       changeFrequency: "weekly" as const,
       priority: 0.7,
       images: l.coverUrl ? [l.coverUrl] : undefined,
+    })),
+    { url: url("/projects"), changeFrequency: "daily", priority: 0.7 },
+    ...projects.map((p) => ({
+      url: url(projectPath(p.agencySlug, p.slug)),
+      lastModified: p.updatedAt,
+      changeFrequency: "weekly" as const,
+      priority: 0.7,
+      images: p.coverUrl ? [p.coverUrl] : undefined,
     })),
     ...agencies.flatMap((a) =>
       a

@@ -24,7 +24,11 @@ public sealed record ListingDetailDto(Guid Id, string Title, string Slug, string
     IReadOnlyList<LocationDto> Breadcrumb, string Address, double Lat, double Lng, long PriceMinor, string Currency, PricePeriod PricePeriod,
     int Bedrooms, int Bathrooms, int Toilets, int? SizeSqm, bool Furnished, string? TourUrl, string? VideoUrl, IReadOnlyList<PhotoDto> Photos,
     IReadOnlyList<CostDto> Costs, long MoveInTotalMinor, IReadOnlyList<NamedDto> Amenities, ShortLetDto? ShortLet, AgentCardDto Agent,
-    AgencyCardDto Agency, DateTimeOffset? PublishedAt, DateTimeOffset? LastConfirmedAt, IReadOnlyList<ListingCardDto> Similar);
+    AgencyCardDto Agency, DateTimeOffset? PublishedAt, DateTimeOffset? LastConfirmedAt, IReadOnlyList<ListingCardDto> Similar,
+    EmbedDto? Tour = null, EmbedDto? Video = null, ProjectRefDto? Project = null);
+
+/// <summary>The live project a listing belongs to, for the "Part of ..." link on the listing page.</summary>
+public sealed record ProjectRefDto(Guid Id, string Name, string Slug, string AgencySlug);
 
 public sealed record AgentReviewDto(Guid Id, string UserName, int Rating, string? Comment, ReviewBasis Basis, DateTimeOffset CreatedAt);
 public sealed record AgentPageDto(AgentCardDto Agent, string? Bio, string? LicenceNo, AgencyCardDto Agency, IReadOnlyList<ListingCardDto> Listings,
@@ -185,6 +189,13 @@ public sealed class PropertySearchService(IAppDbContext db, LocationTree locatio
         return cards.OrderBy(c => ids.ToList().IndexOf(c.Id)).ToList();
     }
 
+    /// <summary>Live listings that belong to a project, best first, for its public page.</summary>
+    public async Task<IReadOnlyList<ListingCardDto>> ProjectListingsAsync(Guid projectId, CancellationToken ct)
+    {
+        var rows = await Recommended(Live().Where(x => x.L.ProjectId == projectId), clock.GetUtcNow()).Take(48).ToListAsync(ct);
+        return await CardsAsync(rows, await locations.GetAsync(ct), ct);
+    }
+
     public async Task<ListingDetailDto> ListingAsync(string agencySlug, string listingSlug, CancellationToken ct)
     {
         var row = await Live().FirstOrDefaultAsync(x => x.A.Slug == agencySlug && x.L.Slug == listingSlug, ct) ?? throw new NotFoundException("Listing");
@@ -204,13 +215,18 @@ public sealed class PropertySearchService(IAppDbContext db, LocationTree locatio
         var siblings = area?.ParentId is { } cityId ? tree.Subtree(cityId) : [l.LocationId];
         var similar = await Recommended(Live().Where(x => x.L.Id != l.Id && x.L.Purpose == l.Purpose && siblings.Contains(x.L.LocationId)), clock.GetUtcNow())
             .Take(4).ToListAsync(ct);
+        var project = l.ProjectId is { } projectId
+            ? await db.DevelopmentProjects.IgnoreQueryFilters().AsNoTracking().Where(p => p.Id == projectId && p.Status == ProjectStatus.Active)
+                .Select(p => new ProjectRefDto(p.Id, p.Name, p.Slug, row.A.Slug)).FirstOrDefaultAsync(ct)
+            : null;
 
         return new ListingDetailDto(l.Id, l.Title, l.Slug, l.Description, l.Purpose, new NamedDto(type.Name, type.Slug),
             tree.Breadcrumb(l.LocationId).Select(n => ToDto(n, tree)).ToList(), l.Address, l.Point.Y, l.Point.X, l.PriceMinor, l.Currency,
             l.PricePeriod, l.Bedrooms, l.Bathrooms, l.Toilets, l.SizeSqm, l.Furnished, l.TourUrl, l.VideoUrl, photos, costs,
             PropertyRules.MoveInTotal(l.PriceMinor, costs.Select(c => c.AmountMinor)), amenities,
             l.Purpose == ListingPurpose.ShortLet ? new ShortLetDto(l.CleaningFeeMinor, l.MinNights, l.MaxGuests, l.CheckInTime, l.CheckOutTime, l.HouseRules) : null,
-            ToCard(agent), ToCard(row.A), l.PublishedAt, l.LastConfirmedAt, await CardsAsync(similar, tree, ct));
+            ToCard(agent), ToCard(row.A), l.PublishedAt, l.LastConfirmedAt, await CardsAsync(similar, tree, ct),
+            TourLinks.Embed(l.TourProvider, l.TourId, l.TourUrl), TourLinks.Embed(l.VideoProvider, l.VideoId, l.VideoUrl), project);
     }
 
     public sealed record ReferenceDto(Guid Id, string Name, string Slug);

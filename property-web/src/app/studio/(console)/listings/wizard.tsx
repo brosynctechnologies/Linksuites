@@ -16,6 +16,7 @@ import type {
   RefItem,
   SaveListingRequest,
   StudioListingDto,
+  StudioProjectSummaryDto,
 } from "@/lib/types";
 import { Ledger, priceLineLabel } from "@/components/ledger";
 import { CheckIcon, PlusIcon, TrashIcon } from "@/components/icons";
@@ -48,6 +49,7 @@ interface Form {
   videoUrl: string;
   amenityIds: string[];
   agentProfileId: string;
+  projectId: string;
   cleaningFee: string;
   minNights: string;
   maxGuests: string;
@@ -87,6 +89,7 @@ function fromListing(l: StudioListingDto | null): Form {
     videoUrl: l?.videoUrl ?? "",
     amenityIds: l?.amenityIds ?? [],
     agentProfileId: l?.agentProfileId ?? "",
+    projectId: l?.projectId ?? "",
     cleaningFee: l?.shortLet ? groupDigits(toMajorInput(l.shortLet.cleaningFeeMinor)) : "",
     minNights: l?.shortLet ? String(l.shortLet.minNights) : "1",
     maxGuests: l?.shortLet ? String(l.shortLet.maxGuests) : "2",
@@ -136,6 +139,8 @@ function toRequest(f: Form): SaveListingRequest {
           }
         : null,
     agentProfileId: f.agentProfileId || null,
+    // Always sent: a save replaces the link, so leaving it out would unlink the listing from its project.
+    projectId: f.projectId || null,
   };
 }
 
@@ -167,6 +172,9 @@ export function ListingWizard({ listing, initialStep = 0, onListing }: { listing
   const types = useApi<RefItem[]>("/api/property-types", { auth: false });
   const amenities = useApi<RefItem[]>("/api/amenities", { auth: false });
   const agents = useApi<AgentProfileDto[]>("/api/property/profile/agents");
+  // Free plans have no projects (402) and many agencies have none: the picker only shows when there is something to pick.
+  const projects = useApi<StudioProjectSummaryDto[]>("/api/property/projects");
+  const projectList = asList(projects.data);
   const set = (patch: Partial<Form>) => setForm((f) => ({ ...f, ...patch }));
   const fe = (name: string) => local[name] ?? error?.field(name);
 
@@ -403,7 +411,24 @@ export function ListingWizard({ listing, initialStep = 0, onListing }: { listing
           <div className="grid gap-4 sm:grid-cols-2">
             <Input label="Virtual tour link (optional)" type="url" value={form.tourUrl} onChange={(e) => set({ tourUrl: e.target.value })} error={fe("tourUrl")} placeholder="https://" />
             <Input label="Video link (optional)" type="url" value={form.videoUrl} onChange={(e) => set({ videoUrl: e.target.value })} error={fe("videoUrl")} placeholder="https://" />
+            <p className="text-xs text-muted sm:col-span-2">YouTube, Vimeo and Matterport links play on your listing page; other links show as a plain link.</p>
           </div>
+          {(projectList.length > 0 || form.projectId) && (
+            <Select
+              label="Part of a project (optional)"
+              value={form.projectId}
+              onChange={(e) => set({ projectId: e.target.value })}
+              error={fe("projectId")}
+              hint="Links this home to your estate's project page, and the project page to this home."
+            >
+              <option value="">Not part of a project</option>
+              {projectList.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </Select>
+          )}
           {agentList.length > 1 && (
             <Select label="Agent for this listing" value={form.agentProfileId} onChange={(e) => set({ agentProfileId: e.target.value })} error={fe("agentProfileId")} hint="Seekers contact this agent.">
               <option value="">Me</option>

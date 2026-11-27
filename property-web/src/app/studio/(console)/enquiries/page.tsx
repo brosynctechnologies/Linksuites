@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { api, asList, toApiError, type ApiError } from "@/lib/api";
 import { formatStamp, phoneDigits } from "@/lib/format";
@@ -36,7 +37,7 @@ export default function EnquiriesPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Enquiries" subtitle="Messages from the enquiry form on your listings. Reply by phone or WhatsApp, then mark them replied." />
+      <PageHeader title="Enquiries" subtitle="Messages from the enquiry form on your listings and project pages. Reply by phone or WhatsApp, then mark them replied." />
       <Tabs label="Filter enquiries" value={status} onChange={setStatus} items={TABS} />
       {actionError && <ErrorBox error={actionError} />}
       {!data && error && <ApiErrorView error={error} onRetry={reload} />}
@@ -55,7 +56,17 @@ export default function EnquiriesPage() {
                   <div className="min-w-0">
                     <p className="font-semibold text-asphalt">{e.name}</p>
                     <p className="text-sm text-muted">
-                      About {e.listingTitle}, {formatStamp(e.createdAt)}
+                      {e.projectId ? (
+                        <>
+                          Project lead:{" "}
+                          <Link href={`/studio/projects/${e.projectId}`} className="font-medium text-adire hover:underline">
+                            {e.listingTitle}
+                          </Link>
+                        </>
+                      ) : (
+                        <>About {e.listingTitle}</>
+                      )}
+                      , {formatStamp(e.createdAt)}
                     </p>
                   </div>
                   <StatusBadge tone={st.tone}>{st.label}</StatusBadge>

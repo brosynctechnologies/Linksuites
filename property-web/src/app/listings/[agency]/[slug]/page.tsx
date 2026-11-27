@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { formatDay, listingPath, placeLine, plural } from "@/lib/format";
+import { formatDay, listingPath, placeLine, plural, projectPath } from "@/lib/format";
 import { formatMoney, formatPrice, periodSuffix } from "@/lib/money";
 import { purposePath } from "@/lib/search";
 import { serverGet } from "@/lib/server-api";
@@ -15,6 +15,7 @@ import { Ledger, priceLineLabel } from "@/components/ledger";
 import { ListingCard } from "@/components/listing-card";
 import { PointMap } from "@/components/maps";
 import { SaveHeart } from "@/components/save-heart";
+import { TourEmbed } from "@/components/tour-embed";
 import { LoadProblem, SitePage } from "@/components/site-chrome";
 import { linkClass } from "@/components/styles";
 import { JsonLd } from "@/components/suite/sections";
@@ -155,6 +156,15 @@ async function Listing({ agency, slug }: { agency: string; slug: string }) {
               </Link>
               <VerifiedSeal verified={l.agency.verified} />
             </p>
+            {l.project && (
+              <p className="mt-1 text-sm text-slate-600">
+                Part of{" "}
+                <Link href={projectPath(l.project.agencySlug, l.project.slug)} className="font-semibold text-asphalt hover:underline">
+                  {l.project.name}
+                </Link>
+                : see the estate, its house types and payment plans.
+              </p>
+            )}
           </header>
 
           <section aria-labelledby="facts-h">
@@ -209,14 +219,25 @@ async function Listing({ agency, slug }: { agency: string; slug: string }) {
             </section>
           )}
 
-          {(l.tourUrl || l.videoUrl) && (
-            <section aria-label="Tours" className="flex flex-wrap gap-4">
-              {l.tourUrl && (
+          {(l.tour || l.video) && (
+            <section aria-labelledby="tours-h" className="space-y-4">
+              <h2 id="tours-h" className="text-lg font-semibold text-asphalt">
+                {l.tour && l.video ? "Video and 3D tour" : l.tour ? (l.tour.provider === "Matterport" ? "3D tour" : "Virtual tour") : "Video walkthrough"}
+              </h2>
+              {l.tour && <TourEmbed embed={l.tour} label="Virtual tour" poster={l.photos[0]?.cardUrl} />}
+              {l.video && <TourEmbed embed={l.video} label="Video walkthrough" poster={l.photos[l.tour ? 1 : 0]?.cardUrl ?? l.photos[0]?.cardUrl} />}
+            </section>
+          )}
+
+          {/* Links on other hosts are never embedded: they stay plain outbound links. */}
+          {((l.tourUrl && !l.tour) || (l.videoUrl && !l.video)) && (
+            <section aria-label="Tour links" className="flex flex-wrap gap-4">
+              {l.tourUrl && !l.tour && (
                 <a href={l.tourUrl} target="_blank" rel="noopener noreferrer" className={`${linkClass} inline-flex min-h-11 items-center gap-1.5`}>
                   <ExternalIcon className="h-4 w-4" /> Virtual tour
                 </a>
               )}
-              {l.videoUrl && (
+              {l.videoUrl && !l.video && (
                 <a href={l.videoUrl} target="_blank" rel="noopener noreferrer" className={`${linkClass} inline-flex min-h-11 items-center gap-1.5`}>
                   <ExternalIcon className="h-4 w-4" /> Video walkthrough
                 </a>

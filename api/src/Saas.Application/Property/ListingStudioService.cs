@@ -173,6 +173,9 @@ public sealed class ListingStudioService(IAppDbContext db, PropertyCore core, IF
         var amenities = (r.AmenityIds ?? []).Distinct().ToList();
         if (amenities.Count > 0 && await db.Amenities.CountAsync(a => amenities.Contains(a.Id), ct) != amenities.Count)
             throw BadRequestException.Field("amenityIds", "Choose amenities from the list.");
+        // The tenant filter limits this to the agency's own projects.
+        if (r.ProjectId is { } projectId && !await db.DevelopmentProjects.AnyAsync(p => p.Id == projectId, ct))
+            throw BadRequestException.Field("projectId", "Choose one of your own projects.");
     }
 
     private static void Apply(Listing l, SaveListingRequest r)
@@ -189,8 +192,12 @@ public sealed class ListingStudioService(IAppDbContext db, PropertyCore core, IF
         l.Toilets = r.Toilets;
         l.SizeSqm = r.SizeSqm;
         l.Furnished = r.Furnished;
-        l.TourUrl = Clean(r.TourUrl);
-        l.VideoUrl = Clean(r.VideoUrl);
+        // Embeddable links are stored as provider + id and saved in their canonical form; any other link stays a plain link.
+        var tour = TourLinks.Parse(r.TourUrl);
+        (l.TourUrl, l.TourProvider, l.TourId) = (tour.CanonicalUrl ?? Clean(r.TourUrl), tour.Provider, tour.Id);
+        var video = TourLinks.Parse(r.VideoUrl);
+        (l.VideoUrl, l.VideoProvider, l.VideoId) = (video.CanonicalUrl ?? Clean(r.VideoUrl), video.Provider, video.Id);
+        l.ProjectId = r.ProjectId;
         if (r.ShortLet is { } s && r.Purpose == ListingPurpose.ShortLet)
         {
             l.CleaningFeeMinor = s.CleaningFeeMinor;
@@ -228,7 +235,7 @@ public sealed class ListingStudioService(IAppDbContext db, PropertyCore core, IF
             l.ModerationNote, l.PublishedAt, l.ExpiresAt, l.FeaturedUntil, l.TopUntil, l.ViewsCount, costs, l.Amenities.Select(a => a.AmenityId).ToList(),
             l.Purpose == ListingPurpose.ShortLet ? new ShortLetDto(l.CleaningFeeMinor, l.MinNights, l.MaxGuests, l.CheckInTime, l.CheckOutTime, l.HouseRules) : null,
             PropertyRules.MoveInTotal(l.PriceMinor, costs.Select(c => c.AmountMinor)), l.AgentProfileId, core.ListingUrl(agency.Slug, l.Slug),
-            media, l.CreatedAt, l.UpdatedAt);
+            media, l.CreatedAt, l.UpdatedAt, l.ProjectId);
     }
 
     /// <summary>A listing's photos, with the other agency's listing named when a photo is a duplicate.</summary>

@@ -64,14 +64,14 @@ public static class DataSeeder
         },
     };
 
-    private static Plan PropertyPlan(string code, string name, long price, int order, long listings, long expiryDays, bool paid, long seats, List<string> features) => new()
+    private static Plan PropertyPlan(string code, string name, long price, int order, long listings, long expiryDays, bool paid, long seats, long projects, List<string> features) => new()
     {
         Product = Products.Property, Code = code, Name = name, PriceMinor = price, Currency = "NGN", IsDefault = code == "free",
         SortOrder = order, Features = features,
         Limits = new()
         {
             [LimitKeys.Listings] = listings, [LimitKeys.ListingExpiryDays] = expiryDays, [LimitKeys.ListingStats] = paid ? 1 : 0,
-            [LimitKeys.TeamSeats] = seats,
+            [LimitKeys.TeamSeats] = seats, [LimitKeys.Projects] = projects,
         },
     };
 
@@ -185,12 +185,12 @@ public static class DataSeeder
                 ["Unlimited courses", "50 GB of video", "No fee on sales from your academy", "Coupons and certificates", "Remove branding"]),
             CoursePlan("business", "Business", 4_000_000, 2, courses: -1, storageMb: 256_000, feePct: 0, paid: true, seats: 10,
                 ["Everything in Pro", "250 GB of video", "Team of up to 10"]),
-            PropertyPlan("free", "Free", 0, 0, listings: 3, expiryDays: 30, paid: false, seats: 1,
+            PropertyPlan("free", "Free", 0, 0, listings: 3, expiryDays: 30, paid: false, seats: 1, projects: 0,
                 ["3 live listings", "Listings stay up 30 days, renew in one click", "Enquiries and WhatsApp leads", "Verified badge after checks"]),
-            PropertyPlan("pro", "Pro", 1_000_000, 1, listings: 30, expiryDays: 60, paid: true, seats: 3,
-                ["30 live listings", "Listings stay up 60 days", "Views and lead stats", "Team of up to 3"]),
-            PropertyPlan("agency", "Agency", 3_500_000, 2, listings: -1, expiryDays: 60, paid: true, seats: 10,
-                ["Unlimited listings", "Everything in Pro", "Team of up to 10 agents"]),
+            PropertyPlan("pro", "Pro", 1_000_000, 1, listings: 30, expiryDays: 60, paid: true, seats: 3, projects: 1,
+                ["30 live listings", "Listings stay up 60 days", "Views and lead stats", "Team of up to 3", Saas.Application.Property.PropertyPlanFeatures.OneProject]),
+            PropertyPlan("agency", "Agency", 3_500_000, 2, listings: -1, expiryDays: 60, paid: true, seats: 10, projects: 10,
+                ["Unlimited listings", "Everything in Pro", "Team of up to 10 agents", Saas.Application.Property.PropertyPlanFeatures.TenProjects]),
             SchoolPlan("free", "Free", 0, 0, students: 50, seats: 3, paid: false, onlineFees: false,
                 ["Up to 50 students", "3 staff logins", "Results, report cards and attendance", "Your school's logo and branding"]),
             SchoolPlan("standard", "Standard", 6_000_000, 1, students: 300, seats: 15, paid: false, onlineFees: true,

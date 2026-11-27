@@ -152,6 +152,10 @@ export function listingPath(agencySlug: string, listingSlug: string): string {
   return `/listings/${encodeURIComponent(agencySlug)}/${encodeURIComponent(listingSlug)}`;
 }
 
+export function projectPath(agencySlug: string, projectSlug: string): string {
+  return `/projects/${encodeURIComponent(agencySlug)}/${encodeURIComponent(projectSlug)}`;
+}
+
 /** A same-site absolute URL from the API (listingUrl, publicUrl) becomes a local path. */
 export function localPath(url: string | null | undefined): string | null {
   if (!url) return null;
