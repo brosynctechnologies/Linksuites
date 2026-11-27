@@ -92,7 +92,7 @@ public sealed partial class SmsTests(ApiFixture api)
                 var m = new SmsMessage
                 {
                     TenantId = tenantId, Type = tenantId is null ? SmsType.SignInCode : SmsType.OrderUpdate, To = to, Text = $"Test text {i}", Pages = 1,
-                    CostMinor = 500, Urgent = urgent, NextAttemptAt = nextAt ?? DateTimeOffset.UtcNow.AddMinutes(-1), ExpiresAt = DateTimeOffset.UtcNow.AddDays(3),
+                    CostMinor = 500, Urgent = urgent, NextAttemptAt = (nextAt ?? DateTimeOffset.UtcNow.AddMinutes(-1)).ToUniversalTime(), ExpiresAt = DateTimeOffset.UtcNow.AddDays(3),
                 };
                 db.SmsMessages.Add(m);
                 ids.Add(m.Id);
@@ -129,7 +129,7 @@ public sealed partial class SmsTests(ApiFixture api)
             items = new[] { new { productId = rice.GetProperty("id").GetGuid(), quantity = 1 } },
             fulfilment = "Pickup", customerName = "Bola", phone = "0803 555 0101",
         }, Ct));
-        var orderId = order.GetProperty("id").GetGuid();
+        var orderId = (await Json(await s.Client.GetAsync("/api/orders", Ct))).GetProperty("items")[0].GetProperty("id").GetGuid();
         await CreditAsync(s.TenantId, 10_000);
 
         // Switched off: no text.

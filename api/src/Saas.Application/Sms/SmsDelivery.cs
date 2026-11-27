@@ -24,6 +24,7 @@ public sealed class SmsDelivery(IAppDbContext db, ISmsSender sender, SmsCredit c
     /// <summary>Returns how many texts were sent.</summary>
     public async Task<int> RunOnceAsync(DateTimeOffset now, CancellationToken ct)
     {
+        now = now.ToUniversalTime(); // PostgreSQL timestamptz takes UTC only
         var stuck = now - StuckAfter;
         await db.SmsMessages.Where(m => m.Status == SmsStatus.Sending && m.UpdatedAt < stuck)
             .ExecuteUpdateAsync(s => s.SetProperty(m => m.Status, SmsStatus.Queued).SetProperty(m => m.UpdatedAt, now), ct);

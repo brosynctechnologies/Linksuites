@@ -106,10 +106,10 @@ public static class SmsRules
     /// <summary>When a non-urgent text queued at <paramref name="now"/> may go: now, or the next 07:00 Lagos.</summary>
     public static DateTimeOffset QuietEnds(DateTimeOffset now)
     {
-        if (!IsQuiet(now)) return now;
+        if (!IsQuiet(now)) return now.ToUniversalTime();
         var local = now.ToOffset(LagosOffset);
         var day = local.Hour >= QuietFromHour ? local.Date.AddDays(1) : local.Date;
-        return new DateTimeOffset(day.AddHours(QuietUntilHour), LagosOffset);
+        return new DateTimeOffset(day.AddHours(QuietUntilHour), LagosOffset).ToUniversalTime();
     }
 
     /// <summary>The kinds of text a business on <paramref name="product"/> can switch on.</summary>
