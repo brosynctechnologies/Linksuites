@@ -81,4 +81,25 @@ public sealed class TourLinksTests
     [Fact]
     public void Stored_ids_are_checked_again_before_an_embed_url_is_built() =>
         Assert.Null(TourLinks.EmbedUrl(EmbedProvider.YouTube, "\"><script>"));
+
+    [Theory]
+    [InlineData("https://www.youtube.com/watch?v=dQw4w9WgXcQ%0A")]
+    [InlineData("https://my.matterport.com/show/?m=SxQL3iGyoDo%0A")]
+    [InlineData("https://player.vimeo.com/video/76979871?h=ab12cd34ef%0A")]
+    public void A_trailing_newline_is_not_part_of_a_valid_id(string url)
+    {
+        var link = TourLinks.Parse(url);
+        Assert.False(link.Id is not null && link.Id.Contains('\n'), $"id {link.Id} kept the newline");
+    }
+
+    [Theory]
+    [InlineData(EmbedProvider.YouTube, "dQw4w9WgXcQ\n")]
+    [InlineData(EmbedProvider.Vimeo, "76979871\n")]
+    [InlineData(EmbedProvider.Vimeo, "76979871:ab12cd34ef\n")]
+    [InlineData(EmbedProvider.Matterport, "SxQL3iGyoDo\n")]
+    public void Stored_ids_with_a_trailing_newline_get_no_embed(EmbedProvider provider, string id)
+    {
+        Assert.Null(TourLinks.EmbedUrl(provider, id));
+        Assert.Null(TourLinks.WatchUrl(provider, id));
+    }
 }
