@@ -62,7 +62,8 @@ public sealed class SchoolHostelTests(ApiFixture api)
         Assert.Equal(Tuition + 20_000_000L, (await ops.InvoiceAsync(s.School, s.StudentId))!.Value.GetProperty("total").GetInt64());
         Assert.Equal(HttpStatusCode.NoContent, (await s.School.Owner.DeleteAsync($"/api/school/hostel-beds/{s.Beds[1]}/allocation", Ct)).StatusCode);
         Assert.Equal(Tuition, (await ops.InvoiceAsync(s.School, s.StudentId))!.Value.GetProperty("total").GetInt64());
-        // A hostel or bed with history can't be deleted.
+        // A hostel or bed with an allocation (in any term) can't be deleted; an empty bed can.
+        await Json(await AllocateAsync(s.School, s.Beds[0], tolu));
         await ProblemAsync(await s.School.Owner.DeleteAsync($"/api/school/hostels/{s.HostelId}", Ct), HttpStatusCode.Conflict);
         await ProblemAsync(await s.School.Owner.DeleteAsync($"/api/school/hostel-beds/{s.Beds[0]}", Ct), HttpStatusCode.Conflict);
         Assert.Equal(HttpStatusCode.NoContent, (await s.School.Owner.DeleteAsync($"/api/school/hostel-beds/{s.Beds[2]}", Ct)).StatusCode);

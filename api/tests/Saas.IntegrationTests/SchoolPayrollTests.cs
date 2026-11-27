@@ -34,8 +34,8 @@ public sealed class SchoolPayrollTests(ApiFixture api)
     private static object Pay(long basic, long housing, long tax, string account = "0123456789") => new
     {
         basicMinor = basic,
-        allowances = new[] { new { name = "Housing", amountMinor = housing } },
-        deductions = new[] { new { name = "PAYE tax", amountMinor = tax } },
+        allowances = housing == 0 ? Array.Empty<object>() : new object[] { new { name = "Housing", amountMinor = housing } },
+        deductions = tax == 0 ? Array.Empty<object>() : new object[] { new { name = "PAYE tax", amountMinor = tax } },
         bankName = "First Bank", accountNumber = account, accountName = "=Ada Teacher",
     };
 
