@@ -45,6 +45,14 @@ public sealed class SchoolAccess(IAppDbContext db, ICurrentUser user, StaffServi
         return own.Concat(subjects).ToHashSet();
     }
 
+    /// <summary>Leadership, or a member leadership made the librarian.</summary>
+    public async Task<bool> IsLibrarianAsync(CancellationToken ct) =>
+        IsLeadership || (await StaffIdAsync(ct) is { } id && await db.StaffProfiles.AnyAsync(p => p.Id == id && p.IsLibrarian, ct));
+
+    /// <summary>Leadership, or a member leadership made a house master.</summary>
+    public async Task<bool> IsHouseMasterAsync(CancellationToken ct) =>
+        IsLeadership || (await StaffIdAsync(ct) is { } id && await db.StaffProfiles.AnyAsync(p => p.Id == id && p.IsHouseMaster, ct));
+
     /// <summary>True when the member is the teacher assigned to this subject in this class.</summary>
     public async Task<bool> TeachesClassSubjectAsync(Guid classSubjectId, CancellationToken ct)
     {

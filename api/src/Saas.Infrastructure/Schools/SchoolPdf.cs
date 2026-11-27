@@ -26,6 +26,124 @@ public sealed class SchoolPdf : ISchoolPdf
 
     public Task<byte[]> ReceiptAsync(ReceiptData receipt, CancellationToken ct) => Task.FromResult(ReceiptDocument(receipt).GeneratePdf());
 
+    public Task<byte[]> ManifestAsync(ManifestData manifest, CancellationToken ct) => Task.FromResult(ManifestDocument(manifest).GeneratePdf());
+
+    public Task<byte[]> PayslipAsync(PayslipData payslip, CancellationToken ct) => Task.FromResult(PayslipDocument(payslip).GeneratePdf());
+
+    /// <summary>A payslip on A5: the person, earnings, deductions and net pay. A draft run's payslip says DRAFT.</summary>
+    public static IDocument PayslipDocument(PayslipData p) =>
+        Document.Create(doc => doc.Page(page =>
+        {
+            page.Size(PageSizes.A5);
+            page.Margin(12, Unit.Millimetre);
+            page.DefaultTextStyle(t => t.FontSize(9).FontColor(Colors.Grey.Darken4));
+            page.Header().PaddingBottom(3, Unit.Millimetre).Column(col =>
+            {
+                col.Item().Text(p.SchoolName).FontSize(13).Bold();
+                if (!string.IsNullOrWhiteSpace(p.Address)) col.Item().Text(p.Address).FontSize(8).FontColor(Colors.Grey.Darken1);
+            });
+            page.Content().Column(col =>
+            {
+                col.Spacing(2, Unit.Millimetre);
+                col.Item().Background("#1F2937").Padding(2, Unit.Millimetre).Row(row =>
+                {
+                    row.RelativeItem().Text(p.Draft ? "Payslip (DRAFT)" : "Payslip").Bold().FontColor(Colors.White);
+                    row.AutoItem().Text(p.Period).FontColor(Colors.White);
+                });
+                col.Item().Element(c => ReceiptRow(c, "Name", p.Name));
+                col.Item().Element(c => ReceiptRow(c, "Job title", p.JobTitle));
+                if (!string.IsNullOrWhiteSpace(p.StaffNo)) col.Item().Element(c => ReceiptRow(c, "Staff number", p.StaffNo));
+                col.Item().PaddingTop(2, Unit.Millimetre).Text("Earnings").SemiBold();
+                foreach (var (label, amount) in p.Earnings) col.Item().Element(c => PayRow(c, label, amount));
+                col.Item().Element(c => PayRow(c, "Gross pay", p.Gross, bold: true));
+                col.Item().PaddingTop(2, Unit.Millimetre).Text("Deductions").SemiBold();
+                if (p.Deductions.Count == 0) col.Item().Text("None").FontColor(Colors.Grey.Darken1);
+                foreach (var (label, amount) in p.Deductions) col.Item().Element(c => PayRow(c, label, amount));
+                col.Item().Element(c => PayRow(c, "Total deductions", p.TotalDeductions, bold: true));
+                col.Item().PaddingTop(2, Unit.Millimetre).BorderTop(0.5f).BorderColor(Colors.Grey.Medium).PaddingTop(2, Unit.Millimetre).Row(row =>
+                {
+                    row.RelativeItem().Text("Net pay").SemiBold();
+                    row.AutoItem().Text(p.Net).FontSize(13).Bold();
+                });
+                if (p.BankLine is not null) col.Item().Element(c => ReceiptRow(c, "Paid to", p.BankLine));
+            });
+            page.Footer().AlignCenter().Text("Private: for the staff member named above.").FontSize(8).FontColor(Colors.Grey.Medium);
+        }));
+
+    private static void PayRow(IContainer container, string label, string amount, bool bold = false) =>
+        container.Row(row =>
+        {
+            var l = row.RelativeItem().Text(label);
+            var a = row.AutoItem().Text(amount);
+            if (bold) { l.SemiBold(); a.SemiBold(); }
+        });
+
+    /// <summary>A route's day manifest on A4: the stops in order, each with its students, class, guardian phone and AM/PM tick boxes.</summary>
+    public static IDocument ManifestDocument(ManifestData m) =>
+        Document.Create(doc => doc.Page(page =>
+        {
+            page.Size(PageSizes.A4);
+            page.Margin(12, Unit.Millimetre);
+            page.DefaultTextStyle(t => t.FontSize(9).FontColor(Colors.Grey.Darken4));
+            page.Header().PaddingBottom(3, Unit.Millimetre).Column(col =>
+            {
+                col.Spacing(1, Unit.Millimetre);
+                col.Item().Text(m.SchoolName).FontSize(14).Bold();
+                col.Item().Text($"Bus manifest: {m.RouteName}").FontSize(11).SemiBold();
+                col.Item().Text($"{m.DateLine}, {m.TermName}");
+                if (m.BusLine is not null) col.Item().Text(m.BusLine);
+                if (m.DriverLine is not null) col.Item().Text(m.DriverLine);
+            });
+            page.Content().Column(col =>
+            {
+                col.Spacing(3, Unit.Millimetre);
+                var total = m.Stops.Sum(s => s.Riders.Count);
+                col.Item().Text($"{total} {(total == 1 ? "student" : "students")}").SemiBold();
+                foreach (var stop in m.Stops)
+                {
+                    col.Item().Background(Colors.Grey.Lighten3).Padding(1.5f, Unit.Millimetre)
+                        .Text($"{stop.Name}{(stop.PickupTime is null ? "" : $", pick-up {stop.PickupTime}")}").Bold();
+                    if (stop.Riders.Count == 0)
+                    {
+                        col.Item().PaddingLeft(2, Unit.Millimetre).Text("No students at this stop.").Italic().FontColor(Colors.Grey.Darken1);
+                        continue;
+                    }
+                    col.Item().Table(table =>
+                    {
+                        table.ColumnsDefinition(c =>
+                        {
+                            c.RelativeColumn(3);
+                            c.RelativeColumn(2);
+                            c.RelativeColumn(2);
+                            c.ConstantColumn(14, Unit.Millimetre);
+                            c.ConstantColumn(14, Unit.Millimetre);
+                        });
+                        table.Header(h =>
+                        {
+                            foreach (var label in new[] { "Student", "Class", "Guardian phone", "AM", "PM" })
+                                h.Cell().Element(HeaderCell).Text(label);
+                        });
+                        foreach (var r in stop.Riders)
+                        {
+                            table.Cell().Element(BodyCell).Text(r.Name);
+                            table.Cell().Element(BodyCell).Text(string.IsNullOrEmpty(r.ClassName) ? " " : r.ClassName);
+                            table.Cell().Element(BodyCell).Text(r.GuardianPhone ?? " ");
+                            table.Cell().Element(BodyCell).Text(" ");
+                            table.Cell().Element(BodyCell).Text(" ");
+                        }
+                    });
+                }
+            });
+            page.Footer().AlignCenter().Text(text =>
+            {
+                text.DefaultTextStyle(t => t.FontSize(8).FontColor(Colors.Grey.Medium));
+                text.CurrentPageNumber();
+                text.Span(" / ");
+                text.TotalPages();
+                if (m.ShowBranding) text.Span("  Powered by SchoolLink");
+            });
+        }));
+
     /// <summary>A fee receipt on A5. Text grows instead of being clipped; a reversed payment carries the reversal note in red.</summary>
     public static IDocument ReceiptDocument(ReceiptData r)
     {

@@ -14,6 +14,7 @@ import {
   Badge,
   Button,
   Card,
+  Checkbox,
   ErrorBox,
   Input,
   Modal,
@@ -96,6 +97,12 @@ export default function StaffPage() {
                     {s.phone ? `, ${s.phone}` : ""}
                     {s.staffNo ? `, staff no. ${s.staffNo}` : ""}
                   </p>
+                  {(s.isLibrarian || s.isHouseMaster) && (
+                    <p className="mt-1 flex flex-wrap gap-1">
+                      {s.isLibrarian && <Badge>Librarian</Badge>}
+                      {s.isHouseMaster && <Badge>House master</Badge>}
+                    </p>
+                  )}
                 </div>
                 <div className="flex flex-wrap gap-1">
                   <Button variant="ghost" className="px-2.5" onClick={() => setEditing(s)}>
@@ -235,6 +242,8 @@ function EditStaff({ staff, memberId, onClose, onSaved }: { staff: StaffDto; mem
   const [staffNo, setStaffNo] = useState(staff.staffNo ?? "");
   const [phone, setPhone] = useState(staff.phone ?? "");
   const [role, setRole] = useState<Role>(staff.role);
+  const [librarian, setLibrarian] = useState(staff.isLibrarian);
+  const [houseMaster, setHouseMaster] = useState(staff.isHouseMaster);
   const { busy, error, run } = useAction();
   const canChangeRole = !staff.isYou && staff.role !== "Owner" && !!memberId;
 
@@ -244,7 +253,12 @@ function EditStaff({ staff, memberId, onClose, onSaved }: { staff: StaffDto; mem
       if (!(await run(() => api(`/api/team/members/${memberId}`, { method: "PATCH", body: { role } }))).ok) return;
     }
     const body = { jobTitle: jobTitle.trim(), staffNo: staffNo.trim() || null, phone: phone.trim() || null };
-    if ((await run(() => api(`/api/school/staff/${staff.membershipId}`, { method: "PUT", body }))).ok) onSaved();
+    if (!(await run(() => api(`/api/school/staff/${staff.membershipId}`, { method: "PUT", body }))).ok) return;
+    if (librarian !== staff.isLibrarian || houseMaster !== staff.isHouseMaster) {
+      const duties = { isLibrarian: librarian, isHouseMaster: houseMaster };
+      if (!(await run(() => api(`/api/school/staff/${staff.membershipId}/duties`, { method: "PUT", body: duties }))).ok) return;
+    }
+    onSaved();
   }
 
   const titles = [...new Set([...TITLES[role], jobTitle].filter(Boolean))];
@@ -277,6 +291,11 @@ function EditStaff({ staff, memberId, onClose, onSaved }: { staff: StaffDto; mem
         </Select>
         <Input label="Staff number" value={staffNo} onChange={(e) => setStaffNo(e.target.value)} error={error?.field("staffNo")} />
         <Input label="Phone number" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} error={error?.field("phone")} />
+        <fieldset className="space-y-2">
+          <legend className="text-sm font-bold text-ink">Duties</legend>
+          <Checkbox checked={librarian} onChange={setLibrarian} label="Librarian: runs the library catalogue, loans and fines" />
+          <Checkbox checked={houseMaster} onChange={setHouseMaster} label="House master: approves or declines exeat requests" />
+        </fieldset>
         <ErrorBox error={error && !["jobTitle", "staffNo", "phone"].some((f) => error.field(f)) ? error : null} />
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>

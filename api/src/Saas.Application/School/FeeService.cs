@@ -4,7 +4,8 @@ using Saas.Domain.School;
 
 namespace Saas.Application.School;
 
-public sealed record FeeItemDto(Guid Id, string Name, bool IsOptional);
+/// <summary><c>Kind</c> is Standard for the school's own items; the others are managed by SchoolLink (transport, hostel, library fines).</summary>
+public sealed record FeeItemDto(Guid Id, string Name, bool IsOptional, FeeItemKind Kind = FeeItemKind.Standard);
 public sealed record SaveFeeItemRequest(string? Name, bool IsOptional);
 public sealed record FeeLineInput(Guid FeeItemId, long AmountMinor);
 public sealed record SaveFeeStructureRequest(IReadOnlyList<FeeLineInput>? Lines);
@@ -38,7 +39,7 @@ public sealed record InvoiceDto(
 /// Fee items, the fee structure per term and level, and the invoices built from them. Money is in kobo. Status rules: Unpaid (nothing paid),
 /// PartlyPaid, Paid (paid covers the total, including a total of zero) and Cancelled (set explicitly, excluded from debtors, balance zero).
 /// </summary>
-public sealed class FeeService(IAppDbContext db, ITenantContext tenant, SchoolFeed feed, IDbErrors dbErrors)
+public sealed class FeeService(IAppDbContext db, ITenantContext tenant, SchoolFeed feed, IDbErrors dbErrors, FeeExtras extras)
 {
     public const int MaxInstalments = 12;
     public const int DefaultDueDays = 14;
@@ -47,7 +48,7 @@ public sealed class FeeService(IAppDbContext db, ITenantContext tenant, SchoolFe
     // ---------- Fee items ----------
 
     public async Task<IReadOnlyList<FeeItemDto>> ListItemsAsync(CancellationToken ct) =>
-        await db.FeeItems.OrderBy(i => i.Name).Select(i => new FeeItemDto(i.Id, i.Name, i.IsOptional)).ToListAsync(ct);
+        await db.FeeItems.OrderBy(i => i.Name).Select(i => new FeeItemDto(i.Id, i.Name, i.IsOptional, i.Kind)).ToListAsync(ct);
 
     public async Task<FeeItemDto> CreateItemAsync(SaveFeeItemRequest r, CancellationToken ct)
     {
@@ -67,14 +68,17 @@ public sealed class FeeService(IAppDbContext db, ITenantContext tenant, SchoolFe
         if (await db.FeeItems.AnyAsync(i => i.Id != id && i.Name.ToLower() == name.ToLower(), ct))
             throw new ConflictException("A fee item with that name already exists.", "duplicate_fee_item");
         item.Name = name;
-        item.IsOptional = r.IsOptional;
+        item.IsOptional = item.Kind == FeeItemKind.Standard && r.IsOptional; // a SchoolLink-managed item can be renamed, never made optional
         await SaveItemAsync(ct);
-        return new FeeItemDto(item.Id, item.Name, item.IsOptional);
+        return new FeeItemDto(item.Id, item.Name, item.IsOptional, item.Kind);
     }
+
+    public const string ManagedItem = "SchoolLink manages this fee item: it charges transport routes, hostels or library fines per student.";
 
     public async Task DeleteItemAsync(Guid id, CancellationToken ct)
     {
         var item = await db.FeeItems.FirstOrDefaultAsync(i => i.Id == id, ct) ?? throw new NotFoundException("Fee item");
+        if (item.Kind != FeeItemKind.Standard) throw new ConflictException(ManagedItem + " It can't be deleted.", "fee_item_managed");
         if (await db.FeeStructureLines.AnyAsync(l => l.FeeItemId == id, ct) || await db.InvoiceLines.AnyAsync(l => l.FeeItemId == id, ct))
             throw new ConflictException("This fee item is used in a fee structure or an invoice, so it can't be deleted.", "fee_item_in_use");
         db.FeeItems.Remove(item);
@@ -116,6 +120,8 @@ public sealed class FeeService(IAppDbContext db, ITenantContext tenant, SchoolFe
         var ids = lines.Select(l => l.FeeItemId).ToList();
         if (await db.FeeItems.CountAsync(i => ids.Contains(i.Id), ct) != ids.Count)
             throw BadRequestException.Field("lines", "One of the fee items no longer exists. Reload and try again.");
+        if (await db.FeeItems.AnyAsync(i => ids.Contains(i.Id) && i.Kind != FeeItemKind.Standard, ct))
+            throw BadRequestException.Field("lines", "Transport, hostel and library fine items are charged per student. Set the fee on the route or the hostel instead.");
 
         var existing = await db.FeeStructureLines.Where(l => l.TermId == termId && l.LevelId == levelId).ToListAsync(ct);
         foreach (var line in existing.Where(e => !ids.Contains(e.FeeItemId))) db.FeeStructureLines.Remove(line);
@@ -173,7 +179,10 @@ public sealed class FeeService(IAppDbContext db, ITenantContext tenant, SchoolFe
                                 where e.SessionId == term.SessionId && s.Status == StudentStatus.Active
                                 select new { Enrolment = e.Id, c.LevelId, StudentId = s.Id, Name = s.FirstName + " " + s.LastName }).ToListAsync(ct);
         var structure = (await db.FeeStructureLines.Where(l => l.TermId == term.Id).ToListAsync(ct)).ToLookup(l => l.LevelId);
+        var extraCharges = await extras.ForTermAsync(term.Id, null, ct);
+        var kindItems = await ManagedItemsAsync(extraCharges.SelectMany(g => g).Select(c => c.Kind), ct);
         var items = await db.FeeItems.ToDictionaryAsync(i => i.Id, ct);
+        List<(Guid ItemId, ExtraCharge Charge)> Extras(Guid studentId) => extraCharges[studentId].Select(c => (kindItems[c.Kind], c)).ToList();
         var invoices = (await db.StudentInvoices.Where(i => i.TermId == term.Id).ToListAsync(ct)).ToDictionary(i => i.EnrolmentId);
         var invoiceIds = invoices.Values.Select(i => i.Id).ToList();
         var allLines = (await db.InvoiceLines.Where(l => invoiceIds.Contains(l.InvoiceId)).OrderBy(l => l.CreatedAt).ThenBy(l => l.Id).ToListAsync(ct)).ToLookup(l => l.InvoiceId);
@@ -196,20 +205,20 @@ public sealed class FeeService(IAppDbContext db, ITenantContext tenant, SchoolFe
                 if (invoice.Paid > 0)
                 {
                     // Left alone: it is only mentioned when the structure would now give it different lines.
-                    var (wouldBe, wouldDrop) = RefreshLines(invoice.Id, levelLines, items, lines);
-                    if (wouldDrop || levelLines.Count == 0 || !SameLines(wouldBe, lines))
+                    var (wouldBe, wouldDrop) = RefreshLines(invoice.Id, levelLines, items, lines, Extras(e.StudentId));
+                    if (wouldDrop || (levelLines.Count == 0 && !extraCharges[e.StudentId].Any()) || !SameLines(wouldBe, lines))
                     {
                         withPayments.Add(invoice.Id);
                         named.Add(new GeneratedInvoiceRefDto(invoice.Id, invoice.Number, e.Name));
                     }
                     continue;
                 }
-                var (kept, dropped) = RefreshLines(invoice.Id, levelLines, items, lines);
+                var (kept, dropped) = RefreshLines(invoice.Id, levelLines, items, lines, Extras(e.StudentId));
                 foreach (var l in lines) db.InvoiceLines.Remove(l);
                 foreach (var l in kept) db.InvoiceLines.Add(l);
                 var total = Math.Max(0, kept.Sum(l => l.AmountMinor));
                 var instalments = allInstalments[invoice.Id].ToList();
-                var needsReview = dropped || levelLines.Count == 0;
+                var needsReview = dropped || (levelLines.Count == 0 && !extraCharges[e.StudentId].Any());
                 if (instalments.Count > 0 && instalments.Sum(x => x.AmountMinor) != total)
                 {
                     foreach (var x in instalments) db.Instalments.Remove(x);
@@ -228,14 +237,14 @@ public sealed class FeeService(IAppDbContext db, ITenantContext tenant, SchoolFe
                 touched.Add(invoice);
                 continue;
             }
-            if (levelLines.Count == 0) { skipped++; continue; }
+            if (levelLines.Count == 0 && !extraCharges[e.StudentId].Any()) { skipped++; continue; }
             var number = await db.NextDocumentNumberAsync(DocumentCounter.SchoolInvoice, ct);
             var created1 = new StudentInvoice
             {
                 TenantId = TenantId, EnrolmentId = e.Enrolment, TermId = term.Id, DueDate = dueDefault,
                 Number = $"INV-{session.StartDate.Year}-{number:D5}",
             };
-            var (newLines, _) = RefreshLines(created1.Id, levelLines, items, []);
+            var (newLines, _) = RefreshLines(created1.Id, levelLines, items, [], Extras(e.StudentId));
             db.StudentInvoices.Add(created1);
             foreach (var l in newLines) db.InvoiceLines.Add(l);
             created1.Total = Math.Max(0, newLines.Sum(l => l.AmountMinor));
@@ -264,19 +273,23 @@ public sealed class FeeService(IAppDbContext db, ITenantContext tenant, SchoolFe
     /// The lines an invoice should have: every required item of the structure, the optional items already chosen (still in the structure),
     /// and the existing discounts while the total stays at zero or more. Percent discounts are worked out again from the current tuition
     /// lines (<see cref="PercentOf"/>); amount discounts keep their value. <c>Dropped</c> is true when a discount no longer fits and was left out.
+    /// The student's extra charges for the term (transport, hostel, library fines: <see cref="FeeExtras"/>) follow the structure lines.
     /// </summary>
-    private (List<InvoiceLine> Lines, bool Dropped) RefreshLines(Guid invoiceId, List<FeeStructureLine> structure, Dictionary<Guid, FeeItem> items, List<InvoiceLine> current)
+    private (List<InvoiceLine> Lines, bool Dropped) RefreshLines(Guid invoiceId, List<FeeStructureLine> structure, Dictionary<Guid, FeeItem> items, List<InvoiceLine> current,
+        IReadOnlyList<(Guid ItemId, ExtraCharge Charge)> extra)
     {
         var chosen = current.Where(l => l.FeeItemId is not null).Select(l => l.FeeItemId!.Value).ToHashSet();
         var result = new List<InvoiceLine>();
         foreach (var s in structure.OrderBy(s => items[s.FeeItemId].Name))
         {
             var item = items[s.FeeItemId];
+            if (item.Kind != FeeItemKind.Standard) continue; // never in a structure; charged per student below
             if (item.IsOptional && !chosen.Contains(item.Id)) continue;
             result.Add(NewLine(invoiceId, item.Id, item.Name, s.AmountMinor));
         }
-        var running = result.Sum(l => l.AmountMinor);
         var tuition = result.Where(l => l.FeeItemId is { } f && IsTuition(items[f])).Sum(l => l.AmountMinor);
+        foreach (var (itemId, charge) in extra) result.Add(NewLine(invoiceId, itemId, charge.Description, charge.AmountMinor));
+        var running = result.Sum(l => l.AmountMinor);
         var dropped = false;
         foreach (var d in current.Where(l => l.FeeItemId is null))
         {
@@ -309,6 +322,72 @@ public sealed class FeeService(IAppDbContext db, ITenantContext tenant, SchoolFe
     }
 
     internal static long GenerateLockKey(Guid tenantId) => BitConverter.ToInt64(tenantId.ToByteArray(), 0) ^ 0x46454547;
+
+    // ---------- Extra charges (transport, hostel, library fines) ----------
+
+    /// <summary>
+    /// The SchoolLink-managed fee item of each kind asked for, created on first use. Call it under the fee lock (generate and
+    /// <see cref="SyncExtrasAsync"/> do), so two requests never create the same kind twice. A school item that already has the name
+    /// gets a numbered one.
+    /// </summary>
+    private async Task<Dictionary<FeeItemKind, Guid>> ManagedItemsAsync(IEnumerable<FeeItemKind> kinds, CancellationToken ct)
+    {
+        var wanted = kinds.Distinct().ToList();
+        var found = await db.FeeItems.Where(i => wanted.Contains(i.Kind)).ToDictionaryAsync(i => i.Kind, i => i.Id, ct);
+        var added = false;
+        foreach (var kind in wanted.Where(k => !found.ContainsKey(k)))
+        {
+            var name = FeeExtras.ItemName(kind);
+            var taken = await db.FeeItems.Where(i => i.Name.ToLower().StartsWith(name.ToLower())).Select(i => i.Name.ToLower()).ToListAsync(ct);
+            for (var n = 2; taken.Contains(name.ToLower()); n++) name = $"{FeeExtras.ItemName(kind)} {n}";
+            var item = new FeeItem { TenantId = TenantId, Name = name, Kind = kind };
+            db.FeeItems.Add(item);
+            found[kind] = item.Id;
+            added = true;
+        }
+        if (added) await db.SaveChangesAsync(ct);
+        return found;
+    }
+
+    /// <summary>
+    /// Puts the student's current extra charges for the term on their invoice for that term (when there is one and it isn't cancelled):
+    /// the managed lines are replaced by what <see cref="FeeExtras"/> says now. Runs under the fee lock, inside the caller's transaction
+    /// when there is one. A charge removed after the parent paid can leave the invoice paid above its total: it is flagged for review.
+    /// With no invoice yet, the charges go on when the bursar generates the term's invoices.
+    /// </summary>
+    public async Task SyncExtrasAsync(Guid studentId, Guid termId, CancellationToken ct)
+    {
+        var owned = db.Database.CurrentTransaction is null;
+        await using var tx = owned ? await db.Database.BeginTransactionAsync(ct) : null;
+        await db.LockAsync(GenerateLockKey(TenantId), ct);
+
+        var invoice = await (from i in db.StudentInvoices
+                             join e in db.Enrolments on i.EnrolmentId equals e.Id
+                             where e.StudentId == studentId && i.TermId == termId
+                             select i).FirstOrDefaultAsync(ct);
+        if (invoice is not null && invoice.Status != InvoiceStatus.Cancelled)
+        {
+            var charges = (await extras.ForTermAsync(termId, [studentId], ct))[studentId].ToList();
+            var kindItems = await ManagedItemsAsync(charges.Select(c => c.Kind), ct);
+            var managedIds = await db.FeeItems.Where(i => i.Kind != FeeItemKind.Standard).Select(i => i.Id).ToListAsync(ct);
+            var current = await db.InvoiceLines.Where(l => l.InvoiceId == invoice.Id && l.FeeItemId != null && managedIds.Contains(l.FeeItemId.Value)).ToListAsync(ct);
+            var wanted = charges.Select(c => NewLine(invoice.Id, kindItems[c.Kind], c.Description, c.AmountMinor)).ToList();
+            if (!SameLines(current, wanted))
+            {
+                db.InvoiceLines.RemoveRange(current);
+                db.InvoiceLines.AddRange(wanted);
+                await db.SaveChangesAsync(ct);
+                await DropStaleInstalmentsAsync(invoice.Id, ct);
+                await RecalculateAsync(invoice.Id, ct);
+                if (invoice.Paid > invoice.Total && !invoice.NeedsReview)
+                {
+                    invoice.NeedsReview = true;
+                    await db.SaveChangesAsync(ct);
+                }
+            }
+        }
+        if (tx is not null) await tx.CommitAsync(ct);
+    }
 
     // ---------- One invoice ----------
 

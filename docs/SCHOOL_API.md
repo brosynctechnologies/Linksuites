@@ -91,6 +91,10 @@ request is scoped to that school. One request serves one school.
 | GET | `/api/parent/children/{studentId}/exam-timetable` | Published exam sittings of the child's class. `PortalExamTimetableDto`. Unpublished periods are left out; with nothing published (or no class this session) it is 200 `{ periods: [] }`. Another family's child is 404 "Child was not found." |
 | GET | `/api/parent/children/{studentId}/assignments` | Homework of the child's own class (wave 4): `ParentAssignmentDto[] { id, subject, title, instructions, dueAt, maxMarks, submitted, late, submittedAt, sentByParent, body, fileName, fileUrl, mark, feedback, canSubmit }`. `mark` is the teacher's mark, not the scaled score; `feedback` is the teacher's comment; `fileUrl` is a short-lived signed link. `canSubmit` is true when the child's level has no student logins and the work is not marked (or was reopened). |
 | POST | `/api/parent/children/{studentId}/assignments/{id}/submit` | Wave 4: the parent sends the work for a child whose level has no student logins. multipart `body` and/or `file` (PDF, JPEG, PNG or WebP, at most 5 MB, stored under `private/school/...`). Late when sent after `dueAt`. 403 "Your child sends this work from their own student account." for a level with logins; 409 `submission_marked` once marked until reopened; 404 "This assignment was not found." for another class or school; 404 "Child was not found." for another family's child. |
+| GET | `/api/parent/children/{studentId}/transport` | Wave 4: the child's route this term, or `null`: `{ termName, route, stop, pickupTime, dropOffTime, bus, plateNo, driverName, driverPhone, feeMinor }`. |
+| GET | `/api/parent/children/{studentId}/hostel` | Wave 4: `{ termName, hostel, room, bed, feeMinor, exeats: ExeatDto[] }`; the bed fields are null for a day student. |
+| POST | `/api/parent/children/{studentId}/exeats` | Wave 4: `{ leaveAt, returnAt, reason }` asks for an exeat for a boarder (the same rules as staff); the house masters decide. POST `/exeats/{id}/cancel` withdraws a pending one (409 `exeat_decided` once decided). |
+| GET | `/api/parent/children/{studentId}/library` | Wave 4: the child's open loans and last 30 returns: `[{ title, author, loanedOn, dueOn, returnedOn, daysOverdue, fineMinor, fineNote }]`. |
 | GET | `/api/parent/children/{studentId}/subject-attendance?termId=` | Wave 4: attendance per subject for the term (current by default): `StudentSubjectAttendanceDto { enabled, termId, termName, subjects: [{ classSubjectId, subject, subjectCode, lessons, present, absent, late, percent }] }`. `subjects` is empty while the school has subject attendance off. A term of a session the child wasn't enrolled in is 404. |
 | GET | `/api/parent/children/{studentId}/invoices` | Invoices (kobo in `total` / `paid` / `balance`). Succeeded payments only. |
 | POST | `/api/parent/children/{studentId}/invoices/{invoiceId}/pay` | `{ amountMinor }` → `{ authorizationUrl, reference }`. Return URL is `/parent/pay/return?reference=`. |
@@ -290,6 +294,68 @@ Money is kobo. Invoice `status`: `Unpaid`, `PartlyPaid`, `Paid`, `Cancelled`. Pa
 | POST | `/api/school/threads/{id}/messages/image` | same | multipart `file` + optional `body`. |
 
 Announcement `audience`: `School`, `Levels`, `Classes`, `Staff`. Staff announcements never appear in the parent or student portals.
+
+## Staff — library, transport, hostel and payroll (wave 4)
+
+**Duties.** Leadership gives a member duties on top of their role: `PUT /api/school/staff/{membershipId}/duties { isLibrarian, isHouseMaster }` (leadership only). `StaffDto` and `GET /api/school/staff/me` carry `isLibrarian` and `isHouseMaster`. Leadership counts as both.
+
+**Charges on invoices.** Transport, hostel and library fines are charged per student under three SchoolLink-managed fee items (`FeeItemDto.kind`: `Transport`, `Hostel`, `LibraryFine`; the school's own are `Standard`), created on first use. They can be renamed but not deleted (409 `fee_item_managed`), made optional or put in a fee structure (400 `lines`). The student's charges for a term are added when invoices are generated or refreshed, and straight away to an existing invoice of that term when the assignment, allocation or fine changes (a cancelled invoice is left alone). A charge removed after payments that leaves the invoice paid above its total flags it `needsReview`. A student with only managed charges (no structure for the level) still gets an invoice.
+
+### Library
+
+| Method | Path | Who | Purpose |
+|---|---|---|---|
+| GET / POST | `/api/school/library/books?q=` | librarian + leadership | List `LibraryBookDto { id, title, author, isbn, category, copies, available, onLoan }` (search on title, author, ISBN or accession number; 500 at most). POST `{ title, author?, isbn?, category?, copies?, accessionNos? }` adds the book with `copies` unnumbered copies (1–100, default 1) or one copy per accession number → `LibraryBookDetailDto`. |
+| GET / PUT / DELETE | `/api/school/library/books/{id}` | same | `LibraryBookDetailDto { id, title, author, isbn, category, copies: [{ id, accessionNo, withdrawn, loanId, borrower, dueOn }] }`. PUT the details. DELETE is 409 `book_has_loans` once any copy has been lent (withdraw copies instead). |
+| POST | `/api/school/library/books/{id}/copies` | same | `{ accessionNo? }` adds a copy. |
+| PUT | `/api/school/library/copies/{id}` | same | `{ accessionNo?, withdrawn }`. Accession numbers are unique in the school, ignoring case (409 `duplicate_accession_no`). Withdrawing a copy on loan is 409 `copy_on_loan`. |
+| GET | `/api/school/library/borrowers?q=` | same | Up to 20 active students and staff matching the name, admission or staff number (2 characters or more): `{ kind: Student\|Staff, id, name, detail }`. |
+| GET / POST | `/api/school/library/loans?status=open\|overdue\|returned\|all&studentId=` | same | `LibraryLoanDto { id, copyId, bookId, title, accessionNo, borrowerKind, studentId, staffId, borrower, className, loanedOn, dueOn, returnedOn, daysOverdue, fineMinor, fineNote, reminders }` (300 at most). POST `{ copyId, studentId? \| staffId?, dueOn? }` (exactly one borrower; due defaults to 14 days, not in the past, within a year). A copy has one open loan: lending it again, even at the same moment, is 409 `copy_on_loan`; a withdrawn copy is 409 `copy_withdrawn`. |
+| POST | `/api/school/library/loans/{id}/return` | same | `{ fineMinor?, fineNote? }` marks it returned today, with an optional fine (students only). A second return is 409 `loan_returned`. |
+| PUT | `/api/school/library/loans/{id}/fine` | same | `{ fineMinor, note? }` sets, changes or (0) removes the fine on a student's loan: up to ₦1,000,000. It goes on the invoice for the current term (the term it was first charged in, on a change) as "Library fine: {title}". Staff loans: 400. |
+
+Everyone else gets 403 "Only the librarian or the principal can use the library." before anything is looked up. Overdue reminders: from 08:00 Lagos the school job emails the primary guardian with an email (`school.library_overdue`, listing the overdue titles) and notifies every linked parent account in the app, per student; each loan at most every `reminderEveryDays` (the fee reminder setting) and 6 times.
+
+### Transport (leadership)
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET / POST | `/api/school/transport/buses` | `SchoolBusDto { id, name, plateNo, capacity, driverName, driverPhone }`. POST/PUT `{ name, plateNo?, capacity (1–200), driverName?, driverPhone? }`. PUT `/{id}` is 400 `capacity` when a route on the bus already has more students this term; DELETE `/{id}` leaves its routes without a bus. |
+| GET / POST | `/api/school/transport/routes?termId=` | `TransportRouteDto { id, name, description, feeMinor, busId, busName, capacity, termId, assigned, stops: [{ id, name, order, pickupTime, dropOffTime, students }] }` (counts for the term, current by default). POST/PUT `{ name, description?, feeMinor (per term, 0 for none), busId?, stops: [{ id?, name, pickupTime?, dropOffTime? }] }`: stops in order, 1–60, times "HH:mm"; a stop left out is removed (409 `stop_in_use` while students use it). Route names are unique (409 `duplicate_route`). A changed fee is put on this term's invoices of the route's students. DELETE `/{id}` is 409 `route_in_use` once students were assigned. |
+| GET | `/api/school/transport/routes/{id}/manifest.pdf?date=` | The day's manifest (today by default) for the term containing the date: route, bus, driver, and each stop in order with its students, class, primary guardian phone and AM/PM tick boxes. |
+| GET | `/api/school/transport/assignments?termId=&routeId=` | `[{ studentId, studentName, admissionNo, className, termId, routeId, routeName, stopId, stopName }]`. |
+| PUT / DELETE | `/api/school/transport/assignments/{studentId}` | PUT `{ termId?, routeId, stopId }` puts the student on (or moves them to) a route and stop for the term; the route fee goes on their invoice as "Transport: {route}". 409 `route_full` when the bus has no seat left: assignments run under one per-school lock, so two at once can't overfill a bus. 400 when the student has no class in that session or the stop isn't on the route. DELETE `?termId=` takes them off and the charge leaves the invoice. |
+
+Teachers and the bursar get 403 (admin policy).
+
+### Hostel
+
+| Method | Path | Who | Purpose |
+|---|---|---|---|
+| GET / POST | `/api/school/hostels?termId=` | leadership | `HostelDto { id, name, gender, feeMinor, termId, rooms, beds, occupied }`. POST/PUT `{ name, gender?, feeMinor (per term, 0 for none) }`; names unique (409 `duplicate_hostel`). A changed fee is put on this term's invoices of its boarders. |
+| GET / PUT / DELETE | `/api/school/hostels/{id}?termId=` | leadership | `HostelDetailDto { id, name, gender, feeMinor, termId, rooms: [{ id, name, beds: [{ id, label, studentId, studentName, className }] }] }`. DELETE is 409 `hostel_in_use` while any of its beds has an allocation in any term. |
+| POST | `/api/school/hostels/{id}/rooms` | leadership | `{ name, beds (1–50) }` adds a room with beds labelled 1, 2, 3… (409 `duplicate_room`). DELETE `/api/school/hostel-rooms/{id}` (409 `room_in_use`). |
+| POST / DELETE | `/api/school/hostel-rooms/{id}/beds` · `/api/school/hostel-beds/{id}` | leadership | Add a bed `{ label }` (409 `duplicate_bed`); delete one with no allocation in any term (409 `bed_in_use`). |
+| PUT / DELETE | `/api/school/hostel-beds/{id}/allocation` | leadership | PUT `{ studentId, termId? }` gives the student the bed for the term (current by default), moving them from another bed that term; the hostel fee goes on their invoice as "Hostel: {name}". A taken bed is 409 `bed_taken`. Allocations run under a per-school lock with unique indexes (bed + term, student + term) behind it, so two at once can't double-book. DELETE `?termId=` frees the bed and the charge leaves the invoice. |
+| GET | `/api/school/hostels/boarders?q=` | house master + leadership | Up to 20 students with a bed this term: `{ studentId, name, detail }`. |
+| GET / POST | `/api/school/exeats?status=Pending\|Approved\|Declined\|Cancelled\|all` | house master + leadership | `ExeatDto { id, studentId, studentName, className, hostel, leaveAt, returnAt, reason, status, requestedBy, byParent, decidedBy, decidedAt, decisionNote, createdAt }` (300 at most). POST `{ studentId, leaveAt, returnAt, reason }` raises one for a boarder. Times are instants; leaving no more than a day ago, back after leaving and within 31 days; boarders only (400 `studentId`). |
+| POST | `/api/school/exeats/{id}/decision` | house master + leadership | `{ approve, note? }` (a note is needed to decline). A conditional update: a decided or withdrawn request is 409 `exeat_decided`. The parents are told: email to the primary guardian with an email (`school.exeat_decision`) and in-app to every linked parent account. |
+
+Anyone else gets 403 "Only a house master or the principal can handle exeat requests." on the exeat routes, before anything is looked up. A parent's new request notifies the house masters and leadership in the app (`school.exeat_request`).
+
+### Payroll (the proprietor and the bursar)
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/school/payroll/salaries` | Every active member: `StaffSalaryDto { staffId, name, jobTitle, staffNo, hasSalary, basicMinor, allowances: [{ name, amountMinor }], deductions: [...], grossMinor, netMinor, bankName, accountNumber, accountName }` (monthly, kobo). |
+| PUT / DELETE | `/api/school/payroll/salaries/{staffId}` | PUT `{ basicMinor, allowances, deductions, bankName?, accountNumber?, accountName? }`: at most 20 lines each, amounts above 0, deductions no more than gross, a 10-digit account number. DELETE takes the member off future runs. |
+| GET / POST | `/api/school/payroll/runs` | `PayrollRunDto { id, year, month, label, status: Draft\|Finalised, staff, grossMinor, deductionsMinor, netMinor, finalisedAt }`. POST `{ year, month }` (up to next month) builds a draft with a payslip copied from each active member's salary; one run per month (409 `duplicate_payroll_run`). |
+| GET / DELETE | `/api/school/payroll/runs/{id}` | `PayrollRunDetailDto` (the run plus `payslips: PayslipDto[]`). DELETE removes a draft. |
+| POST | `/api/school/payroll/runs/{id}/refresh` · `/finalise` | Refresh rebuilds a draft from the salaries now. Finalise locks it: it records the gross as an expense (category `Payroll`, dated the month's last day or today, which the expenses list and the finance summary include and which can't be edited or deleted: 409 `payroll_expense`), and makes the payslips visible to their staff. After that refresh, delete and finalise are 409 `payroll_finalised`; salary changes never change its payslips. |
+| GET | `/api/school/payroll/runs/{id}/bank-schedule.csv` | Finalised runs only (409 `payroll_not_finalised`): `staff number,name,bank,account number,account name,amount,narration`, one row per payslip with net pay, amount in naira. No money is sent. |
+| GET | `/api/school/payroll/payslips/{id}.pdf` | A payslip on A5 (a draft's says DRAFT). |
+
+The principal (Admin) and teachers get 403 "You need the Owner or Accountant role for this." Every member reads their own: `GET /api/school/my-payslips` (`PayslipDto[]` from finalised runs) and `GET /api/school/my-payslips/{id}.pdf` (anyone else's, or a draft's, is 404). Salaries and payslips are not written to the audit log.
 
 ## Imports (Excel and CSV)
 

@@ -24,6 +24,12 @@ public interface ISchoolPdf
 
     /// <summary>One fee receipt on an A5 page; a reversed payment is printed with the reversal note.</summary>
     Task<byte[]> ReceiptAsync(ReceiptData receipt, CancellationToken ct);
+
+    /// <summary>One route's day manifest on A4: each stop in order with the students to pick up and a tick column.</summary>
+    Task<byte[]> ManifestAsync(ManifestData manifest, CancellationToken ct);
+
+    /// <summary>One payslip on A5: earnings, deductions and net pay.</summary>
+    Task<byte[]> PayslipAsync(PayslipData payslip, CancellationToken ct);
 }
 
 /// <summary>Gathers the cards of a class or of chosen students: leadership and the bursar. Photos are read from private storage here, never linked.</summary>

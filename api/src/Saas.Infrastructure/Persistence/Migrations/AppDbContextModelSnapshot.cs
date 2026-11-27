@@ -11415,6 +11415,56 @@ namespace Saas.Infrastructure.Persistence.Migrations
                     b.ToTable("bank_questions", (string)null);
                 });
 
+            modelBuilder.Entity("Saas.Domain.School.BedAllocation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("BedId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("bed_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("student_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("TermId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("term_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_bed_allocations");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_bed_allocations_tenant_id");
+
+                    b.HasIndex("TermId")
+                        .HasDatabaseName("ix_bed_allocations_term_id");
+
+                    b.HasIndex("BedId", "TermId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_bed_allocations_bed_id_term_id");
+
+                    b.HasIndex("StudentId", "TermId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_bed_allocations_student_id_term_id");
+
+                    b.ToTable("bed_allocations", (string)null);
+                });
+
             modelBuilder.Entity("Saas.Domain.School.BrainTeaser", b =>
                 {
                     b.Property<Guid>("Id")
@@ -12205,6 +12255,81 @@ namespace Saas.Infrastructure.Persistence.Migrations
                     b.ToTable("exam_sittings", (string)null);
                 });
 
+            modelBuilder.Entity("Saas.Domain.School.ExeatRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("ByParent")
+                        .HasColumnType("boolean")
+                        .HasColumnName("by_parent");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("DecidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("decided_at");
+
+                    b.Property<Guid?>("DecidedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("decided_by_user_id");
+
+                    b.Property<string>("DecisionNote")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("decision_note");
+
+                    b.Property<DateTimeOffset>("LeaveAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("leave_at");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid>("RequestedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("requested_by_user_id");
+
+                    b.Property<DateTimeOffset>("ReturnAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("return_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("student_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_exeat_requests");
+
+                    b.HasIndex("StudentId")
+                        .HasDatabaseName("ix_exeat_requests_student_id");
+
+                    b.HasIndex("TenantId", "Status", "LeaveAt")
+                        .HasDatabaseName("ix_exeat_requests_tenant_id_status_leave_at");
+
+                    b.ToTable("exeat_requests", (string)null);
+                });
+
             modelBuilder.Entity("Saas.Domain.School.FeeItem", b =>
                 {
                     b.Property<Guid>("Id")
@@ -12218,6 +12343,12 @@ namespace Saas.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsOptional")
                         .HasColumnType("boolean")
                         .HasColumnName("is_optional");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)")
+                        .HasColumnName("kind");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -12235,6 +12366,11 @@ namespace Saas.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_fee_items");
+
+                    b.HasIndex("TenantId", "Kind")
+                        .IsUnique()
+                        .HasDatabaseName("ix_fee_items_managed_kind")
+                        .HasFilter("kind <> 'Standard'");
 
                     b.HasIndex("TenantId", "Name")
                         .IsUnique()
@@ -12631,6 +12767,129 @@ namespace Saas.Infrastructure.Persistence.Migrations
                     b.ToTable("guardian_invites", (string)null);
                 });
 
+            modelBuilder.Entity("Saas.Domain.School.Hostel", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<long>("FeeMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("fee_minor");
+
+                    b.Property<string>("Gender")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("gender");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("name");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_hostels");
+
+                    b.HasIndex("TenantId", "Name")
+                        .IsUnique()
+                        .HasDatabaseName("ix_hostels_tenant_id_name");
+
+                    b.ToTable("hostels", (string)null);
+                });
+
+            modelBuilder.Entity("Saas.Domain.School.HostelBed", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("label");
+
+                    b.Property<Guid>("RoomId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("room_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_hostel_beds");
+
+                    b.HasIndex("RoomId")
+                        .HasDatabaseName("ix_hostel_beds_room_id");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_hostel_beds_tenant_id");
+
+                    b.ToTable("hostel_beds", (string)null);
+                });
+
+            modelBuilder.Entity("Saas.Domain.School.HostelRoom", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("HostelId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("hostel_id");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("name");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_hostel_rooms");
+
+                    b.HasIndex("HostelId")
+                        .HasDatabaseName("ix_hostel_rooms_hostel_id");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_hostel_rooms_tenant_id");
+
+                    b.ToTable("hostel_rooms", (string)null);
+                });
+
             modelBuilder.Entity("Saas.Domain.School.ImportBatch", b =>
                 {
                     b.Property<Guid>("Id")
@@ -13009,6 +13268,199 @@ namespace Saas.Infrastructure.Persistence.Migrations
                     b.ToTable("levels", (string)null);
                 });
 
+            modelBuilder.Entity("Saas.Domain.School.LibraryBook", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Author")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("author");
+
+                    b.Property<string>("Category")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("category");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Isbn")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("isbn");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("title");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_library_books");
+
+                    b.HasIndex("TenantId", "Title")
+                        .HasDatabaseName("ix_library_books_tenant_id_title");
+
+                    b.ToTable("library_books", (string)null);
+                });
+
+            modelBuilder.Entity("Saas.Domain.School.LibraryCopy", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("AccessionNo")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("accession_no");
+
+                    b.Property<Guid>("BookId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("book_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<bool>("Withdrawn")
+                        .HasColumnType("boolean")
+                        .HasColumnName("withdrawn");
+
+                    b.HasKey("Id")
+                        .HasName("pk_library_copies");
+
+                    b.HasIndex("BookId")
+                        .HasDatabaseName("ix_library_copies_book_id");
+
+                    b.HasIndex("TenantId", "AccessionNo")
+                        .IsUnique()
+                        .HasDatabaseName("ix_library_copies_tenant_id_accession_no")
+                        .HasFilter("accession_no is not null");
+
+                    b.ToTable("library_copies", (string)null);
+                });
+
+            modelBuilder.Entity("Saas.Domain.School.LibraryLoan", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("BorrowerKind")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("borrower_kind");
+
+                    b.Property<Guid>("CopyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("copy_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateOnly>("DueOn")
+                        .HasColumnType("date")
+                        .HasColumnName("due_on");
+
+                    b.Property<long?>("FineMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("fine_minor");
+
+                    b.Property<string>("FineNote")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("fine_note");
+
+                    b.Property<Guid?>("FineTermId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("fine_term_id");
+
+                    b.Property<DateOnly?>("LastReminderOn")
+                        .HasColumnType("date")
+                        .HasColumnName("last_reminder_on");
+
+                    b.Property<Guid?>("LentByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("lent_by_user_id");
+
+                    b.Property<DateOnly>("LoanedOn")
+                        .HasColumnType("date")
+                        .HasColumnName("loaned_on");
+
+                    b.Property<int>("Reminders")
+                        .HasColumnType("integer")
+                        .HasColumnName("reminders");
+
+                    b.Property<Guid?>("ReturnedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("returned_by_user_id");
+
+                    b.Property<DateOnly?>("ReturnedOn")
+                        .HasColumnType("date")
+                        .HasColumnName("returned_on");
+
+                    b.Property<Guid?>("StaffId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("staff_id");
+
+                    b.Property<Guid?>("StudentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("student_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_library_loans");
+
+                    b.HasIndex("CopyId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_library_loans_open_copy")
+                        .HasFilter("returned_on is null");
+
+                    b.HasIndex("FineTermId")
+                        .HasDatabaseName("ix_library_loans_fine_term_id");
+
+                    b.HasIndex("StaffId")
+                        .HasDatabaseName("ix_library_loans_staff_id");
+
+                    b.HasIndex("StudentId")
+                        .HasDatabaseName("ix_library_loans_student_id");
+
+                    b.HasIndex("TenantId", "ReturnedOn", "DueOn")
+                        .HasDatabaseName("ix_library_loans_tenant_id_returned_on_due_on");
+
+                    b.ToTable("library_loans", (string)null);
+                });
+
             modelBuilder.Entity("Saas.Domain.School.Message", b =>
                 {
                     b.Property<Guid>("Id")
@@ -13129,6 +13581,160 @@ namespace Saas.Infrastructure.Persistence.Migrations
                     b.ToTable("message_threads", (string)null);
                 });
 
+            modelBuilder.Entity("Saas.Domain.School.PayrollRun", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("ExpenseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("expense_id");
+
+                    b.Property<DateTimeOffset?>("FinalisedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("finalised_at");
+
+                    b.Property<Guid?>("FinalisedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("finalised_by_user_id");
+
+                    b.Property<int>("Month")
+                        .HasColumnType("integer")
+                        .HasColumnName("month");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<int>("Year")
+                        .HasColumnType("integer")
+                        .HasColumnName("year");
+
+                    b.HasKey("Id")
+                        .HasName("pk_payroll_runs");
+
+                    b.HasIndex("TenantId", "Year", "Month")
+                        .IsUnique()
+                        .HasDatabaseName("ix_payroll_runs_tenant_id_year_month");
+
+                    b.ToTable("payroll_runs", (string)null);
+                });
+
+            modelBuilder.Entity("Saas.Domain.School.Payslip", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("AccountName")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("account_name");
+
+                    b.Property<string>("AccountNumber")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("account_number");
+
+                    b.Property<string>("AllowancesJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("allowances_json");
+
+                    b.Property<string>("BankName")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("bank_name");
+
+                    b.Property<long>("BasicMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("basic_minor");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("DeductionsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("deductions_json");
+
+                    b.Property<long>("DeductionsMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("deductions_minor");
+
+                    b.Property<long>("GrossMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("gross_minor");
+
+                    b.Property<string>("JobTitle")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("job_title");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.Property<long>("NetMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("net_minor");
+
+                    b.Property<Guid>("RunId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("run_id");
+
+                    b.Property<Guid>("StaffId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("staff_id");
+
+                    b.Property<string>("StaffNo")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("staff_no");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_payslips");
+
+                    b.HasIndex("StaffId")
+                        .HasDatabaseName("ix_payslips_staff_id");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_payslips_tenant_id");
+
+                    b.HasIndex("RunId", "StaffId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_payslips_run_id_staff_id");
+
+                    b.ToTable("payslips", (string)null);
+                });
+
             modelBuilder.Entity("Saas.Domain.School.ReportCardBundle", b =>
                 {
                     b.Property<Guid>("Id")
@@ -13234,6 +13840,58 @@ namespace Saas.Infrastructure.Persistence.Migrations
                     b.ToTable("results_notices", (string)null);
                 });
 
+            modelBuilder.Entity("Saas.Domain.School.SchoolBus", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("Capacity")
+                        .HasColumnType("integer")
+                        .HasColumnName("capacity");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("DriverName")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("driver_name");
+
+                    b.Property<string>("DriverPhone")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("driver_phone");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("PlateNo")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("plate_no");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_school_buses");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_school_buses_tenant_id");
+
+                    b.ToTable("school_buses", (string)null);
+                });
+
             modelBuilder.Entity("Saas.Domain.School.SchoolClass", b =>
                 {
                     b.Property<Guid>("Id")
@@ -13328,6 +13986,10 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(300)")
                         .HasColumnName("note");
 
+                    b.Property<Guid?>("PayrollRunId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("payroll_run_id");
+
                     b.Property<string>("ReceiptKey")
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)")
@@ -13347,6 +14009,11 @@ namespace Saas.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_school_expenses");
+
+                    b.HasIndex("PayrollRunId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_school_expenses_payroll_run_id")
+                        .HasFilter("payroll_run_id is not null");
 
                     b.HasIndex("TenantId", "Date")
                         .HasDatabaseName("ix_school_expenses_tenant_id_date");
@@ -13546,6 +14213,14 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<bool>("IsHouseMaster")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_house_master");
+
+                    b.Property<bool>("IsLibrarian")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_librarian");
+
                     b.Property<string>("JobTitle")
                         .IsRequired()
                         .HasMaxLength(80)
@@ -13591,6 +14266,70 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasFilter("staff_no is not null");
 
                     b.ToTable("staff_profiles", (string)null);
+                });
+
+            modelBuilder.Entity("Saas.Domain.School.StaffSalary", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("AccountName")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("account_name");
+
+                    b.Property<string>("AccountNumber")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("account_number");
+
+                    b.Property<string>("AllowancesJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("allowances_json");
+
+                    b.Property<string>("BankName")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("bank_name");
+
+                    b.Property<long>("BasicMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("basic_minor");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("DeductionsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("deductions_json");
+
+                    b.Property<Guid>("StaffId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("staff_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_staff_salaries");
+
+                    b.HasIndex("StaffId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_staff_salaries_staff_id");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_staff_salaries_tenant_id");
+
+                    b.ToTable("staff_salaries", (string)null);
                 });
 
             modelBuilder.Entity("Saas.Domain.School.Student", b =>
@@ -14464,6 +15203,164 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_trait_ratings_enrolment_id_term_id_criterion_id");
 
                     b.ToTable("trait_ratings", (string)null);
+                });
+
+            modelBuilder.Entity("Saas.Domain.School.TransportAssignment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("RouteId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("route_id");
+
+                    b.Property<Guid>("StopId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("stop_id");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("student_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("TermId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("term_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_transport_assignments");
+
+                    b.HasIndex("StopId")
+                        .HasDatabaseName("ix_transport_assignments_stop_id");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_transport_assignments_tenant_id");
+
+                    b.HasIndex("TermId")
+                        .HasDatabaseName("ix_transport_assignments_term_id");
+
+                    b.HasIndex("RouteId", "TermId")
+                        .HasDatabaseName("ix_transport_assignments_route_id_term_id");
+
+                    b.HasIndex("StudentId", "TermId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_transport_assignments_student_id_term_id");
+
+                    b.ToTable("transport_assignments", (string)null);
+                });
+
+            modelBuilder.Entity("Saas.Domain.School.TransportRoute", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("BusId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("bus_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("description");
+
+                    b.Property<long>("FeeMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("fee_minor");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("name");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_transport_routes");
+
+                    b.HasIndex("BusId")
+                        .HasDatabaseName("ix_transport_routes_bus_id");
+
+                    b.HasIndex("TenantId", "Name")
+                        .IsUnique()
+                        .HasDatabaseName("ix_transport_routes_tenant_id_name");
+
+                    b.ToTable("transport_routes", (string)null);
+                });
+
+            modelBuilder.Entity("Saas.Domain.School.TransportStop", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<TimeOnly?>("DropOffTime")
+                        .HasColumnType("time without time zone")
+                        .HasColumnName("drop_off_time");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("name");
+
+                    b.Property<int>("Order")
+                        .HasColumnType("integer")
+                        .HasColumnName("order");
+
+                    b.Property<TimeOnly?>("PickupTime")
+                        .HasColumnType("time without time zone")
+                        .HasColumnName("pickup_time");
+
+                    b.Property<Guid>("RouteId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("route_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_transport_stops");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_transport_stops_tenant_id");
+
+                    b.HasIndex("RouteId", "Order")
+                        .HasDatabaseName("ix_transport_stops_route_id_order");
+
+                    b.ToTable("transport_stops", (string)null);
                 });
 
             modelBuilder.Entity("Saas.Domain.School.WordList", b =>
@@ -16757,6 +17654,37 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_bank_questions_tenants_tenant_id");
                 });
 
+            modelBuilder.Entity("Saas.Domain.School.BedAllocation", b =>
+                {
+                    b.HasOne("Saas.Domain.School.HostelBed", null)
+                        .WithMany()
+                        .HasForeignKey("BedId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_bed_allocations_hostel_beds_bed_id");
+
+                    b.HasOne("Saas.Domain.School.Student", null)
+                        .WithMany()
+                        .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_bed_allocations_students_student_id");
+
+                    b.HasOne("Saas.Domain.Core.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_bed_allocations_tenants_tenant_id");
+
+                    b.HasOne("Saas.Domain.School.Term", null)
+                        .WithMany()
+                        .HasForeignKey("TermId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_bed_allocations_terms_term_id");
+                });
+
             modelBuilder.Entity("Saas.Domain.School.BrainTeaser", b =>
                 {
                     b.HasOne("Saas.Domain.School.Level", null)
@@ -17069,6 +17997,23 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_exam_sittings_tenants_tenant_id");
                 });
 
+            modelBuilder.Entity("Saas.Domain.School.ExeatRequest", b =>
+                {
+                    b.HasOne("Saas.Domain.School.Student", null)
+                        .WithMany()
+                        .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_exeat_requests_students_student_id");
+
+                    b.HasOne("Saas.Domain.Core.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_exeat_requests_tenants_tenant_id");
+                });
+
             modelBuilder.Entity("Saas.Domain.School.FeeItem", b =>
                 {
                     b.HasOne("Saas.Domain.Core.Tenant", null)
@@ -17187,6 +18132,50 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_guardian_invites_tenants_tenant_id");
                 });
 
+            modelBuilder.Entity("Saas.Domain.School.Hostel", b =>
+                {
+                    b.HasOne("Saas.Domain.Core.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_hostels_tenants_tenant_id");
+                });
+
+            modelBuilder.Entity("Saas.Domain.School.HostelBed", b =>
+                {
+                    b.HasOne("Saas.Domain.School.HostelRoom", null)
+                        .WithMany()
+                        .HasForeignKey("RoomId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_hostel_beds_hostel_rooms_room_id");
+
+                    b.HasOne("Saas.Domain.Core.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_hostel_beds_tenants_tenant_id");
+                });
+
+            modelBuilder.Entity("Saas.Domain.School.HostelRoom", b =>
+                {
+                    b.HasOne("Saas.Domain.School.Hostel", null)
+                        .WithMany()
+                        .HasForeignKey("HostelId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_hostel_rooms_hostels_hostel_id");
+
+                    b.HasOne("Saas.Domain.Core.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_hostel_rooms_tenants_tenant_id");
+                });
+
             modelBuilder.Entity("Saas.Domain.School.ImportBatch", b =>
                 {
                     b.HasOne("Saas.Domain.Core.Tenant", null)
@@ -17277,6 +18266,68 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_levels_tenants_tenant_id");
                 });
 
+            modelBuilder.Entity("Saas.Domain.School.LibraryBook", b =>
+                {
+                    b.HasOne("Saas.Domain.Core.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_library_books_tenants_tenant_id");
+                });
+
+            modelBuilder.Entity("Saas.Domain.School.LibraryCopy", b =>
+                {
+                    b.HasOne("Saas.Domain.School.LibraryBook", null)
+                        .WithMany()
+                        .HasForeignKey("BookId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_library_copies_library_books_book_id");
+
+                    b.HasOne("Saas.Domain.Core.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_library_copies_tenants_tenant_id");
+                });
+
+            modelBuilder.Entity("Saas.Domain.School.LibraryLoan", b =>
+                {
+                    b.HasOne("Saas.Domain.School.LibraryCopy", null)
+                        .WithMany()
+                        .HasForeignKey("CopyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_library_loans_library_copies_copy_id");
+
+                    b.HasOne("Saas.Domain.School.Term", null)
+                        .WithMany()
+                        .HasForeignKey("FineTermId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_library_loans_terms_fine_term_id");
+
+                    b.HasOne("Saas.Domain.School.StaffProfile", null)
+                        .WithMany()
+                        .HasForeignKey("StaffId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_library_loans_staff_profiles_staff_id");
+
+                    b.HasOne("Saas.Domain.School.Student", null)
+                        .WithMany()
+                        .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_library_loans_students_student_id");
+
+                    b.HasOne("Saas.Domain.Core.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_library_loans_tenants_tenant_id");
+                });
+
             modelBuilder.Entity("Saas.Domain.School.Message", b =>
                 {
                     b.HasOne("Saas.Domain.Core.Tenant", null)
@@ -17322,6 +18373,40 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_message_threads_tenants_tenant_id");
+                });
+
+            modelBuilder.Entity("Saas.Domain.School.PayrollRun", b =>
+                {
+                    b.HasOne("Saas.Domain.Core.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_payroll_runs_tenants_tenant_id");
+                });
+
+            modelBuilder.Entity("Saas.Domain.School.Payslip", b =>
+                {
+                    b.HasOne("Saas.Domain.School.PayrollRun", null)
+                        .WithMany()
+                        .HasForeignKey("RunId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_payslips_payroll_runs_run_id");
+
+                    b.HasOne("Saas.Domain.School.StaffProfile", null)
+                        .WithMany()
+                        .HasForeignKey("StaffId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_payslips_staff_profiles_staff_id");
+
+                    b.HasOne("Saas.Domain.Core.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_payslips_tenants_tenant_id");
                 });
 
             modelBuilder.Entity("Saas.Domain.School.ReportCardBundle", b =>
@@ -17372,6 +18457,16 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_results_notices_terms_term_id");
                 });
 
+            modelBuilder.Entity("Saas.Domain.School.SchoolBus", b =>
+                {
+                    b.HasOne("Saas.Domain.Core.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_school_buses_tenants_tenant_id");
+                });
+
             modelBuilder.Entity("Saas.Domain.School.SchoolClass", b =>
                 {
                     b.HasOne("Saas.Domain.School.StaffProfile", null)
@@ -17404,6 +18499,12 @@ namespace Saas.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Saas.Domain.School.SchoolExpense", b =>
                 {
+                    b.HasOne("Saas.Domain.School.PayrollRun", null)
+                        .WithMany()
+                        .HasForeignKey("PayrollRunId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_school_expenses_payroll_runs_payroll_run_id");
+
                     b.HasOne("Saas.Domain.Core.Tenant", null)
                         .WithMany()
                         .HasForeignKey("TenantId")
@@ -17481,6 +18582,23 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_staff_profiles_tenants_tenant_id");
+                });
+
+            modelBuilder.Entity("Saas.Domain.School.StaffSalary", b =>
+                {
+                    b.HasOne("Saas.Domain.School.StaffProfile", null)
+                        .WithMany()
+                        .HasForeignKey("StaffId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_staff_salaries_staff_profiles_staff_id");
+
+                    b.HasOne("Saas.Domain.Core.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_staff_salaries_tenants_tenant_id");
                 });
 
             modelBuilder.Entity("Saas.Domain.School.Student", b =>
@@ -17791,6 +18909,77 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_trait_ratings_terms_term_id");
+                });
+
+            modelBuilder.Entity("Saas.Domain.School.TransportAssignment", b =>
+                {
+                    b.HasOne("Saas.Domain.School.TransportRoute", null)
+                        .WithMany()
+                        .HasForeignKey("RouteId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_transport_assignments_transport_routes_route_id");
+
+                    b.HasOne("Saas.Domain.School.TransportStop", null)
+                        .WithMany()
+                        .HasForeignKey("StopId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_transport_assignments_transport_stops_stop_id");
+
+                    b.HasOne("Saas.Domain.School.Student", null)
+                        .WithMany()
+                        .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_transport_assignments_students_student_id");
+
+                    b.HasOne("Saas.Domain.Core.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_transport_assignments_tenants_tenant_id");
+
+                    b.HasOne("Saas.Domain.School.Term", null)
+                        .WithMany()
+                        .HasForeignKey("TermId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_transport_assignments_terms_term_id");
+                });
+
+            modelBuilder.Entity("Saas.Domain.School.TransportRoute", b =>
+                {
+                    b.HasOne("Saas.Domain.School.SchoolBus", null)
+                        .WithMany()
+                        .HasForeignKey("BusId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_transport_routes_school_buses_bus_id");
+
+                    b.HasOne("Saas.Domain.Core.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_transport_routes_tenants_tenant_id");
+                });
+
+            modelBuilder.Entity("Saas.Domain.School.TransportStop", b =>
+                {
+                    b.HasOne("Saas.Domain.School.TransportRoute", null)
+                        .WithMany()
+                        .HasForeignKey("RouteId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_transport_stops_transport_routes_route_id");
+
+                    b.HasOne("Saas.Domain.Core.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_transport_stops_tenants_tenant_id");
                 });
 
             modelBuilder.Entity("Saas.Domain.School.WordList", b =>

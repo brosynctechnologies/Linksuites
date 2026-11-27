@@ -52,6 +52,10 @@ public class StaffProfile : TenantEntity
     public string? StaffNo { get; set; }
     public required string JobTitle { get; set; }
     public string? Phone { get; set; }
+    /// <summary>Set by leadership: this member runs the library (catalogue, loans, returns and fines).</summary>
+    public bool IsLibrarian { get; set; }
+    /// <summary>Set by leadership: this member decides exeat (leave) requests for boarders.</summary>
+    public bool IsHouseMaster { get; set; }
 }
 
 /// <summary>An academic year such as "2026/2027". One session per school is current.</summary>
@@ -453,7 +457,13 @@ public class FeeItem : TenantEntity
 {
     public required string Name { get; set; }
     public bool IsOptional { get; set; }
+    /// <summary>Standard items are the school's own. The others are created and charged by SchoolLink itself (one per kind per school):
+    /// transport per route, hostel per hostel, library fines. They never sit in a fee structure.</summary>
+    public FeeItemKind Kind { get; set; }
 }
+
+/// <summary>What a fee item is for. Only <see cref="Standard"/> items go in a fee structure; the others are charged per student.</summary>
+public enum FeeItemKind { Standard, Transport, Hostel, LibraryFine }
 
 /// <summary>What one level pays for one fee item in one term, in kobo. Unique per term, level and item.</summary>
 [Audited]
@@ -568,6 +578,8 @@ public class SchoolExpense : TenantEntity
     public string? Note { get; set; }
     public string? ReceiptKey { get; set; }
     public Guid? RecordedBy { get; set; }
+    /// <summary>Set on the expense a finalised payroll run records (its gross pay); such an expense can't be edited or deleted.</summary>
+    public Guid? PayrollRunId { get; set; }
 }
 
 /// <summary>One due date of a payment plan. The instalments of an invoice add up to its total.</summary>

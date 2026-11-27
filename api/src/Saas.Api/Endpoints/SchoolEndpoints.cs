@@ -56,6 +56,8 @@ public static class SchoolEndpoints
         // Staff: Owner and Admin manage them; every member sees their own classes.
         school.MapGet("/staff", (StaffService s, CancellationToken ct) => s.ListAsync(ct)).RequireAuthorization(admin);
         school.MapPut("/staff/{membershipId:guid}", (Guid membershipId, SaveStaffRequest r, StaffService s, CancellationToken ct) => s.UpdateAsync(membershipId, r, ct)).RequireAuthorization(admin);
+        // Duties on top of the role: librarian and house master.
+        school.MapPut("/staff/{membershipId:guid}/duties", (Guid membershipId, SaveStaffDutiesRequest r, StaffService s, CancellationToken ct) => s.UpdateDutiesAsync(membershipId, r, ct)).RequireAuthorization(admin);
         school.MapPut("/classes/{id:guid}/class-teacher", (Guid id, SetClassTeacherRequest r, StaffService s, CancellationToken ct) => s.SetClassTeacherAsync(id, r, ct)).RequireAuthorization(admin);
         school.MapPut("/class-subjects/{id:guid}/teacher", (Guid id, SetSubjectTeacherRequest r, StaffService s, CancellationToken ct) => s.SetSubjectTeacherAsync(id, r, ct)).RequireAuthorization(admin);
         school.MapGet("/my-classes", (StaffService s, CancellationToken ct) => s.MyClassesAsync(ct));
@@ -154,6 +156,99 @@ public static class SchoolEndpoints
         school.MapGet("/students/{id:guid}/subject-attendance", (Guid id, Guid? termId, SubjectAttendanceService s, CancellationToken ct) => s.StudentAsync(id, termId, ct));
         school.MapGet("/settings/subject-attendance", (SubjectAttendanceService s, CancellationToken ct) => s.GetSettingsAsync(ct)).RequireAuthorization(admin);
         school.MapPut("/settings/subject-attendance", (SubjectAttendanceSettingsRequest r, SubjectAttendanceService s, CancellationToken ct) => s.SetSettingsAsync(r, ct)).RequireAuthorization(admin);
+
+        // Library: the librarian (a duty leadership gives a member) or leadership; anyone else is refused before anything is looked up.
+        // Fines on students' loans go on the student's invoice under the managed "Library fines" item.
+        school.MapGet("/library/books", (string? q, LibraryService s, CancellationToken ct) => s.ListBooksAsync(q, ct));
+        school.MapPost("/library/books", (SaveLibraryBookRequest r, LibraryService s, CancellationToken ct) => s.CreateBookAsync(r, ct));
+        school.MapGet("/library/books/{id:guid}", (Guid id, LibraryService s, CancellationToken ct) => s.GetBookAsync(id, ct));
+        school.MapPut("/library/books/{id:guid}", (Guid id, SaveLibraryBookRequest r, LibraryService s, CancellationToken ct) => s.UpdateBookAsync(id, r, ct));
+        school.MapDelete("/library/books/{id:guid}", async (Guid id, LibraryService s, CancellationToken ct) => { await s.DeleteBookAsync(id, ct); return Results.NoContent(); });
+        school.MapPost("/library/books/{id:guid}/copies", (Guid id, AddLibraryCopyRequest r, LibraryService s, CancellationToken ct) => s.AddCopyAsync(id, r, ct));
+        school.MapPut("/library/copies/{id:guid}", (Guid id, SaveLibraryCopyRequest r, LibraryService s, CancellationToken ct) => s.UpdateCopyAsync(id, r, ct));
+        school.MapGet("/library/borrowers", (string? q, LibraryService s, CancellationToken ct) => s.BorrowersAsync(q, ct));
+        school.MapGet("/library/loans", (string? status, Guid? studentId, LibraryService s, CancellationToken ct) => s.ListLoansAsync(status, studentId, ct));
+        school.MapPost("/library/loans", (LendRequest r, LibraryService s, CancellationToken ct) => s.LendAsync(r, ct));
+        school.MapPost("/library/loans/{id:guid}/return", (Guid id, ReturnLoanRequest? r, LibraryService s, CancellationToken ct) => s.ReturnAsync(id, r ?? new(null, null), ct));
+        school.MapPut("/library/loans/{id:guid}/fine", (Guid id, LibraryFineRequest r, LibraryService s, CancellationToken ct) => s.SetFineAsync(id, r, ct));
+
+        // Transport: leadership. A route's fee goes on the invoices of the students assigned to it under the managed "Transport" item.
+        var transport = school.MapGroup("/transport").RequireAuthorization(admin);
+        transport.MapGet("/buses", (TransportService s, CancellationToken ct) => s.ListBusesAsync(ct));
+        transport.MapPost("/buses", (SaveBusRequest r, TransportService s, CancellationToken ct) => s.CreateBusAsync(r, ct));
+        transport.MapPut("/buses/{id:guid}", (Guid id, SaveBusRequest r, TransportService s, CancellationToken ct) => s.UpdateBusAsync(id, r, ct));
+        transport.MapDelete("/buses/{id:guid}", async (Guid id, TransportService s, CancellationToken ct) => { await s.DeleteBusAsync(id, ct); return Results.NoContent(); });
+        transport.MapGet("/routes", (Guid? termId, TransportService s, CancellationToken ct) => s.ListRoutesAsync(termId, ct));
+        transport.MapPost("/routes", (SaveRouteRequest r, TransportService s, CancellationToken ct) => s.CreateRouteAsync(r, ct));
+        transport.MapPut("/routes/{id:guid}", (Guid id, SaveRouteRequest r, TransportService s, CancellationToken ct) => s.UpdateRouteAsync(id, r, ct));
+        transport.MapDelete("/routes/{id:guid}", async (Guid id, TransportService s, CancellationToken ct) => { await s.DeleteRouteAsync(id, ct); return Results.NoContent(); });
+        transport.MapGet("/routes/{id:guid}/manifest.pdf", async (Guid id, DateOnly? date, TransportService s, HttpContext http, CancellationToken ct) =>
+        {
+            var pdf = await s.ManifestPdfAsync(id, date, ct);
+            http.Response.Headers.CacheControl = "private, no-store";
+            return Results.File(pdf, "application/pdf", "bus-manifest.pdf");
+        });
+        transport.MapGet("/assignments", (Guid? termId, Guid? routeId, TransportService s, CancellationToken ct) => s.ListAssignmentsAsync(termId, routeId, ct));
+        transport.MapPut("/assignments/{studentId:guid}", (Guid studentId, AssignTransportRequest r, TransportService s, CancellationToken ct) => s.AssignAsync(studentId, r, ct));
+        transport.MapDelete("/assignments/{studentId:guid}", async (Guid studentId, Guid? termId, TransportService s, CancellationToken ct) =>
+        {
+            await s.UnassignAsync(studentId, termId, ct);
+            return Results.NoContent();
+        });
+
+        // Hostel: leadership sets up hostels, rooms and beds and allocates beds per term (the hostel fee goes on the invoice). Exeats: a
+        // house master (a duty leadership gives) or leadership; anyone else is refused by the service before anything is looked up.
+        var hostels = school.MapGroup("").RequireAuthorization(admin);
+        hostels.MapGet("/hostels", (Guid? termId, HostelService s, CancellationToken ct) => s.ListAsync(termId, ct));
+        hostels.MapPost("/hostels", (SaveHostelRequest r, HostelService s, CancellationToken ct) => s.CreateAsync(r, ct));
+        hostels.MapGet("/hostels/{id:guid}", (Guid id, Guid? termId, HostelService s, CancellationToken ct) => s.GetAsync(id, termId, ct));
+        hostels.MapPut("/hostels/{id:guid}", (Guid id, SaveHostelRequest r, HostelService s, CancellationToken ct) => s.UpdateAsync(id, r, ct));
+        hostels.MapDelete("/hostels/{id:guid}", async (Guid id, HostelService s, CancellationToken ct) => { await s.DeleteAsync(id, ct); return Results.NoContent(); });
+        hostels.MapPost("/hostels/{id:guid}/rooms", (Guid id, AddRoomRequest r, HostelService s, CancellationToken ct) => s.AddRoomAsync(id, r, ct));
+        hostels.MapDelete("/hostel-rooms/{id:guid}", async (Guid id, HostelService s, CancellationToken ct) => { await s.DeleteRoomAsync(id, ct); return Results.NoContent(); });
+        hostels.MapPost("/hostel-rooms/{id:guid}/beds", (Guid id, AddBedRequest r, HostelService s, CancellationToken ct) => s.AddBedAsync(id, r, ct));
+        hostels.MapDelete("/hostel-beds/{id:guid}", async (Guid id, HostelService s, CancellationToken ct) => { await s.DeleteBedAsync(id, ct); return Results.NoContent(); });
+        hostels.MapPut("/hostel-beds/{id:guid}/allocation", (Guid id, AllocateBedRequest r, HostelService s, CancellationToken ct) => s.AllocateAsync(id, r, ct));
+        hostels.MapDelete("/hostel-beds/{id:guid}/allocation", async (Guid id, Guid? termId, HostelService s, CancellationToken ct) =>
+        {
+            await s.DeallocateAsync(id, termId, ct);
+            return Results.NoContent();
+        });
+        school.MapGet("/hostels/boarders", (string? q, HostelService s, CancellationToken ct) => s.BoardersAsync(q, ct));
+        school.MapGet("/exeats", (string? status, HostelService s, CancellationToken ct) => s.ListExeatsAsync(status, ct));
+        school.MapPost("/exeats", (CreateExeatRequest r, HostelService s, CancellationToken ct) => s.CreateExeatAsync(r, ct));
+        school.MapPost("/exeats/{id:guid}/decision", (Guid id, DecideExeatRequest r, HostelService s, CancellationToken ct) => s.DecideAsync(id, r, ct));
+
+        // Payroll: the proprietor and the bursar only (not the principal). Every member reads their own finalised payslips.
+        var payroll = school.MapGroup("/payroll").RequireAuthorization(p => p.RequireRole("Owner", "Accountant"));
+        payroll.MapGet("/salaries", (PayrollService s, CancellationToken ct) => s.ListSalariesAsync(ct));
+        payroll.MapPut("/salaries/{staffId:guid}", (Guid staffId, SaveSalaryRequest r, PayrollService s, CancellationToken ct) => s.SaveSalaryAsync(staffId, r, ct));
+        payroll.MapDelete("/salaries/{staffId:guid}", async (Guid staffId, PayrollService s, CancellationToken ct) => { await s.RemoveSalaryAsync(staffId, ct); return Results.NoContent(); });
+        payroll.MapGet("/runs", (PayrollService s, CancellationToken ct) => s.ListRunsAsync(ct));
+        payroll.MapPost("/runs", (CreatePayrollRunRequest r, PayrollService s, CancellationToken ct) => s.CreateRunAsync(r, ct));
+        payroll.MapGet("/runs/{id:guid}", (Guid id, PayrollService s, CancellationToken ct) => s.GetRunAsync(id, ct));
+        payroll.MapDelete("/runs/{id:guid}", async (Guid id, PayrollService s, CancellationToken ct) => { await s.DeleteRunAsync(id, ct); return Results.NoContent(); });
+        payroll.MapPost("/runs/{id:guid}/refresh", (Guid id, PayrollService s, CancellationToken ct) => s.RefreshRunAsync(id, ct));
+        payroll.MapPost("/runs/{id:guid}/finalise", (Guid id, PayrollService s, CancellationToken ct) => s.FinaliseAsync(id, ct));
+        payroll.MapGet("/runs/{id:guid}/bank-schedule.csv", async (Guid id, PayrollService s, HttpContext http, CancellationToken ct) =>
+        {
+            var (csv, name) = await s.BankScheduleAsync(id, ct);
+            http.Response.Headers.CacheControl = "private, no-store";
+            return Results.File(csv, "text/csv", name);
+        });
+        payroll.MapGet("/payslips/{id:guid}.pdf", async (Guid id, PayrollService s, HttpContext http, CancellationToken ct) =>
+        {
+            var (pdf, name) = await s.PayslipPdfAsync(id, ct);
+            http.Response.Headers.CacheControl = "private, no-store";
+            return Results.File(pdf, "application/pdf", name);
+        });
+        school.MapGet("/my-payslips", (PayrollService s, CancellationToken ct) => s.MyPayslipsAsync(ct));
+        school.MapGet("/my-payslips/{id:guid}.pdf", async (Guid id, PayrollService s, HttpContext http, CancellationToken ct) =>
+        {
+            var (pdf, name) = await s.MyPayslipPdfAsync(id, ct);
+            http.Response.Headers.CacheControl = "private, no-store";
+            return Results.File(pdf, "application/pdf", name);
+        });
 
         // Trait ratings: the class teacher of the child's class, or leadership. The bursar is refused before the student is looked up.
         school.MapGet("/students/{id:guid}/traits", (Guid id, Guid? termId, TraitKind? kind, TraitService s, CancellationToken ct) => s.GetRatingsAsync(id, termId, kind, ct));

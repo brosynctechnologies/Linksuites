@@ -26,6 +26,7 @@ public sealed class SchoolJobs(IServiceScopeFactory scopes, ILogger<SchoolJobs> 
         {
             ct.ThrowIfCancellationRequested();
             await ForSchoolAsync(tenantId, "fee reminders", ct, sp => RemindersAsync(sp, now, ct));
+            await ForSchoolAsync(tenantId, "library reminders", ct, sp => LibraryRemindersAsync(sp, now, ct));
             await ForSchoolAsync(tenantId, "report card bundles", ct, sp => BundlesAsync(sp, now, ct));
             await ForSchoolAsync(tenantId, "announcement broadcasts", ct, sp => BroadcastsAsync(sp, ct));
             await ForSchoolAsync(tenantId, "stranded payments", ct, sp => sp.GetRequiredService<FeePaymentService>().RecheckPendingAsync(now, ct));
@@ -83,6 +84,13 @@ public sealed class SchoolJobs(IServiceScopeFactory scopes, ILogger<SchoolJobs> 
         await sp.GetRequiredService<FinanceService>().SendDueRemindersAsync(today, ct);
         await db.SchoolProfiles.Where(p => p.Id == profile.Id && (p.LastRemindersOn == null || p.LastRemindersOn < today))
             .ExecuteUpdateAsync(s => s.SetProperty(p => p.LastRemindersOn, today), ct);
+    }
+
+    /// <summary>Overdue library books, from 08:00 Lagos. Each loan is claimed before it is reminded, so running every minute sends once per period.</summary>
+    private static async Task LibraryRemindersAsync(IServiceProvider sp, DateTimeOffset now, CancellationToken ct)
+    {
+        if (now.ToOffset(SchoolCalendar.LagosOffset).TimeOfDay < ReminderTime) return;
+        await sp.GetRequiredService<LibraryService>().SendOverdueRemindersAsync(SchoolCalendar.Today(now), ct);
     }
 
     private async Task BundlesAsync(IServiceProvider sp, DateTimeOffset now, CancellationToken ct)

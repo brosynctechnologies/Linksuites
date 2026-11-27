@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Saas.Application.Common;
+using Saas.Domain.School;
 
 namespace Saas.Application.School.Imports.Importers;
 
@@ -126,7 +127,7 @@ public sealed class FeeStructureImporter(IAppDbContext db, ICurrentUser user, Fe
                           select new { t.Name, SessionName = s.Name }).FirstOrDefaultAsync(ct) ?? throw new NotFoundException("Term");
         var level = await db.Levels.AsNoTracking().Where(l => l.Id == levelId).Select(l => l.Name).FirstOrDefaultAsync(ct)
             ?? throw new NotFoundException("Level");
-        var items = await db.FeeItems.AsNoTracking().OrderBy(i => i.Name).Select(i => new ItemRef(i.Id, i.Name)).ToListAsync(ct);
+        var items = await db.FeeItems.AsNoTracking().Where(i => i.Kind == FeeItemKind.Standard).OrderBy(i => i.Name).Select(i => new ItemRef(i.Id, i.Name)).ToListAsync(ct);
         var stored = await db.FeeStructureLines.AsNoTracking().Where(l => l.TermId == termId && l.LevelId == levelId)
             .ToDictionaryAsync(l => l.FeeItemId, l => l.AmountMinor, ct);
         return new StructureSheet(term.SessionName, term.Name, level, items, stored, SheetFor.Label(term.SessionName, level, term.Name));
