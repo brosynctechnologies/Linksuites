@@ -270,21 +270,30 @@ public sealed class LibraryService(
         return (await ToDtosAsync([loan], ct))[0];
     }
 
-    /// <summary>Marks the loan returned today. Returning twice is refused (a conditional update, so two clicks can't both count).</summary>
+    /// <summary>
+    /// Marks the loan returned today, with its fine if one is given. Returning twice is refused (a conditional update, so two clicks can't
+    /// both count). The fine's preconditions (a student's loan, a current term) are checked first, and the return and the fine are saved in
+    /// one transaction, so a return is never kept without the fine the librarian entered.
+    /// </summary>
     public async Task<LibraryLoanDto> ReturnAsync(Guid loanId, ReturnLoanRequest r, CancellationToken ct)
     {
         await RequireLibrarianAsync(ct);
         var loan = await db.LibraryLoans.AsNoTracking().FirstOrDefaultAsync(l => l.Id == loanId, ct) ?? throw new NotFoundException("Loan");
         if (r.FineMinor is > 0 && loan.StudentId is null) throw BadRequestException.Field("fineMinor", "Fines are for students' loans only.");
         if (r.FineMinor is < 0 or > MaxFineMinor) throw BadRequestException.Field("fineMinor", "Enter a fine from 0 up to ₦1,000,000, in kobo.");
-        Clean(r.FineNote, 200, "fineNote", "the note");
+        var note = Clean(r.FineNote, 200, "fineNote", "the note");
+        var fined = r.FineMinor is > 0;
+        if (fined && loan.FineTermId is null && !await db.Terms.AnyAsync(t => t.IsCurrent, ct)) throw NoCurrentTerm();
         var today = Today;
         var userId = user.UserId;
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
         var claimed = await db.LibraryLoans.Where(l => l.Id == loanId && l.ReturnedOn == null)
             .ExecuteUpdateAsync(s => s.SetProperty(l => l.ReturnedOn, today).SetProperty(l => l.ReturnedByUserId, userId), ct);
         if (claimed == 0) throw new ConflictException("This loan has already been returned.", "loan_returned");
-        if (r.FineMinor is > 0) return await SetFineAsync(loanId, new LibraryFineRequest(r.FineMinor.Value, r.FineNote), ct);
-        return (await ToDtosAsync([await db.LibraryLoans.AsNoTracking().FirstAsync(l => l.Id == loanId, ct)], ct))[0];
+        var tracked = await db.LibraryLoans.FirstAsync(l => l.Id == loanId, ct);
+        if (fined) await ApplyFineAsync(tracked, r.FineMinor!.Value, note, ct); // throws (and rolls the return back) if it can't be charged
+        await tx.CommitAsync(ct);
+        return (await ToDtosAsync([tracked], ct))[0];
     }
 
     /// <summary>
@@ -298,17 +307,25 @@ public sealed class LibraryService(
         var note = Clean(r.Note, 200, "note", "the note");
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var loan = await db.LibraryLoans.FirstOrDefaultAsync(l => l.Id == loanId, ct) ?? throw new NotFoundException("Loan");
-        if (loan.StudentId is not { } studentId) throw BadRequestException.Field("fineMinor", "Fines are for students' loans only.");
-        var termId = loan.FineTermId ?? await db.Terms.Where(t => t.IsCurrent).Select(t => (Guid?)t.Id).FirstOrDefaultAsync(ct)
-            ?? throw BadRequestException.Field("fineMinor", "Set a current term first, so the fine has an invoice to go on.");
-        loan.FineMinor = r.FineMinor == 0 ? null : r.FineMinor;
-        loan.FineNote = r.FineMinor == 0 ? null : note;
-        loan.FineTermId = r.FineMinor == 0 ? null : termId;
-        await db.SaveChangesAsync(ct);
-        await fees.SyncExtrasAsync(studentId, termId, ct);
+        await ApplyFineAsync(loan, r.FineMinor, note, ct);
         await tx.CommitAsync(ct);
         return (await ToDtosAsync([loan], ct))[0];
     }
+
+    /// <summary>Sets the fine on a tracked loan and syncs the student's invoice, inside the caller's transaction.</summary>
+    private async Task ApplyFineAsync(LibraryLoan loan, long fineMinor, string? note, CancellationToken ct)
+    {
+        if (loan.StudentId is not { } studentId) throw BadRequestException.Field("fineMinor", "Fines are for students' loans only.");
+        var termId = loan.FineTermId ?? await db.Terms.Where(t => t.IsCurrent).Select(t => (Guid?)t.Id).FirstOrDefaultAsync(ct) ?? throw NoCurrentTerm();
+        loan.FineMinor = fineMinor == 0 ? null : fineMinor;
+        loan.FineNote = fineMinor == 0 ? null : note;
+        loan.FineTermId = fineMinor == 0 ? null : termId;
+        await db.SaveChangesAsync(ct);
+        await fees.SyncExtrasAsync(studentId, termId, ct);
+    }
+
+    private static BadRequestException NoCurrentTerm() =>
+        BadRequestException.Field("fineMinor", "Set a current term first, so the fine has an invoice to go on.");
 
     // ---------- Parents ----------
 

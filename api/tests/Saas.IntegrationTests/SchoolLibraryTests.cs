@@ -167,6 +167,25 @@ public sealed class SchoolLibraryTests(ApiFixture api)
     }
 
     [Fact]
+    public async Task A_return_with_a_fine_that_cannot_be_charged_is_refused_whole_and_the_loan_stays_open()
+    {
+        var s = await SetupAsync("Library No Term School");
+        var book = await BookAsync(s.Librarian, "A Man of the People");
+        var loanId = (await Json(await s.Librarian.PostAsJsonAsync("/api/school/library/loans", new { copyId = CopyId(book), studentId = s.StudentId }, Ct))).GetProperty("id").GetGuid();
+        // No current term: the fine has no invoice to go on.
+        await api.WithDbAsync(db => db.Terms.IgnoreQueryFilters().Where(t => t.TenantId == s.School.TenantId).ExecuteUpdateAsync(u => u.SetProperty(t => t.IsCurrent, false), Ct));
+
+        await ProblemAsync(await s.Librarian.PostAsJsonAsync($"/api/school/library/loans/{loanId}/return", new { fineMinor = 25_000L, fineNote = "Lost page" }, Ct), HttpStatusCode.BadRequest);
+        var stored = await api.WithDbAsync(db => db.LibraryLoans.IgnoreQueryFilters().AsNoTracking().SingleAsync(l => l.Id == loanId, Ct));
+        Assert.Null(stored.ReturnedOn); // not returned without its fine: the librarian can try again once a term is current
+        Assert.Null(stored.FineMinor);
+
+        // A return without a fine still works with no current term.
+        var returned = await Json(await s.Librarian.PostAsJsonAsync($"/api/school/library/loans/{loanId}/return", new { }, Ct));
+        Assert.NotEqual(JsonValueKind.Null, returned.GetProperty("returnedOn").ValueKind);
+    }
+
+    [Fact]
     public async Task Two_librarians_lending_one_copy_at_once_only_one_wins()
     {
         var s = await SetupAsync("Library Race School");
