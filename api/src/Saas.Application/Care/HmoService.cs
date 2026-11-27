@@ -45,9 +45,13 @@ public sealed record HmoClaimLineDto(
 public sealed record HmoClaimEventDto(HmoClaimStatus From, HmoClaimStatus To, string? Comment, string ByName, DateTimeOffset At);
 public sealed record HmoPaymentDto(Guid Id, long AmountMinor, DateOnly ReceivedOn, PayMethod Method, string? Reference, string RecordedByName, DateTimeOffset At);
 
+/// <param name="BillsToMoveToPatient">
+/// A rejected claim with no payments: how many of its bills still carry an HMO portion (and are on no other claim). Above 0, the app prompts
+/// the cashier to move those portions to the patient (<c>POST …/move-to-patient</c>). Always 0 for any other claim.
+/// </param>
 public sealed record HmoClaimDto(
     HmoClaimSummaryDto Claim, string? ClaimEmail, IReadOnlyList<HmoClaimLineDto> Lines, IReadOnlyList<HmoClaimEventDto> Events,
-    IReadOnlyList<HmoPaymentDto> Payments);
+    IReadOnlyList<HmoPaymentDto> Payments, int BillsToMoveToPatient);
 
 /// <summary>
 /// One HMO on the debtors report: open claims (Submitted or PartPaid) with what was claimed, paid and is still owed; drafts not yet sent;
@@ -77,7 +81,8 @@ public sealed record HmoClaimPdfLine(
 /// claim (not Rejected) can't be split again: discard the draft, or the HMO rejected it.</item>
 /// <item>Claims: one per HMO and Lagos month, made from the bills with an HMO share opened that month and not already on an open claim, frozen
 /// into lines (patient, member number, date, diagnosis codes, covered services). PDF and CSV. The status moves by hand: Draft → Submitted →
-/// PartPaid → Paid, or Rejected; closing (Paid or Rejected) writes off what wasn't paid. Payments from the HMO are recorded against a
+/// PartPaid → Paid, or Rejected while nothing is paid; closing (Paid or Rejected) writes off what wasn't paid. A rejected claim offers to
+/// move its bills' HMO portions to the patients. A claim with payments keeps its bills claimed. Payments from the HMO are recorded against a
 /// Submitted or PartPaid claim, up to what is outstanding. Every claim read logs each patient on it (area hmo-claim).</item>
 /// <item>The HMO debtors report and its CSV: money per HMO, no patient.</item>
 /// </list>
@@ -90,6 +95,9 @@ public sealed class HmoService(
     public const string ProviderTaken = "There is already an HMO with that name.";
     public const string BillOnClaim = "This bill is on an HMO claim. Discard the draft claim first, or wait for the HMO's answer.";
     public const string NothingToClaim = "No bills with an HMO share are waiting to be claimed for that month.";
+    public const string ClaimHasPayments =
+        "The HMO has paid part of this claim, so it can't be rejected. Close it as paid instead: what the HMO didn't pay is written off, with your comment as the reason.";
+    public const string WriteOffReason = "Say why the rest is written off, such as the HMO's reason for not paying it.";
     public const int MaxComment = 500;
 
     private Guid TenantId => tenant.TenantId ?? throw new ForbiddenException();
@@ -281,12 +289,20 @@ public sealed class HmoService(
         return await billing.ReadAsync(billId, caller, ct);
     }
 
-    /// <summary>The open claim (any status but Rejected) the bill is on, or null.</summary>
+    /// <summary>
+    /// The claim that holds the bill, or null: any claim but a rejected one, and a rejected one the HMO paid part of (only claims rejected
+    /// before that was refused), so a bill the HMO put money towards is never claimed again in full or re-split.
+    /// </summary>
     public static Task<Guid?> OpenClaimIdAsync(IAppDbContext db, Guid billId, CancellationToken ct) =>
         (from l in db.HmoClaimLines
          join c in db.HmoClaims on l.ClaimId equals c.Id
-         where l.BillId == billId && c.Status != HmoClaimStatus.Rejected
+         where l.BillId == billId && (c.Status != HmoClaimStatus.Rejected || c.PaidMinor > 0)
          select (Guid?)c.Id).FirstOrDefaultAsync(ct);
+
+    /// <summary>Bills on no claim that holds them (see <see cref="OpenClaimIdAsync"/>).</summary>
+    private IQueryable<PatientBill> Unheld(IQueryable<PatientBill> bills) =>
+        bills.Where(b => !db.HmoClaimLines.Any(l => l.BillId == b.Id
+            && db.HmoClaims.Any(c => c.Id == l.ClaimId && (c.Status != HmoClaimStatus.Rejected || c.PaidMinor > 0))));
 
     // ---------- Claims ----------
 
@@ -326,10 +342,9 @@ public sealed class HmoService(
 
         await using var tx = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         await db.LockAsync(BillingService.LockKey(TenantId), ct);
-        var bills = await (from b in db.PatientBills.AsNoTracking()
+        var bills = await (from b in Unheld(db.PatientBills.AsNoTracking())
                            join p in db.Patients.AsNoTracking() on b.PatientId equals p.Id
                            where b.HmoProviderId == providerId && b.HmoMinor > 0 && b.CreatedAt >= start && b.CreatedAt < end
-                                 && !db.HmoClaimLines.Any(l => l.BillId == b.Id && db.HmoClaims.Any(c => c.Id == l.ClaimId && c.Status != HmoClaimStatus.Rejected))
                            orderby b.CreatedAt, b.Number
                            select new { Bill = b, p.FirstName, p.MiddleName, p.LastName, PatientNumber = p.Number }).ToListAsync(ct);
         if (bills.Count == 0) throw new ConflictException(NothingToClaim, "nothing_to_claim");
@@ -421,11 +436,53 @@ public sealed class HmoService(
                               select new HmoPaymentDto(p.Id, p.AmountMinor, p.ReceivedOn, p.Method, p.Reference,
                                   db.Users.Where(u => u.Id == p.RecordedByUserId).Select(u => u.FullName).FirstOrDefault() ?? "", p.At))
             .ToListAsync(ct);
+        var toMove = await BillsToMoveToPatient(entity, lines.Select(l => l.BillId).Distinct().ToList()).CountAsync(ct);
         return new HmoClaimDto(summary, email,
             lines.Select(l => new HmoClaimLineDto(l.Id, l.BillId, l.PatientId, l.PatientName, l.PatientNumber, l.MemberNumber, l.Scheme, l.BillNumber,
                 l.ServiceDate, l.DiagnosisCodes, l.Services.Select(s => new HmoClaimServiceDto(s.Description, s.Quantity, s.AmountMinor, s.HmoMinor)).ToList(),
                 l.AmountMinor)).ToList(),
-            events, payments);
+            events, payments, toMove);
+    }
+
+    /// <summary>
+    /// The bills of a rejected claim with no payments that still carry this HMO's portion and are on no claim that holds them (not claimed
+    /// again since). Nothing for any other claim.
+    /// </summary>
+    private IQueryable<PatientBill> BillsToMoveToPatient(HmoClaim claim, IReadOnlyList<Guid> billIds) =>
+        claim.Status != HmoClaimStatus.Rejected || claim.PaidMinor > 0
+            ? db.PatientBills.Where(_ => false)
+            : Unheld(db.PatientBills).Where(b => billIds.Contains(b.Id) && b.HmoProviderId == claim.ProviderId && b.HmoMinor > 0);
+
+    /// <summary>
+    /// After a rejection with no payments: moves the HMO portion of each of the claim's bills (<see cref="BillsToMoveToPatient"/>) to the
+    /// patient's portion, under the bill lock: every line's HMO amount back to 0 and the bill's HMO cleared, then the bill recalculated.
+    /// Audited per bill (ids and amounts). 409 <c>claim_not_rejected</c> for a claim that isn't rejected, <c>claim_has_payments</c> for one
+    /// the HMO paid towards. Bills already moved, re-split or claimed again are left alone, so a second call moves nothing.
+    /// </summary>
+    public async Task<HmoClaimDto> MoveToPatientAsync(Guid id, CancellationToken ct)
+    {
+        var caller = await access.CallerAsync(ct);
+        access.EnsureHmo(caller);
+        await using var tx = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
+        await db.LockAsync(BillingService.LockKey(TenantId), ct);
+        var claim = await db.HmoClaims.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id, ct) ?? throw new NotFoundException("Claim");
+        if (claim.Status != HmoClaimStatus.Rejected)
+            throw new ConflictException("Only a rejected claim's bills can be moved to the patients.", "claim_not_rejected");
+        if (claim.PaidMinor > 0) throw new ConflictException(ClaimHasPayments, "claim_has_payments");
+        var billIds = await db.HmoClaimLines.Where(l => l.ClaimId == id).Select(l => l.BillId).Distinct().ToListAsync(ct);
+        var bills = await BillsToMoveToPatient(claim, billIds).ToListAsync(ct);
+        foreach (var bill in bills)
+        {
+            var before = bill.HmoMinor;
+            await db.BillLines.Where(l => l.BillId == bill.Id && l.HmoMinor != 0).ExecuteUpdateAsync(s => s.SetProperty(l => l.HmoMinor, 0L), ct);
+            bill.HmoProviderId = null;
+            Audit(caller, "care.bill_hmo_moved_to_patient", nameof(PatientBill), bill.Id,
+                new { billId = bill.Id, patientId = bill.PatientId, claimId = id, hmoProviderId = claim.ProviderId, hmoBeforeMinor = before });
+            await db.SaveChangesAsync(ct);
+            await billing.RecalculateAsync(bill.Id, ct);
+        }
+        if (tx is not null) await tx.CommitAsync(ct);
+        return await GetClaimAsync(id, ct);
     }
 
     /// <summary>Discards a Draft claim (409 <c>claim_not_draft</c> otherwise): its bills can be claimed again.</summary>
@@ -457,8 +514,11 @@ public sealed class HmoService(
 
     /// <summary>
     /// Moves the claim's status by hand with an optional comment (at most 500 characters): Draft → Submitted → PartPaid → Paid, or Rejected
-    /// from Submitted or PartPaid. Paid and Rejected close the claim and write off what the HMO didn't pay (total − paid). PartPaid needs a
-    /// recorded payment. 409 <c>claim_status</c> for any other move. Under the bill lock; audited with ids and amounts.
+    /// from Submitted. Paid and Rejected close the claim and write off what the HMO didn't pay (total − paid); closing as Paid with something
+    /// written off needs the comment as the reason (400 <c>comment</c>). PartPaid needs a recorded payment. Rejected is refused once the HMO
+    /// paid anything (409 <c>claim_has_payments</c>: close it as Paid). 409 <c>claim_status</c> for any other move. A rejected claim's
+    /// <see cref="HmoClaimDto.BillsToMoveToPatient"/> prompts moving its bills' HMO portions to the patients. Under the bill lock; audited
+    /// with ids and amounts.
     /// </summary>
     public async Task<HmoClaimDto> SetStatusAsync(Guid id, HmoClaimStatusRequest r, CancellationToken ct)
     {
@@ -474,6 +534,9 @@ public sealed class HmoService(
         var from = claim.Status;
         if (!CanMove(from, to)) throw new ConflictException($"A {Label(from).ToLowerInvariant()} claim can't be marked {Label(to).ToLowerInvariant()}.", "claim_status");
         if (to == HmoClaimStatus.PartPaid && claim.PaidMinor <= 0) throw new ConflictException("Record the HMO's payment first.", "claim_no_payment");
+        // A claim the HMO paid towards is never rejected: that would free its bills to be claimed again in full.
+        if (to == HmoClaimStatus.Rejected && claim.PaidMinor > 0) throw new ConflictException(ClaimHasPayments, "claim_has_payments");
+        if (to == HmoClaimStatus.Paid && claim.TotalMinor > claim.PaidMinor && comment is null) throw BadRequestException.Field("comment", WriteOffReason);
         var now = clock.GetUtcNow();
         claim.Status = to;
         claim.Note = comment;
@@ -588,9 +651,8 @@ public sealed class HmoService(
         var providers = await db.HmoProviders.AsNoTracking().OrderBy(h => h.Name).Select(h => new { h.Id, h.Name }).ToListAsync(ct);
         var claims = await db.HmoClaims.AsNoTracking().Where(c => c.Status == HmoClaimStatus.Draft || c.Status == HmoClaimStatus.Submitted || c.Status == HmoClaimStatus.PartPaid)
             .Select(c => new { c.ProviderId, c.Status, c.TotalMinor, c.PaidMinor, c.SubmittedAt }).ToListAsync(ct);
-        var unclaimed = await db.PatientBills.AsNoTracking()
-            .Where(b => b.HmoProviderId != null && b.HmoMinor > 0
-                        && !db.HmoClaimLines.Any(l => l.BillId == b.Id && db.HmoClaims.Any(c => c.Id == l.ClaimId && c.Status != HmoClaimStatus.Rejected)))
+        var unclaimed = await Unheld(db.PatientBills.AsNoTracking())
+            .Where(b => b.HmoProviderId != null && b.HmoMinor > 0)
             .GroupBy(b => b.HmoProviderId!.Value).Select(g => new { ProviderId = g.Key, Minor = g.Sum(b => b.HmoMinor) }).ToDictionaryAsync(g => g.ProviderId, g => g.Minor, ct);
         var rows = providers.Select(p =>
             {

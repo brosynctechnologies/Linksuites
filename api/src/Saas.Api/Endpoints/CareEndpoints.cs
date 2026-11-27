@@ -271,6 +271,7 @@ public static class CareEndpoints
         });
         care.MapPost("/hmo/claims/{id:guid}/status", (Guid id, HmoClaimStatusRequest r, HmoService s, CancellationToken ct) => s.SetStatusAsync(id, r, ct));
         care.MapPost("/hmo/claims/{id:guid}/payments", (Guid id, HmoPaymentRequest r, HmoService s, CancellationToken ct) => s.RecordPaymentAsync(id, r, ct));
+        care.MapPost("/hmo/claims/{id:guid}/move-to-patient", (Guid id, HmoService s, CancellationToken ct) => s.MoveToPatientAsync(id, ct));
         care.MapGet("/hmo/claims/{id:guid}/claim.pdf", async (Guid id, HmoService s, HttpContext http, CancellationToken ct) =>
         {
             var (pdf, name) = await s.ClaimPdfAsync(id, ct);

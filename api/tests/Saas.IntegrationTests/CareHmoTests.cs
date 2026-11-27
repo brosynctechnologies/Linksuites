@@ -391,6 +391,71 @@ public sealed class CareHmoTests(ApiFixture api)
     }
 
     [Fact]
+    public async Task A_claim_the_hmo_paid_part_of_cannot_be_rejected_and_keeps_its_bills_claimed()
+    {
+        var w = await WorldAsync("Hmo Paid Reject Clinic");
+        await Json(await SplitAsync(w.Cashier, w.BillId, w.ProviderId, new { lineId = w.ConsultLine, sharePercent = 100 }));
+        var claimId = Id((await Json(await w.Cashier.PostAsJsonAsync("/api/care/hmo/claims", new { hmoProviderId = w.ProviderId, month = ThisMonth }, Ct))).GetProperty("claim"));
+        await Json(await w.Cashier.PostAsJsonAsync($"/api/care/hmo/claims/{claimId}/status", new { status = "Submitted" }, Ct));
+        await Json(await w.Cashier.PostAsJsonAsync($"/api/care/hmo/claims/{claimId}/payments", new { amountMinor = 2_000 }, Ct));
+
+        // Submitted with a payment, or part paid: rejecting would put the whole bill back in the queue, so it is refused.
+        await AssertProblemAsync(await w.Cashier.PostAsJsonAsync($"/api/care/hmo/claims/{claimId}/status", new { status = "Rejected", comment = "x" }, Ct),
+            HttpStatusCode.Conflict, "claim_has_payments");
+        await Json(await w.Cashier.PostAsJsonAsync($"/api/care/hmo/claims/{claimId}/status", new { status = "PartPaid" }, Ct));
+        await AssertProblemAsync(await w.Cashier.PostAsJsonAsync($"/api/care/hmo/claims/{claimId}/status", new { status = "Rejected", comment = "x" }, Ct),
+            HttpStatusCode.Conflict, "claim_has_payments");
+        // Closing as paid writes off the rest, and needs the reason.
+        await AssertProblemAsync(await w.Cashier.PostAsJsonAsync($"/api/care/hmo/claims/{claimId}/status", new { status = "Paid" }, Ct), HttpStatusCode.BadRequest, field: "comment");
+        var closed = await Json(await w.Cashier.PostAsJsonAsync($"/api/care/hmo/claims/{claimId}/status", new { status = "Paid", comment = "HMO tariff is ₦20" }, Ct));
+        Assert.Equal((2_000L, 3_000L, 0L), (closed.GetProperty("claim").GetProperty("paidMinor").GetInt64(), closed.GetProperty("claim").GetProperty("writtenOffMinor").GetInt64(),
+            closed.GetProperty("claim").GetProperty("outstandingMinor").GetInt64()));
+        Assert.Equal(0, closed.GetProperty("billsToMoveToPatient").GetInt32());
+
+        // A claim rejected with payments before this rule (old data) still holds its bills: not unclaimed, not claimable, not re-split.
+        await api.WithDbAsync(db => db.HmoClaims.IgnoreQueryFilters().Where(c => c.Id == claimId).ExecuteUpdateAsync(u => u.SetProperty(c => c.Status, HmoClaimStatus.Rejected), Ct));
+        var report = await Json(await w.Cashier.GetAsync("/api/care/hmo/debtors", Ct));
+        Assert.Equal((0L, 0L), (report.GetProperty("unclaimedMinor").GetInt64(), report.GetProperty("outstandingMinor").GetInt64()));
+        await AssertProblemAsync(await w.Cashier.PostAsJsonAsync("/api/care/hmo/claims", new { hmoProviderId = w.ProviderId, month = ThisMonth }, Ct), HttpStatusCode.Conflict, "nothing_to_claim");
+        await AssertProblemAsync(await SplitAsync(w.Cashier, w.BillId, null), HttpStatusCode.Conflict, "bill_on_claim");
+        await AssertProblemAsync(await w.Cashier.PostAsync($"/api/care/hmo/claims/{claimId}/move-to-patient", null, Ct), HttpStatusCode.Conflict, "claim_has_payments");
+    }
+
+    [Fact]
+    public async Task Rejecting_an_unpaid_claim_offers_moving_the_hmo_portions_to_the_patient()
+    {
+        var w = await WorldAsync("Hmo Rebill Clinic");
+        await Json(await SplitAsync(w.Cashier, w.BillId, w.ProviderId, new { lineId = w.ConsultLine, sharePercent = 100 }, new { lineId = w.TestLine, hmoMinor = 7_500 }));
+        var claimId = Id((await Json(await w.Cashier.PostAsJsonAsync("/api/care/hmo/claims", new { hmoProviderId = w.ProviderId, month = ThisMonth }, Ct))).GetProperty("claim"));
+        Assert.Equal(0, (await Json(await w.Cashier.GetAsync($"/api/care/hmo/claims/{claimId}", Ct))).GetProperty("billsToMoveToPatient").GetInt32());
+        // Only a rejected claim's bills can be moved.
+        await AssertProblemAsync(await w.Cashier.PostAsync($"/api/care/hmo/claims/{claimId}/move-to-patient", null, Ct), HttpStatusCode.Conflict, "claim_not_rejected");
+        await Json(await w.Cashier.PostAsJsonAsync($"/api/care/hmo/claims/{claimId}/status", new { status = "Submitted" }, Ct));
+        var rejected = await Json(await w.Cashier.PostAsJsonAsync($"/api/care/hmo/claims/{claimId}/status", new { status = "Rejected", comment = "Not covered" }, Ct));
+        Assert.Equal(1, rejected.GetProperty("billsToMoveToPatient").GetInt32()); // the prompt: its bills still carry an HMO portion
+        Assert.Equal(12_500L, (await Json(await w.Cashier.GetAsync("/api/care/hmo/debtors", Ct))).GetProperty("unclaimedMinor").GetInt64());
+
+        // The desk can't; the cashier moves the HMO portion of each bill to the patient, audited.
+        await AssertProblemAsync(await w.Desk.PostAsync($"/api/care/hmo/claims/{claimId}/move-to-patient", null, Ct), HttpStatusCode.Forbidden);
+        var moved = await Json(await w.Cashier.PostAsync($"/api/care/hmo/claims/{claimId}/move-to-patient", null, Ct));
+        Assert.Equal(0, moved.GetProperty("billsToMoveToPatient").GetInt32());
+        var bill = await Json(await w.Cashier.GetAsync($"/api/care/bills/{w.BillId}", Ct));
+        Assert.Equal((16_500L, 0L, 16_500L, 0L, 0L, 16_500L, 0L, "Unpaid"), Money(bill));
+        var report = await Json(await w.Cashier.GetAsync("/api/care/hmo/debtors", Ct));
+        Assert.Equal(0L, report.GetProperty("unclaimedMinor").GetInt64());
+        var debtors = await Json(await w.Cashier.GetAsync("/api/care/reports/debtors", Ct));
+        Assert.Equal(16_500L, debtors.GetProperty("debtors").EnumerateArray().Single(d => d.GetProperty("patientId").GetGuid() == w.PatientId).GetProperty("balanceMinor").GetInt64());
+        var audit = await api.WithDbAsync(db => db.AuditLogs.IgnoreQueryFilters()
+            .SingleAsync(a => a.TenantId == w.Clinic.TenantId && a.Action == "care.bill_hmo_moved_to_patient", Ct));
+        Assert.Equal(w.BillId.ToString(), audit.EntityId);
+        Assert.Contains("12500", audit.AfterJson);
+        // Twice: nothing left to move.
+        Assert.Equal(0, (await Json(await w.Cashier.PostAsync($"/api/care/hmo/claims/{claimId}/move-to-patient", null, Ct))).GetProperty("billsToMoveToPatient").GetInt32());
+        Assert.Single(await api.WithDbAsync(db => db.AuditLogs.IgnoreQueryFilters()
+            .Where(a => a.TenantId == w.Clinic.TenantId && a.Action == "care.bill_hmo_moved_to_patient").ToListAsync(Ct)));
+    }
+
+    [Fact]
     public async Task Another_clinics_hmo_records_are_not_found()
     {
         var w = await WorldAsync("Hmo Home Clinic");
