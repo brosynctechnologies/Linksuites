@@ -9,7 +9,8 @@ namespace Saas.Application.Sms;
 /// Sends queued texts. Each run: drops texts past their <see cref="SmsMessage.ExpiresAt"/>, puts back texts stuck in Sending (a crash
 /// mid-send), then sends what is due, oldest first, sign-in codes before anything else. Non-urgent texts are not sent in the quiet hours
 /// (21:00 to 07:00 Lagos). Each text is claimed with a conditional update (Queued to Sending), so two runs never send it twice.
-/// A business text is charged when it is first sent (refused when the credit is empty), and given back if it finally fails.
+/// A business text is checked again when due (the business active, that kind of text still switched on; otherwise refused, never charged),
+/// charged when it is first sent (refused when the credit is empty), and given back if it finally fails.
 /// Failures are retried after 1, 5, 15 and 60 minutes; a permanent refusal (a bad number) or a fifth failure ends it.
 /// </summary>
 public sealed class SmsDelivery(IAppDbContext db, ISmsSender sender, SmsCredit credit, ILogger<SmsDelivery> logger)
@@ -18,6 +19,7 @@ public sealed class SmsDelivery(IAppDbContext db, ISmsSender sender, SmsCredit c
     public const int BatchSize = 100;
     public const string NoCredit = "No SMS credit left.";
     public const string TooLate = "Couldn't be sent in time.";
+    public const string NotWanted = "This kind of text was switched off, or the business isn't active.";
     public static readonly TimeSpan StuckAfter = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan[] Backoff = [TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(15), TimeSpan.FromHours(1)];
 
@@ -68,6 +70,19 @@ public sealed class SmsDelivery(IAppDbContext db, ISmsSender sender, SmsCredit c
             .ExecuteUpdateAsync(s => s.SetProperty(m => m.Status, SmsStatus.Sending).SetProperty(m => m.UpdatedAt, now), ct);
         if (claimed == 0) return false;
         var message = await db.SmsMessages.AsNoTracking().FirstAsync(m => m.Id == id, ct);
+
+        // A business text is checked again before it is charged or sent: the owner may have switched that kind of text off, or the business
+        // may have been suspended or closed, since it was queued. Then it is refused, never charged (one already charged gets it back).
+        if (message.TenantId is { } business && !await StillWantedAsync(business, message.Type, ct))
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            await db.SmsMessages.Where(m => m.Id == id).ExecuteUpdateAsync(s => s.SetProperty(m => m.Status, SmsStatus.Refused)
+                .SetProperty(m => m.Error, NotWanted).SetProperty(m => m.ChargedMinor, 0L).SetProperty(m => m.UpdatedAt, now), ct);
+            if (message.ChargedMinor > 0)
+                await credit.MoveAsync(business, message.ChargedMinor, SmsLedgerKind.Refund, ct, messageId: id, note: "Not delivered");
+            await tx.CommitAsync(ct);
+            return false;
+        }
 
         if (message.TenantId is { } tenantId && message.ChargedMinor == 0 && message.CostMinor > 0)
         {
@@ -129,5 +144,13 @@ public sealed class SmsDelivery(IAppDbContext db, ISmsSender sender, SmsCredit c
             .SetProperty(m => m.Status, SmsStatus.Queued).SetProperty(m => m.Attempts, attempts).SetProperty(m => m.Error, error)
             .SetProperty(m => m.NextAttemptAt, next).SetProperty(m => m.UpdatedAt, now), ct);
         return false;
+    }
+
+    /// <summary>The business is active and still has this kind of text switched on.</summary>
+    private async Task<bool> StillWantedAsync(Guid tenantId, SmsType type, CancellationToken ct)
+    {
+        if (!await db.Tenants.IgnoreQueryFilters().AnyAsync(t => t.Id == tenantId && t.Status == TenantStatus.Active, ct)) return false;
+        var account = await db.SmsAccounts.IgnoreQueryFilters().AsNoTracking().FirstOrDefaultAsync(a => a.TenantId == tenantId, ct);
+        return account is not null && SmsRules.IsOn(account, type);
     }
 }

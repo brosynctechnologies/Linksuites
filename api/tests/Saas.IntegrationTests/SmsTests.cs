@@ -82,10 +82,15 @@ public sealed partial class SmsTests(ApiFixture api)
         return noon > DateTimeOffset.UtcNow ? noon : noon.AddDays(1);
     }
 
-    /// <summary>Adds texts straight to the queue (due now, any hour allowed by <paramref name="urgent"/>).</summary>
+    /// <summary>
+    /// Adds texts straight to the queue (due now, any hour allowed by <paramref name="urgent"/>). Business texts are order updates, and the
+    /// business's order-update switch is turned on first (the delivery checks it again).
+    /// </summary>
     private Task<List<Guid>> QueueRawAsync(Guid? tenantId, int count, string to = "2348030000001", bool urgent = false, DateTimeOffset? nextAt = null) =>
         api.WithDbAsync(async db =>
         {
+            if (tenantId is { } owner)
+                await db.SmsAccounts.IgnoreQueryFilters().Where(a => a.TenantId == owner).ExecuteUpdateAsync(u => u.SetProperty(a => a.OrderUpdates, true), Ct);
             var ids = new List<Guid>();
             for (var i = 0; i < count; i++)
             {
@@ -209,6 +214,33 @@ public sealed partial class SmsTests(ApiFixture api)
         Assert.Equal(0, await BalanceAsync(s.TenantId));
         var alerts = await api.WithDbAsync(db => db.Notifications.CountAsync(n => n.TenantId == s.TenantId && n.TemplateKey == "sms.low_balance", Ct));
         Assert.Equal(1, alerts);
+    }
+
+    [Fact]
+    public async Task Queued_texts_are_refused_uncharged_when_the_switch_went_off_or_the_business_is_not_active()
+    {
+        var off = await SellerAsync("SmsSwitchedOff");
+        var suspended = await SellerAsync("SmsSuspended");
+        var on = await SellerAsync("SmsStillOn");
+        foreach (var s in new[] { off, suspended, on }) await CreditAsync(s.TenantId, 5_000);
+        // Queued while order updates were on; then one owner switched them off and another business was suspended.
+        await QueueRawAsync(off.TenantId, 1);
+        (await off.Client.PutAsJsonAsync("/api/sms/settings", new { enabledTypes = Array.Empty<string>() }, Ct)).EnsureSuccessStatusCode();
+        await QueueRawAsync(suspended.TenantId, 1);
+        await QueueRawAsync(on.TenantId, 1);
+        await api.WithDbAsync(db => db.Tenants.Where(t => t.Id == suspended.TenantId).ExecuteUpdateAsync(u => u.SetProperty(t => t.Status, TenantStatus.Suspended), Ct));
+
+        await RunAsync(NextNoon());
+
+        foreach (var s in new[] { off, suspended })
+        {
+            var refused = Assert.Single(await MessagesAsync(s.TenantId));
+            Assert.Equal(SmsStatus.Refused, refused.Status);
+            Assert.Equal(0, refused.ChargedMinor);
+            Assert.Equal(5_000, await BalanceAsync(s.TenantId));
+        }
+        Assert.Equal(SmsStatus.Sent, Assert.Single(await MessagesAsync(on.TenantId)).Status);
+        Assert.Equal(4_500, await BalanceAsync(on.TenantId));
     }
 
     [Fact]
