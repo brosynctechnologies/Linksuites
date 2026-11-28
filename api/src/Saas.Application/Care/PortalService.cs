@@ -88,15 +88,15 @@ public sealed record PortalBillDto(
 /// <summary><c>AmountMinor</c>: the balance when left out, or a part of at least ₦1,000.</summary>
 public sealed record PortalPayRequest(long? AmountMinor);
 
-public sealed record PortalBookRequest(Guid? DoctorUserId, DateTimeOffset? Start, string? Reason);
+public sealed record PortalBookRequest(Guid? DoctorUserId, DateTimeOffset? Start, string? Reason, AppointmentKind? Kind = null);
 
 /// <summary>An appointment as the patient sees it. <c>CanCancel</c>: booked and at least 2 hours away.</summary>
 public sealed record PortalAppointmentDto(
     Guid Id, Guid DoctorUserId, string DoctorName, DateTimeOffset Start, DateTimeOffset End, string? Reason, AppointmentStatus Status,
-    AppointmentSource Source, bool CanCancel);
+    AppointmentSource Source, bool CanCancel, AppointmentKind Kind = AppointmentKind.InPerson, bool CanJoin = false);
 
 /// <summary>The patient's appointments, with the label the booking reason is shown under ("Reason for visit (no medical details)").</summary>
-public sealed record PortalAppointmentsDto(string ReasonLabel, IReadOnlyList<PortalAppointmentDto> Appointments);
+public sealed record PortalAppointmentsDto(string ReasonLabel, IReadOnlyList<PortalAppointmentDto> Appointments, bool VideoEnabled = false);
 
 /// <summary>The patient's own contact details. Fields left out are cleared, as on the patient screen.</summary>
 public sealed record PortalContactRequest(string? Phone, string? Email, string? Address);
@@ -115,7 +115,7 @@ public sealed record PortalNoticeDto(Guid Id, string Kind, string Title, string 
 /// </summary>
 public sealed class PortalService(
     IAppDbContext db, ITenantContext tenant, ICurrentUser user, PatientPortalAccess portal, ClinicalText text, AppointmentService appointments,
-    OnlinePaymentService online, PaymentService payments, TimeProvider clock)
+    OnlinePaymentService online, PaymentService payments, TimeProvider clock, TelemedicineService video)
 {
     /// <summary>What each access-log area reads as for the patient. Every area the staff log writes has one (triage included).</summary>
     public static readonly IReadOnlyDictionary<string, string> AreaLabels = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -140,6 +140,7 @@ public sealed class PortalService(
         [RecordGuard.Areas.HmoCover] = "Your HMO cover",
         [RecordGuard.Areas.HmoClaim] = "A claim to your HMO",
         [RecordGuard.Areas.Maternity] = "Your antenatal card",
+        [RecordGuard.Areas.Theatre] = "An operation (theatre)",
     };
 
     /// <summary>The patient-facing label of an access-log area; an area added later without a label reads as the record.</summary>
@@ -296,7 +297,7 @@ public sealed class PortalService(
     {
         await portal.RequirePatientAsync(patientId, ct);
         var list = await appointments.ForPatientAsync(patientId, ct);
-        return new PortalAppointmentsDto(AppointmentService.ReasonLabel, list.Select(ToDto).ToList());
+        return new PortalAppointmentsDto(AppointmentService.ReasonLabel, list.Select(ToDto).ToList(), video.Settings.Enabled);
     }
 
     /// <summary>Wave 2: the most open (booked, not yet started) portal bookings one portal account may hold across its patients.</summary>
@@ -315,7 +316,7 @@ public sealed class PortalService(
         if (open >= MaxOpenPortalBookings)
             throw new ConflictException(
                 $"You already have {MaxOpenPortalBookings} appointments booked online. Cancel one, or call the clinic to book more.", "too_many_bookings");
-        var booked = await appointments.BookAsync(new BookRequest(patientId, r.DoctorUserId, r.Start, r.Reason), AppointmentSource.Portal, ct);
+        var booked = await appointments.BookAsync(new BookRequest(patientId, r.DoctorUserId, r.Start, r.Reason, r.Kind), AppointmentSource.Portal, ct);
         return ToDto(booked);
     }
 
@@ -337,7 +338,11 @@ public sealed class PortalService(
     }
 
     private PortalAppointmentDto ToDto(AppointmentDto a) =>
-        new(a.Id, a.DoctorUserId, a.DoctorName, a.Start, a.End, a.Reason, a.Status, a.Source, appointments.PortalCanCancel(a.Status, a.Start));
+        new(a.Id, a.DoctorUserId, a.DoctorName, a.Start, a.End, a.Reason, a.Status, a.Source, appointments.PortalCanCancel(a.Status, a.Start), a.Kind,
+            video.CanJoin(a.Kind, a.Status, a.Start, a.End));
+
+    /// <summary>Wave 4: joins the patient's own video appointment (<see cref="TelemedicineService.PortalJoinAsync"/>).</summary>
+    public Task<VideoJoinDto> JoinVideoAsync(Guid patientId, Guid appointmentId, CancellationToken ct) => video.PortalJoinAsync(patientId, appointmentId, ct);
 
     // ---------- Contact details ----------
 

@@ -243,6 +243,10 @@ public interface IAppDbContext
     DbSet<Saas.Domain.Care.BedMove> BedMoves { get; }
     DbSet<Saas.Domain.Care.CarePayment> CarePayments { get; }
     DbSet<Saas.Domain.Care.BillAdjustment> BillAdjustments { get; }
+    DbSet<Saas.Domain.Care.TheatreRoom> TheatreRooms { get; }
+    DbSet<Saas.Domain.Care.TheatreProcedure> TheatreProcedures { get; }
+    DbSet<Saas.Domain.Care.TheatreChecklistTick> TheatreChecklistTicks { get; }
+    DbSet<Saas.Domain.Care.OperationNote> OperationNotes { get; }
     DbSet<Saas.Domain.Care.NursingNote> NursingNotes { get; }
     DbSet<Saas.Domain.Care.FluidEntry> FluidEntries { get; }
     DbSet<Saas.Domain.Care.WardRound> WardRounds { get; }

@@ -166,6 +166,11 @@ export default function PatientPage() {
                 Maternity
               </Link>
             )}
+            {access.isClinical && (
+              <Link href={`/app/patients/${demo.id}/procedures`} className={buttonClass("secondary")}>
+                Theatre
+              </Link>
+            )}
             {canTakeMoney(access) && (
               <Link href={`/app/bills?patient=${demo.id}`} className={buttonClass("secondary")}>
                 Bills

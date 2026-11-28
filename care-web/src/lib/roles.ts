@@ -136,7 +136,7 @@ export function careAccess(me: CareMeDto, support: boolean): CareAccess {
  * Navigation needs: an item is shown only when the member's access has this flag. "director" is the medical director (Owner), a support
  * view of the director included where the API allows it (the unsigned-notes list is readable in support view, Task 16 ruling).
  */
-export type NavNeed = "leadership" | "clinical" | "money" | "desk" | "director" | "cashier" | "doctor" | "lab" | "pharmacy" | "hmo";
+export type NavNeed = "leadership" | "clinical" | "money" | "desk" | "director" | "cashier" | "doctor" | "lab" | "pharmacy" | "hmo" | "theatre";
 
 /** Bills, payments and reports (Task 19): the cashier and leadership only. Front desk and clinical-only staff never get these screens. */
 export function canTakeMoney(a: CareAccess): boolean {
@@ -180,6 +180,8 @@ export function meets(a: CareAccess, need: NavNeed | undefined): boolean {
       return a.canDispense || a.canManageStock;
     case "hmo":
       return canHandleHmo(a) || (a.readOnly && a.isDirector);
+    case "theatre":
+      return canSeeTheatre(a) || canManageTheatres(a);
   }
 }
 
@@ -199,4 +201,24 @@ export function canManageCover(a: CareAccess): boolean {
 /** Wave 4: maternity (the antenatal card, delivery, postnatal checks) is clinical: doctors, nurses and midwives, the director. */
 export function canSeeMaternity(a: CareAccess): boolean {
   return a.isClinical;
+}
+
+/** Wave 4: theatre procedures, the checklist, operation notes and the day's list are clinical: doctors, nurses, the director. */
+export function canSeeTheatre(a: CareAccess): boolean {
+  return a.isClinical;
+}
+
+/** Wave 4: leadership sets up the theatres (rooms). */
+export function canManageTheatres(a: CareAccess): boolean {
+  return a.isLeadership && !a.readOnly;
+}
+
+/** Wave 4: the operation note is written by doctors (the procedure's surgeon) and the director. */
+export function canWriteOperationNote(a: CareAccess): boolean {
+  return !a.readOnly && a.isClinical && (a.isDirector || a.clinicalRole === "Doctor");
+}
+
+/** Wave 4: a video consultation is joined by the appointment's doctor or the director. */
+export function canJoinVideo(a: CareAccess): boolean {
+  return !a.readOnly && a.isClinical && (a.isDirector || a.clinicalRole === "Doctor");
 }

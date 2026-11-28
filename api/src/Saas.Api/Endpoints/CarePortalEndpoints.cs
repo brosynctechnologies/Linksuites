@@ -66,6 +66,9 @@ public static class CarePortalEndpoints
         // Wave 1: move a booked appointment to another open slot (the booking rules), at least 2 hours before it starts.
         me.MapPost("/patients/{id:guid}/appointments/{appointmentId:guid}/reschedule", (Guid id, Guid appointmentId, RescheduleRequest r, PortalService s,
             CancellationToken ct) => s.RescheduleAsync(id, appointmentId, r, ct)).RequireRateLimiting(RateLimits.PublicWrite);
+        // Wave 4: join the patient's own video appointment (Daily room URL and a non-owner meeting token), from 10 minutes before it starts.
+        me.MapPost("/patients/{id:guid}/appointments/{appointmentId:guid}/video/join", (Guid id, Guid appointmentId, PortalService s, CancellationToken ct) =>
+            s.JoinVideoAsync(id, appointmentId, ct)).RequireRateLimiting(RateLimits.PublicWrite);
 
         // The patient's own contact details, and the patient's notices at this clinic (Wave 1: the contact read and the unread count).
         me.MapGet("/patients/{id:guid}/contact", (Guid id, PortalService s, CancellationToken ct) => s.ContactAsync(id, ct));

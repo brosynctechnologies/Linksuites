@@ -211,9 +211,10 @@ public class BillLine : TenantEntity
 
 /// <summary>
 /// Why a staff member has a care relationship with a patient (Task 5 writes visit and triage rows, Task 8 admission and ward rows, Task 16
-/// covering doctors the admitting doctor or the director adds to an admission's care team).
+/// covering doctors the admitting doctor or the director adds to an admission's care team). Wave 4: TheatreTeam is a booked procedure's
+/// surgeon, anaesthetist, scrub nurse and assistants, until 30 days after its end.
 /// </summary>
-public enum CareAssignmentKind { VisitDoctor, TriageNurse, AdmittingDoctor, WardNurse, CoveringDoctor }
+public enum CareAssignmentKind { VisitDoctor, TriageNurse, AdmittingDoctor, WardNurse, CoveringDoctor, TheatreTeam }
 
 /// <summary>
 /// A care relationship: this staff member may open this patient's clinical record without giving a reason. Active until
@@ -228,6 +229,8 @@ public class CareAssignment : TenantEntity
     public Guid? AdmissionId { get; set; }
     /// <summary>For ward nurses: the ward the patient was admitted to.</summary>
     public Guid? WardId { get; set; }
+    /// <summary>Wave 4: for the theatre team, the procedure they are booked on.</summary>
+    public Guid? ProcedureId { get; set; }
     /// <summary>Set when the relationship ends (for example the nurse leaves the ward); may be in the future (a visit's follow-up window); from then on the row no longer opens the record.</summary>
     public DateTimeOffset? EndedAt { get; set; }
 }
@@ -295,7 +298,16 @@ public class Appointment : TenantEntity
     public DateTimeOffset? CancelledAt { get; set; }
     /// <summary>When the day-before reminder went out (Task 13); cleared when the appointment moves to another time.</summary>
     public DateTimeOffset? ReminderSentAt { get; set; }
+    /// <summary>Wave 4 (telemedicine): in person, or a video consultation through Daily.</summary>
+    public AppointmentKind Kind { get; set; } = AppointmentKind.InPerson;
+    /// <summary>Wave 4: the private Daily room made when the video consultation first opened (its name, URL and expiry).</summary>
+    public string? VideoRoomName { get; set; }
+    public string? VideoRoomUrl { get; set; }
+    public DateTimeOffset? VideoRoomExpiresAt { get; set; }
 }
+
+/// <summary>Wave 4: an appointment in the clinic, or a video consultation (telemedicine, Daily).</summary>
+public enum AppointmentKind { InPerson, Video }
 
 /// <summary>Where an outpatient visit is in the clinic's flow, in order.</summary>
 public enum VisitStage { WaitingVitals, WaitingDoctor, WithDoctor, WaitingPayment, Done }

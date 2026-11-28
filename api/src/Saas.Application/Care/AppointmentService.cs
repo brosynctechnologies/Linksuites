@@ -19,7 +19,7 @@ public sealed record SlotDto(DateTimeOffset Start, DateTimeOffset End);
 public sealed record DoctorDto(Guid UserId, string Name);
 
 /// <summary>Book the doctor's slot starting at <see cref="Start"/> (any offset; it is stored as UTC). <see cref="Reason"/> is a short, non-clinical booking reason.</summary>
-public sealed record BookRequest(Guid? PatientId, Guid? DoctorUserId, DateTimeOffset? Start, string? Reason);
+public sealed record BookRequest(Guid? PatientId, Guid? DoctorUserId, DateTimeOffset? Start, string? Reason, AppointmentKind? Kind = null);
 
 /// <summary>Move a booked appointment to another slot (and optionally another doctor). A null reason keeps the current one.</summary>
 public sealed record RescheduleRequest(Guid? DoctorUserId, DateTimeOffset? Start, string? Reason);
@@ -27,7 +27,8 @@ public sealed record RescheduleRequest(Guid? DoctorUserId, DateTimeOffset? Start
 /// <summary>An appointment as staff see it. <see cref="WhatsAppUrl"/> (Wave 1, the desk's list only): a reminder link for a booked, upcoming appointment.</summary>
 public sealed record AppointmentDto(
     Guid Id, Guid PatientId, string PatientNumber, string PatientName, Guid DoctorUserId, string DoctorName,
-    DateTimeOffset Start, DateTimeOffset End, string? Reason, AppointmentStatus Status, AppointmentSource Source, string? WhatsAppUrl = null);
+    DateTimeOffset Start, DateTimeOffset End, string? Reason, AppointmentStatus Status, AppointmentSource Source, string? WhatsAppUrl = null,
+    AppointmentKind Kind = AppointmentKind.InPerson);
 
 /// <summary>
 /// Doctor schedules, slots and appointments. Schedules are Africa/Lagos wall-clock <see cref="TimeOnly"/> blocks; slots are computed for a
@@ -36,7 +37,8 @@ public sealed record AppointmentDto(
 /// <see cref="BookAsync"/> does no role check: the desk route checks the caller, and the portal (Task 15) checks its own session.
 /// </summary>
 public sealed class AppointmentService(
-    IAppDbContext db, ITenantContext tenant, CareAccess access, ICurrentUser user, TimeProvider clock, IDbErrors dbErrors, CareNotices notices)
+    IAppDbContext db, ITenantContext tenant, CareAccess access, ICurrentUser user, TimeProvider clock, IDbErrors dbErrors, CareNotices notices,
+    DailyOptions video)
 {
     public const string SlotTaken = "That time was just booked. Choose another.";
     public const string PatientDeceased = "This patient is recorded as deceased.";
@@ -278,6 +280,10 @@ public sealed class AppointmentService(
         if (r.Start is not { } requested) throw BadRequestException.Field("start", "Choose a time.");
         var reason = CleanReason(r.Reason);
         var start = requested.ToUniversalTime();
+        // Wave 4 (telemedicine): a video consultation is booked like any appointment, while Daily is switched on.
+        var kind = r.Kind ?? AppointmentKind.InPerson;
+        if (!Enum.IsDefined(kind)) throw BadRequestException.Field("kind", "Choose in person or video.");
+        if (kind == AppointmentKind.Video && !video.Enabled) throw new ConflictException(TelemedicineService.Disabled, "video_disabled");
 
         var patient = await db.Patients.AsNoTracking().Where(p => p.Id == patientId).Select(p => new { p.Status }).FirstOrDefaultAsync(ct)
             ?? throw new NotFoundException("Patient");
@@ -291,7 +297,7 @@ public sealed class AppointmentService(
         var appointment = new Appointment
         {
             TenantId = TenantId, PatientId = patientId, DoctorUserId = doctorId, Start = slot.Start, End = slot.End, Reason = reason,
-            Status = AppointmentStatus.Booked, Source = source, BookedByUserId = user.UserId,
+            Status = AppointmentStatus.Booked, Source = source, BookedByUserId = user.UserId, Kind = kind,
         };
         db.Appointments.Add(appointment);
         // The patient's portal users hear the clinic, day and time (never the reason), saved with the booking (Task 14).
@@ -463,5 +469,5 @@ public sealed class AppointmentService(
         join p in db.Patients.AsNoTracking() on a.PatientId equals p.Id
         join u in db.Users.AsNoTracking() on a.DoctorUserId equals u.Id
         select new AppointmentDto(a.Id, p.Id, p.Number, p.FirstName + " " + p.LastName, a.DoctorUserId, u.FullName,
-            a.Start, a.End, a.Reason, a.Status, a.Source, null);
+            a.Start, a.End, a.Reason, a.Status, a.Source, null, a.Kind);
 }

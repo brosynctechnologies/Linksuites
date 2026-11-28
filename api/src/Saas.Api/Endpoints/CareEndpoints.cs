@@ -308,6 +308,44 @@ public static class CareEndpoints
         care.MapPost("/pregnancies/{id:guid}/postnatal-checks", (Guid id, PostnatalCheckRequest r, [FromHeader(Name = RecordGuard.ReasonHeader)] string? reason,
             MaternityService s, CancellationToken ct) => s.AddPostnatalAsync(id, r, reason, ct));
 
+        // Wave 4, theatre: rooms (every member reads, leadership sets up). Procedures are clinical (doctors, nurses, the director) and open
+        // the record through RecordGuard (area theatre); the operation note is the surgeon's or the director's. The day's list (JSON and
+        // PDF) is clinical and logs a theatre read per patient on it.
+        care.MapGet("/theatre/rooms", (TheatreService s, CancellationToken ct) => s.RoomsAsync(ct));
+        care.MapPost("/theatre/rooms", (SaveTheatreRoomRequest r, TheatreService s, CancellationToken ct) => s.CreateRoomAsync(r, ct));
+        care.MapPut("/theatre/rooms/{id:guid}", (Guid id, SaveTheatreRoomRequest r, TheatreService s, CancellationToken ct) => s.UpdateRoomAsync(id, r, ct));
+        care.MapGet("/theatre/staff", (TheatreService s, CancellationToken ct) => s.StaffAsync(ct));
+        care.MapGet("/theatre/list", (DateOnly? date, TheatreService s, CancellationToken ct) => s.ListAsync(date, ct));
+        care.MapGet("/theatre/list.pdf", async (DateOnly? date, TheatreService s, HttpContext http, CancellationToken ct) =>
+        {
+            var (pdf, name) = await s.ListPdfAsync(date, ct);
+            http.Response.Headers.CacheControl = "private, no-store";
+            return Results.File(pdf, "application/pdf", name);
+        });
+        care.MapPost("/theatre/procedures", (BookProcedureRequest r, [FromHeader(Name = RecordGuard.ReasonHeader)] string? reason, TheatreService s,
+            CancellationToken ct) => s.BookAsync(r, reason, ct));
+        care.MapGet("/theatre/procedures/{id:guid}", (Guid id, [FromHeader(Name = RecordGuard.ReasonHeader)] string? reason, TheatreService s,
+            CancellationToken ct) => s.GetAsync(id, reason, ct));
+        care.MapPut("/theatre/procedures/{id:guid}", (Guid id, BookProcedureRequest r, [FromHeader(Name = RecordGuard.ReasonHeader)] string? reason,
+            TheatreService s, CancellationToken ct) => s.UpdateAsync(id, r, reason, ct));
+        care.MapPost("/theatre/procedures/{id:guid}/cancel", (Guid id, CancelProcedureRequest r, [FromHeader(Name = RecordGuard.ReasonHeader)] string? reason,
+            TheatreService s, CancellationToken ct) => s.CancelAsync(id, r, reason, ct));
+        care.MapPost("/theatre/procedures/{id:guid}/checklist", (Guid id, ChecklistTickRequest r, [FromHeader(Name = RecordGuard.ReasonHeader)] string? reason,
+            TheatreService s, CancellationToken ct) => s.TickAsync(id, r, reason, ct));
+        care.MapPut("/theatre/procedures/{id:guid}/operation-note", (Guid id, OperationNoteRequest r, [FromHeader(Name = RecordGuard.ReasonHeader)] string? reason,
+            TheatreService s, CancellationToken ct) => s.SaveNoteAsync(id, r, reason, ct));
+        care.MapPost("/theatre/procedures/{id:guid}/operation-note/sign", (Guid id, [FromHeader(Name = RecordGuard.ReasonHeader)] string? reason,
+            TheatreService s, CancellationToken ct) => s.SignNoteAsync(id, reason, ct));
+        care.MapPost("/theatre/procedures/{id:guid}/complete", (Guid id, [FromHeader(Name = RecordGuard.ReasonHeader)] string? reason, TheatreService s,
+            CancellationToken ct) => s.CompleteAsync(id, reason, ct));
+        care.MapGet("/patients/{id:guid}/procedures", (Guid id, [FromHeader(Name = RecordGuard.ReasonHeader)] string? reason, TheatreService s,
+            CancellationToken ct) => s.ForPatientAsync(id, reason, ct));
+
+        // Wave 4, telemedicine (Daily): whether video is on (every member), and the doctor's join of a video appointment (the appointment's
+        // doctor or the director), which checks the patient in and hands back the private room and an owner token.
+        care.MapGet("/video/settings", (TelemedicineService s, CancellationToken ct) => s.SettingsAsync(ct));
+        care.MapPost("/appointments/{id:guid}/video/join", (Guid id, TelemedicineService s, CancellationToken ct) => s.DoctorJoinAsync(id, ct));
+
         // Bills: everyone reads (clinical references only for clinical staff); the cashier or leadership adds manual lines and removes lines.
         // Wave 1: ?q= (bill number, patient number or name) and paging (?offset=&limit=, at most 200 a page).
         care.MapGet("/bills", (Guid? patientId, BillStatus? status, string? q, int? offset, int? limit, BillingService s, CancellationToken ct) =>

@@ -235,6 +235,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
     public DbSet<Saas.Domain.Care.BedMove> BedMoves => Set<Saas.Domain.Care.BedMove>();
     public DbSet<Saas.Domain.Care.CarePayment> CarePayments => Set<Saas.Domain.Care.CarePayment>();
     public DbSet<Saas.Domain.Care.BillAdjustment> BillAdjustments => Set<Saas.Domain.Care.BillAdjustment>();
+    public DbSet<Saas.Domain.Care.TheatreRoom> TheatreRooms => Set<Saas.Domain.Care.TheatreRoom>();
+    public DbSet<Saas.Domain.Care.TheatreProcedure> TheatreProcedures => Set<Saas.Domain.Care.TheatreProcedure>();
+    public DbSet<Saas.Domain.Care.TheatreChecklistTick> TheatreChecklistTicks => Set<Saas.Domain.Care.TheatreChecklistTick>();
+    public DbSet<Saas.Domain.Care.OperationNote> OperationNotes => Set<Saas.Domain.Care.OperationNote>();
     public DbSet<Saas.Domain.Care.NursingNote> NursingNotes => Set<Saas.Domain.Care.NursingNote>();
     public DbSet<Saas.Domain.Care.FluidEntry> FluidEntries => Set<Saas.Domain.Care.FluidEntry>();
     public DbSet<Saas.Domain.Care.WardRound> WardRounds => Set<Saas.Domain.Care.WardRound>();
@@ -1542,6 +1546,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
             e.HasIndex(x => new { x.TenantId, x.PatientId, x.StaffUserId });
             // Admission and transfer find the admission's assignments (admitting doctor, ward nurses).
             e.HasIndex(x => x.AdmissionId);
+            // Wave 4: a procedure's change or cancellation finds its theatre team.
+            e.HasIndex(x => x.ProcedureId);
             e.HasOne<Saas.Domain.Care.Patient>().WithMany().HasForeignKey(x => x.PatientId).OnDelete(DeleteBehavior.Restrict);
             e.Property(x => x.Kind).HasConversion<string>().HasMaxLength(16);
         });
@@ -1568,6 +1574,41 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
             e.Property(x => x.Reason).HasMaxLength(120);
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(10);
             e.Property(x => x.Source).HasConversion<string>().HasMaxLength(8);
+            // Wave 4 (telemedicine): in person or video, and the Daily room made when the video consultation opens.
+            // The migration fills existing rows with InPerson.
+            e.Property(x => x.Kind).HasConversion<string>().HasMaxLength(10);
+            e.Property(x => x.VideoRoomName).HasMaxLength(100);
+            e.Property(x => x.VideoRoomUrl).HasMaxLength(300);
+        });
+        // Wave 4, theatre (clinical: free text is ClinicalText ciphertext, unbounded).
+        b.Entity<Saas.Domain.Care.TheatreRoom>(e =>
+        {
+            e.HasIndex(x => x.TenantId);
+            e.Property(x => x.Name).HasMaxLength(80);
+        });
+        b.Entity<Saas.Domain.Care.TheatreProcedure>(e =>
+        {
+            // The day's list and the overlap checks read by time; the room and surgeon checks run under their advisory locks.
+            e.HasIndex(x => new { x.TenantId, x.Start });
+            e.HasIndex(x => new { x.TenantId, x.RoomId, x.Start });
+            e.HasIndex(x => new { x.TenantId, x.SurgeonUserId, x.Start });
+            e.HasIndex(x => new { x.TenantId, x.PatientId });
+            e.HasOne<Saas.Domain.Care.Patient>().WithMany().HasForeignKey(x => x.PatientId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Saas.Domain.Care.TheatreRoom>().WithMany().HasForeignKey(x => x.RoomId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(12);
+        });
+        b.Entity<Saas.Domain.Care.TheatreChecklistTick>(e =>
+        {
+            e.HasIndex(x => new { x.ProcedureId, x.Item }).IsUnique();
+            e.HasOne<Saas.Domain.Care.TheatreProcedure>().WithMany().HasForeignKey(x => x.ProcedureId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.Item).HasMaxLength(40);
+        });
+        b.Entity<Saas.Domain.Care.OperationNote>(e =>
+        {
+            e.HasIndex(x => x.ProcedureId).IsUnique();
+            e.HasOne<Saas.Domain.Care.TheatreProcedure>().WithMany().HasForeignKey(x => x.ProcedureId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Saas.Domain.Care.Patient>().WithMany().HasForeignKey(x => x.PatientId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(8);
         });
         b.Entity<Saas.Domain.Care.Visit>(e =>
         {
