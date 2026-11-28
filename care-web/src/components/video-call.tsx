@@ -1,39 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import type { DailyCall } from "@daily-co/daily-js";
 import type { VideoJoinDto } from "@/lib/types/theatre";
 import { Notice } from "@/components/ui";
 
-/** The parts of Daily's call object (daily-js) used here. */
-interface DailyCall {
-  join(options: { url: string; token: string }): Promise<unknown>;
-  destroy(): Promise<void>;
-}
-interface DailyIframeStatic {
-  createFrame(parent: HTMLElement, options: { showLeaveButton?: boolean; iframeStyle?: Record<string, string> }): DailyCall;
-}
-
-/** Daily's browser build (from Daily's docs): it sets window.DailyIframe. */
-// Pinned to an exact version: a new release must never reach the video page unreviewed.
-const DAILY_JS = "https://unpkg.com/@daily-co/daily-js@0.95.0";
-
-function loadDaily(): Promise<DailyIframeStatic> {
-  const w = window as unknown as { DailyIframe?: DailyIframeStatic };
-  if (w.DailyIframe) return Promise.resolve(w.DailyIframe);
-  return new Promise((resolve, reject) => {
-    const script = document.createElement("script");
-    script.src = DAILY_JS;
-    script.crossOrigin = "anonymous";
-    script.async = true;
-    script.onload = () => (w.DailyIframe ? resolve(w.DailyIframe) : reject(new Error("The video service didn't load.")));
-    script.onerror = () => reject(new Error("The video service didn't load."));
-    document.head.appendChild(script);
-  });
-}
-
 /**
  * Wave 4 (telemedicine): Daily Prebuilt embedded in the page, joined with the room URL and the meeting token the API handed out (the way
- * Daily documents tokens). Nothing is recorded. If the embed can't load, the link opens the room in a new tab.
+ * Daily documents tokens). Nothing is recorded. daily-js is an exact-pinned dependency (package-lock integrity), bundled and imported
+ * dynamically here, so it loads only on the video pages and never from a CDN. If the embed can't load, the link opens the room in a new tab.
  */
 export function VideoCall({ join }: { join: VideoJoinDto }) {
   const holder = useRef<HTMLDivElement>(null);
@@ -42,8 +17,11 @@ export function VideoCall({ join }: { join: VideoJoinDto }) {
   useEffect(() => {
     let call: DailyCall | null = null;
     let gone = false;
-    loadDaily()
-      .then((Daily) => {
+    import("@daily-co/daily-js")
+      .catch(() => {
+        throw new Error("The video service didn't load.");
+      })
+      .then(({ default: Daily }) => {
         if (gone || !holder.current) return;
         call = Daily.createFrame(holder.current, {
           showLeaveButton: true,
