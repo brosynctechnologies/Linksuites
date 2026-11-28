@@ -54,6 +54,8 @@ export type Action =
   | "billing.read"
   /** Salaries, payroll runs, payslips and the bank schedule: the proprietor and the bursar only. */
   | "payroll.manage"
+  /** Wave 4 multi-branch: the campus group and its dashboard (the proprietor only; the API also checks who owns the group). */
+  | "branches.manage"
   /** Paying for a plan (the API's owner policy). */
   | "billing.manage";
 
@@ -68,6 +70,7 @@ const TABLE: Record<Action, readonly Role[]> = {
   "billing.read": ["Owner", "Admin"],
   "payroll.manage": ["Owner", "Accountant"],
   "billing.manage": ["Owner"],
+  "branches.manage": ["Owner"],
 };
 
 export function can(role: string | null | undefined, action: Action): boolean {
