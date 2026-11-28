@@ -453,6 +453,10 @@ public sealed class CampaignJobs(IAppDbContext db, CampaignOptions options, Unsu
 /// <summary>The one-click unsubscribe link in every campaign email. No sign-in: the signed token names the person.</summary>
 public sealed class UnsubscribeService(IAppDbContext db, UnsubscribeTokens tokens, TimeProvider clock)
 {
+    /// <summary>Whether the token is one we made for an account that still exists. Reads only: opening the link changes nothing.</summary>
+    public async Task<bool> IsValidAsync(string? token, CancellationToken ct) =>
+        tokens.TryRead(token, out var userId, out _) && await db.Users.AnyAsync(u => u.Id == userId, ct);
+
     /// <summary>False when the token isn't one we made (or the account is gone); nothing changes then.</summary>
     public async Task<bool> UnsubscribeAsync(string? token, CancellationToken ct)
     {

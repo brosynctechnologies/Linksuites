@@ -151,10 +151,18 @@ public sealed class CampaignTests(ApiFixture api)
         Assert.Equal(link, message.ListUnsubscribe);
         Assert.Contains("Unsubscribe from announcements", message.Html);
 
-        // One click, no sign-in.
-        var page = await api.CreateClient().GetAsync(new Uri(link).PathAndQuery, Ct);
+        // Opening the link (or a mail scanner fetching it) only shows a confirmation page; nothing changes yet.
+        var anonymous = api.CreateClient();
+        var page = await anonymous.GetAsync(new Uri(link).PathAndQuery, Ct);
         Assert.Equal(HttpStatusCode.OK, page.StatusCode);
-        Assert.Contains("unsubscribed", await page.Content.ReadAsStringAsync(Ct));
+        var html = await page.Content.ReadAsStringAsync(Ct);
+        Assert.Contains("<form method=\"post\"", html);
+        Assert.Contains(">Unsubscribe</button>", html);
+        Assert.Null(await api.WithDbAsync(db => db.Users.Where(u => u.Id == a.UserId).Select(u => u.MarketingOptOutAt).SingleAsync(Ct)));
+        // The button posts the token, no sign-in.
+        var confirmed = await anonymous.PostAsync(new Uri(link).PathAndQuery, new FormUrlEncodedContent([new("confirm", "page")]), Ct);
+        Assert.Equal(HttpStatusCode.OK, confirmed.StatusCode);
+        Assert.Contains("unsubscribed", await confirmed.Content.ReadAsStringAsync(Ct));
         Assert.NotNull(await api.WithDbAsync(db => db.Users.Where(u => u.Id == a.UserId).Select(u => u.MarketingOptOutAt).SingleAsync(Ct)));
 
         await api.WithDbAsync(db => db.Notifications.Where(n => n.Id == mail.Id).ExecuteUpdateAsync(s => s.SetProperty(n => n.Status, NotificationStatus.Sent), Ct));
@@ -209,10 +217,20 @@ public sealed class CampaignTests(ApiFixture api)
             .Select(u => u.MarketingOptOutAt).ToListAsync(Ct));
         Assert.All(optOuts, Assert.Null);
 
+        async Task<HttpStatusCode> Post(string token) =>
+            (await client.PostAsync($"/api/email/unsubscribe?token={Uri.EscapeDataString(token)}", null, Ct)).StatusCode;
+        Assert.Equal(HttpStatusCode.BadRequest, await Post($"{b.UserId:N}.{parts[1]}.{parts[2]}")); // forged one-click POST
+        Assert.Equal(HttpStatusCode.BadRequest, await Post(new UnsubscribeTokens(otherKey).Create(b.UserId, campaign)));
+
+        // GET (a mail scanner prefetching the link) changes nothing, however often.
         Assert.Equal(HttpStatusCode.OK, await Get(good));
-        Assert.Equal(HttpStatusCode.OK, await Get(good)); // a second click is fine
+        Assert.Equal(HttpStatusCode.OK, await Get(good));
+        Assert.Null(await api.WithDbAsync(db => db.Users.Where(u => u.Id == a.UserId).Select(u => u.MarketingOptOutAt).SingleAsync(Ct)));
+        Assert.Equal(HttpStatusCode.NoContent, await Post(good));
+        Assert.Equal(HttpStatusCode.NoContent, await Post(good)); // a second click is fine
         Assert.Equal(HttpStatusCode.NoContent,
-            (await client.PostAsync($"/api/email/unsubscribe?token={tokens.Create(c.UserId, campaign)}", null, Ct)).StatusCode); // one-click POST
+            (await client.PostAsync($"/api/email/unsubscribe?token={tokens.Create(c.UserId, campaign)}",
+                new FormUrlEncodedContent([new("List-Unsubscribe", "One-Click")]), Ct)).StatusCode); // RFC 8058 one-click POST
         var after = await api.WithDbAsync(db => db.Users.Where(u => u.Id == a.UserId || u.Id == b.UserId || u.Id == c.UserId)
             .ToDictionaryAsync(u => u.Id, u => u.MarketingOptOutAt, Ct));
         Assert.NotNull(after[a.UserId]);

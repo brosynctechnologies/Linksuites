@@ -1,3 +1,4 @@
+using System.Net;
 using Saas.Api.Infrastructure;
 using Saas.Application.Platform;
 
@@ -39,22 +40,40 @@ public static class GrowthEndpoints
         reports.MapPost("/run.csv", async (ReportDefinition r, PlatformReportService s, CancellationToken ct) =>
             Results.File(System.Text.Encoding.UTF8.GetBytes(await s.CsvAsync(r, ct)), "text/csv", "report.csv"));
 
-        // The link in every campaign email: no sign-in, the signed token names the person. GET (the link) answers a small page; POST is
-        // the mail client's one-click unsubscribe (List-Unsubscribe-Post).
+        // The link in every campaign email: no sign-in, the signed token names the person. GET (the link) only answers a confirmation page
+        // with an Unsubscribe button, because mail scanners open links on their own; nothing changes until that button is pressed. POST opts
+        // out: the button (form field confirm=page, answered with a page) and the mail client's RFC 8058 one-click unsubscribe
+        // (List-Unsubscribe-Post, answered 204).
         var unsubscribe = app.MapGroup("/api/email/unsubscribe").WithTags("Email").RequireRateLimiting(RateLimits.PublicWrite);
         unsubscribe.MapGet("/", async (string? token, UnsubscribeService s, CancellationToken ct) =>
-            await s.UnsubscribeAsync(token, ct)
-                ? Results.Content(Page("You're unsubscribed", "You won't get LinkSuite announcement emails any more. Emails about your account, " +
-                    "sign-in, payments and your business still come as usual."), "text/html; charset=utf-8")
-                : Results.Content(Page("This link doesn't work", "This unsubscribe link isn't valid. Use the link from the email exactly as it came."),
-                    "text/html; charset=utf-8", statusCode: 400));
-        unsubscribe.MapPost("/", async (string? token, UnsubscribeService s, CancellationToken ct) =>
-            await s.UnsubscribeAsync(token, ct) ? Results.NoContent() : Results.BadRequest());
+            await s.IsValidAsync(token, ct)
+                ? Html(Page("Unsubscribe from announcements?", "You'll stop getting LinkSuite announcement emails. Emails about your account, " +
+                    "sign-in, payments and your business still come as usual.",
+                    $"<form method=\"post\" action=\"?token={WebUtility.HtmlEncode(Uri.EscapeDataString(token!.Trim()))}\">" +
+                    "<input type=\"hidden\" name=\"confirm\" value=\"page\">" +
+                    "<button type=\"submit\" style=\"font:inherit;padding:.6rem 1.2rem;border:0;border-radius:.4rem;background:#111827;color:#fff;cursor:pointer\">" +
+                    "Unsubscribe</button></form>"))
+                : Invalid());
+        unsubscribe.MapPost("/", async (string? token, HttpRequest request, UnsubscribeService s, CancellationToken ct) =>
+        {
+            var fromPage = request.HasFormContentType && (await request.ReadFormAsync(ct))["confirm"] == "page";
+            var done = await s.UnsubscribeAsync(token, ct);
+            if (!fromPage) return done ? Results.NoContent() : Results.BadRequest();
+            return done
+                ? Html(Page("You're unsubscribed", "You won't get LinkSuite announcement emails any more. Emails about your account, " +
+                    "sign-in, payments and your business still come as usual."))
+                : Invalid();
+        });
     }
 
-    private static string Page(string title, string text) =>
+    private static IResult Html(string page, int status = 200) => Results.Content(page, "text/html; charset=utf-8", statusCode: status);
+
+    private static IResult Invalid() =>
+        Html(Page("This link doesn't work", "This unsubscribe link isn't valid. Use the link from the email exactly as it came."), 400);
+
+    private static string Page(string title, string text, string extra = "") =>
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" +
         "<meta name=\"robots\" content=\"noindex\">" +
         $"<title>{title}</title></head><body style=\"font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;line-height:1.5\">" +
-        $"<h1 style=\"font-size:1.4rem\">{title}</h1><p>{text}</p></body></html>";
+        $"<h1 style=\"font-size:1.4rem\">{title}</h1><p>{text}</p>{extra}</body></html>";
 }

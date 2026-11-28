@@ -541,8 +541,11 @@ Announcements from the platform to the people who run businesses. Admin console 
 - **Email**: template `campaign`; the body's markdown (`#`/`##` headings, `**bold**`, `_italics_`, `[text](https://…)`, `- ` bullets) is
   rendered HTML-encoded into the branded layout, named after the person's product (OrderLink, SchoolLink…), with a footer link to
   unsubscribe; the same URL goes in the `List-Unsubscribe` header with `List-Unsubscribe-Post: List-Unsubscribe=One-Click`.
-- **Unsubscribe** (no sign-in): `GET /api/email/unsubscribe?token=` answers a small HTML page (400 page for a bad token);
-  `POST /api/email/unsubscribe?token=` (mail clients' one-click) answers 204 or 400. The token is `{userId}.{campaignId}.{HMAC}` keyed
+- **Unsubscribe** (no sign-in): `GET /api/email/unsubscribe?token=` changes **nothing** (mail scanners prefetch links): it answers a
+  confirmation page with an **Unsubscribe** button (400 page for a bad token). The button POSTs the same URL with form field
+  `confirm=page` and gets the "You're unsubscribed" page (400 page for a bad token). `POST /api/email/unsubscribe?token=` without that
+  field (mail clients' RFC 8058 one-click, body `List-Unsubscribe=One-Click`) answers 204 or 400. Both senders (Brevo and SMTP) put
+  `List-Unsubscribe: <url>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` on every campaign email. The token is `{userId}.{campaignId}.{HMAC}` keyed
   with the server secret, so it can't be forged or moved to another person or campaign. It sets `users.marketing_opt_out_at` (campaigns
   only: sign-in, account, billing and business emails are transactional and still go) and counts on the campaign's `unsubscribed`.
 - Audited: `campaign.create`, `campaign.update`, `campaign.test`, `campaign.schedule`, `campaign.send`, `campaign.cancel`.
