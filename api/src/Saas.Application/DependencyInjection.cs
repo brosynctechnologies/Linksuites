@@ -138,6 +138,8 @@ public static class DependencyInjection
         services.AddScoped<Care.PatientService>();
         services.AddScoped<Care.BillingService>();
         services.AddScoped<Care.AppointmentService>();
+        services.AddScoped<Care.TheatreService>(); // wave 4
+        services.AddScoped<Care.TelemedicineService>(); // wave 4
         services.AddSingleton<Care.ClinicalText>();
         services.AddScoped<Care.RecordGuard>();
         services.AddScoped<Care.VisitService>();

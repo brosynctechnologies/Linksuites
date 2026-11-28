@@ -285,6 +285,31 @@ public sealed class VisitService(
         return new TriageResultDto(await ReadAsync(visit.Id, ct), ToDto(vitals, name ?? ""));
     }
 
+    /// <summary>
+    /// Wave 4 (telemedicine): a video visit skips triage. Under the visit lock, makes <paramref name="doctorId"/> the visit's doctor with
+    /// the visit-doctor care relationship and moves WaitingVitals to WaitingDoctor, so the doctor opens the consultation as in any visit.
+    /// The caller (<see cref="TelemedicineService"/>) has checked the doctor is the appointment's. A visit already further along is left as it is.
+    /// </summary>
+    public async Task StartVideoVisitAsync(Guid visitId, Guid doctorId, CancellationToken ct)
+    {
+        await using var tx = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
+        await db.LockAsync(ConsultationService.VisitLockKey(TenantId, visitId), ct);
+        var visit = await db.Visits.FirstOrDefaultAsync(v => v.Id == visitId, ct) ?? throw new NotFoundException("Visit");
+        await db.Entry(visit).ReloadAsync(ct);
+        if (visit.Stage is VisitStage.WaitingVitals or VisitStage.WaitingDoctor)
+        {
+            if (!await db.CareAssignments.AnyAsync(a => a.VisitId == visit.Id && a.StaffUserId == doctorId && a.Kind == CareAssignmentKind.VisitDoctor && a.EndedAt == null, ct))
+                db.CareAssignments.Add(new CareAssignment
+                {
+                    TenantId = TenantId, PatientId = visit.PatientId, StaffUserId = doctorId, Kind = CareAssignmentKind.VisitDoctor, VisitId = visit.Id,
+                });
+            visit.DoctorUserId = doctorId;
+            visit.Stage = VisitStage.WaitingDoctor;
+            await db.SaveChangesAsync(ct);
+        }
+        if (tx is not null) await tx.CommitAsync(ct);
+    }
+
     // ---------- Stage ----------
 
     /// <summary>

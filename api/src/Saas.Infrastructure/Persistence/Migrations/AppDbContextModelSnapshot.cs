@@ -1214,6 +1214,12 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("end");
 
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("kind");
+
                     b.Property<Guid>("PatientId")
                         .HasColumnType("uuid")
                         .HasColumnName("patient_id");
@@ -1250,6 +1256,20 @@ namespace Saas.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
+
+                    b.Property<DateTimeOffset?>("VideoRoomExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("video_room_expires_at");
+
+                    b.Property<string>("VideoRoomName")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("video_room_name");
+
+                    b.Property<string>("VideoRoomUrl")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("video_room_url");
 
                     b.HasKey("Id")
                         .HasName("pk_appointments");
@@ -1573,6 +1593,10 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("patient_id");
 
+                    b.Property<Guid?>("ProcedureId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("procedure_id");
+
                     b.Property<Guid>("StaffUserId")
                         .HasColumnType("uuid")
                         .HasColumnName("staff_user_id");
@@ -1601,6 +1625,9 @@ namespace Saas.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("PatientId")
                         .HasDatabaseName("ix_care_assignments_patient_id");
+
+                    b.HasIndex("ProcedureId")
+                        .HasDatabaseName("ix_care_assignments_procedure_id");
 
                     b.HasIndex("TenantId", "PatientId", "StaffUserId")
                         .HasDatabaseName("ix_care_assignments_tenant_id_patient_id_staff_user_id");
@@ -3249,6 +3276,90 @@ namespace Saas.Infrastructure.Persistence.Migrations
                     b.ToTable("nursing_notes", (string)null);
                 });
 
+            modelBuilder.Entity("Saas.Domain.Care.OperationNote", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int?>("BloodLossMl")
+                        .HasColumnType("integer")
+                        .HasColumnName("blood_loss_ml");
+
+                    b.Property<string>("Complications")
+                        .HasColumnType("text")
+                        .HasColumnName("complications");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Findings")
+                        .HasColumnType("text")
+                        .HasColumnName("findings");
+
+                    b.Property<Guid>("PatientId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("patient_id");
+
+                    b.Property<string>("PostOpInstructions")
+                        .HasColumnType("text")
+                        .HasColumnName("post_op_instructions");
+
+                    b.Property<string>("ProcedureDone")
+                        .HasColumnType("text")
+                        .HasColumnName("procedure_done");
+
+                    b.Property<Guid>("ProcedureId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("procedure_id");
+
+                    b.Property<DateTimeOffset?>("SignedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("signed_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("SurgeonUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("surgeon_user_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<DateTimeOffset>("WrittenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("written_at");
+
+                    b.Property<Guid>("WrittenBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("written_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_operation_notes");
+
+                    b.HasIndex("PatientId")
+                        .HasDatabaseName("ix_operation_notes_patient_id");
+
+                    b.HasIndex("ProcedureId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_operation_notes_procedure_id");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_operation_notes_tenant_id");
+
+                    b.ToTable("operation_notes", (string)null);
+                });
+
             modelBuilder.Entity("Saas.Domain.Care.Patient", b =>
                 {
                     b.Property<Guid>("Id")
@@ -4463,6 +4574,215 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_test_result_amendments_tenant_id_test_request_id");
 
                     b.ToTable("test_result_amendments", (string)null);
+                });
+
+            modelBuilder.Entity("Saas.Domain.Care.TheatreChecklistTick", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Item")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("item");
+
+                    b.Property<Guid>("ProcedureId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("procedure_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset>("TickedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ticked_at");
+
+                    b.Property<Guid>("TickedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("ticked_by");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_theatre_checklist_ticks");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_theatre_checklist_ticks_tenant_id");
+
+                    b.HasIndex("ProcedureId", "Item")
+                        .IsUnique()
+                        .HasDatabaseName("ix_theatre_checklist_ticks_procedure_id_item");
+
+                    b.ToTable("theatre_checklist_ticks", (string)null);
+                });
+
+            modelBuilder.Entity("Saas.Domain.Care.TheatreProcedure", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("AdmissionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("admission_id");
+
+                    b.Property<Guid?>("AnaesthetistUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("anaesthetist_user_id");
+
+                    b.PrimitiveCollection<List<Guid>>("AssistantUserIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("assistant_user_ids");
+
+                    b.Property<Guid?>("BillId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("bill_id");
+
+                    b.Property<DateTimeOffset>("BookedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("booked_at");
+
+                    b.Property<Guid>("BookedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("booked_by_user_id");
+
+                    b.Property<string>("CancelReason")
+                        .HasColumnType("text")
+                        .HasColumnName("cancel_reason");
+
+                    b.Property<DateTimeOffset?>("CancelledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("cancelled_at");
+
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("completed_at");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset>("End")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("end");
+
+                    b.Property<Guid>("PatientId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("patient_id");
+
+                    b.PrimitiveCollection<List<Guid>>("PriceItemIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("price_item_ids");
+
+                    b.Property<string>("ProcedureName")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("procedure_name");
+
+                    b.Property<Guid>("RoomId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("room_id");
+
+                    b.Property<Guid?>("ScrubNurseUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("scrub_nurse_user_id");
+
+                    b.Property<DateTimeOffset>("Start")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("start");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("SurgeonUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("surgeon_user_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("VisitId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("visit_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_theatre_procedures");
+
+                    b.HasIndex("PatientId")
+                        .HasDatabaseName("ix_theatre_procedures_patient_id");
+
+                    b.HasIndex("RoomId")
+                        .HasDatabaseName("ix_theatre_procedures_room_id");
+
+                    b.HasIndex("TenantId", "PatientId")
+                        .HasDatabaseName("ix_theatre_procedures_tenant_id_patient_id");
+
+                    b.HasIndex("TenantId", "Start")
+                        .HasDatabaseName("ix_theatre_procedures_tenant_id_start");
+
+                    b.HasIndex("TenantId", "RoomId", "Start")
+                        .HasDatabaseName("ix_theatre_procedures_tenant_id_room_id_start");
+
+                    b.HasIndex("TenantId", "SurgeonUserId", "Start")
+                        .HasDatabaseName("ix_theatre_procedures_tenant_id_surgeon_user_id_start");
+
+                    b.ToTable("theatre_procedures", (string)null);
+                });
+
+            modelBuilder.Entity("Saas.Domain.Care.TheatreRoom", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("Active")
+                        .HasColumnType("boolean")
+                        .HasColumnName("active");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("name");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_theatre_rooms");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_theatre_rooms_tenant_id");
+
+                    b.ToTable("theatre_rooms", (string)null);
                 });
 
             modelBuilder.Entity("Saas.Domain.Care.Visit", b =>
@@ -17443,6 +17763,30 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_nursing_notes_tenants_tenant_id");
                 });
 
+            modelBuilder.Entity("Saas.Domain.Care.OperationNote", b =>
+                {
+                    b.HasOne("Saas.Domain.Care.Patient", null)
+                        .WithMany()
+                        .HasForeignKey("PatientId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_operation_notes_patients_patient_id");
+
+                    b.HasOne("Saas.Domain.Care.TheatreProcedure", null)
+                        .WithMany()
+                        .HasForeignKey("ProcedureId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_operation_notes_theatre_procedures_procedure_id");
+
+                    b.HasOne("Saas.Domain.Core.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_operation_notes_tenants_tenant_id");
+                });
+
             modelBuilder.Entity("Saas.Domain.Care.Patient", b =>
                 {
                     b.HasOne("Saas.Domain.Core.Tenant", null)
@@ -17764,6 +18108,57 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_test_result_amendments_test_requests_test_request_id");
+                });
+
+            modelBuilder.Entity("Saas.Domain.Care.TheatreChecklistTick", b =>
+                {
+                    b.HasOne("Saas.Domain.Care.TheatreProcedure", null)
+                        .WithMany()
+                        .HasForeignKey("ProcedureId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_theatre_checklist_ticks_theatre_procedures_procedure_id");
+
+                    b.HasOne("Saas.Domain.Core.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_theatre_checklist_ticks_tenants_tenant_id");
+                });
+
+            modelBuilder.Entity("Saas.Domain.Care.TheatreProcedure", b =>
+                {
+                    b.HasOne("Saas.Domain.Care.Patient", null)
+                        .WithMany()
+                        .HasForeignKey("PatientId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_theatre_procedures_patients_patient_id");
+
+                    b.HasOne("Saas.Domain.Care.TheatreRoom", null)
+                        .WithMany()
+                        .HasForeignKey("RoomId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_theatre_procedures_theatre_rooms_room_id");
+
+                    b.HasOne("Saas.Domain.Core.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_theatre_procedures_tenants_tenant_id");
+                });
+
+            modelBuilder.Entity("Saas.Domain.Care.TheatreRoom", b =>
+                {
+                    b.HasOne("Saas.Domain.Core.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_theatre_rooms_tenants_tenant_id");
                 });
 
             modelBuilder.Entity("Saas.Domain.Care.Visit", b =>

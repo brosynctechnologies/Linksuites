@@ -90,6 +90,12 @@ public static class DependencyInjection
             services.AddScoped<Saas.Application.Sms.ISmsSender, LogSmsSender>();
         if (sms.Enabled && config.GetValue("Jobs:SmsEnabled", true))
             services.AddHostedService<SmsDeliveryHostedService>();
+        // Wave 4 (telemedicine): Daily's REST API. Off (no video booking or joining) until Daily:Enabled, with Daily:ApiKey and Daily:Domain.
+        var daily = config.GetSection(Saas.Application.Care.DailyOptions.Section).Get<Saas.Application.Care.DailyOptions>() ?? new();
+        daily.Validate();
+        services.AddSingleton(daily);
+        services.AddHttpClient<Saas.Application.Care.IDailyClient, Saas.Infrastructure.Care.DailyClient>(c => c.Timeout = TimeSpan.FromSeconds(15));
+
         // "SMS me the code" requests are looked up and texted off the request path (a constant-time answer).
         services.AddSingleton<SmsCodeQueue>();
         services.AddHostedService(sp => sp.GetRequiredService<SmsCodeQueue>());

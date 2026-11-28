@@ -334,6 +334,26 @@ public sealed partial class CarePlatformTests(ApiFixture api)
         ["POST /api/care/antenatal-visits/{id:guid}/review"] = Doctors,
         ["POST /api/care/pregnancies/{id:guid}/delivery"] = Clinical,
         ["POST /api/care/pregnancies/{id:guid}/postnatal-checks"] = Clinical,
+        // Wave 4, theatre: every member reads the rooms, leadership sets them up; procedures and the day's list are clinical; the
+        // operation note is the surgeon's or the director's (the service checks the surgeon).
+        ["GET /api/care/theatre/rooms"] = Everyone,
+        ["POST /api/care/theatre/rooms"] = LeadersWrite,
+        ["PUT /api/care/theatre/rooms/{id:guid}"] = LeadersWrite,
+        ["GET /api/care/theatre/staff"] = Clinical,
+        ["GET /api/care/theatre/list"] = Clinical,
+        ["GET /api/care/theatre/list.pdf"] = Clinical,
+        ["POST /api/care/theatre/procedures"] = Clinical,
+        ["GET /api/care/theatre/procedures/{id:guid}"] = Clinical,
+        ["PUT /api/care/theatre/procedures/{id:guid}"] = Clinical,
+        ["POST /api/care/theatre/procedures/{id:guid}/cancel"] = Clinical,
+        ["POST /api/care/theatre/procedures/{id:guid}/checklist"] = Clinical,
+        ["PUT /api/care/theatre/procedures/{id:guid}/operation-note"] = DoctorsS,
+        ["POST /api/care/theatre/procedures/{id:guid}/operation-note/sign"] = DoctorsS,
+        ["POST /api/care/theatre/procedures/{id:guid}/complete"] = Clinical,
+        ["GET /api/care/patients/{id:guid}/procedures"] = Clinical,
+        // Wave 4, telemedicine: every member reads whether video is on; the appointment's doctor or the director joins.
+        ["GET /api/care/video/settings"] = Everyone,
+        ["POST /api/care/appointments/{id:guid}/video/join"] = DoctorsS,
         ["GET /api/care/hmo/providers"] = Everyone,
         ["POST /api/care/hmo/providers"] = Hmo,
         ["PUT /api/care/hmo/providers/{id:guid}"] = Hmo,
@@ -439,6 +459,7 @@ public sealed partial class CarePlatformTests(ApiFixture api)
         ["GET /api/care/diagnosis-codes"] = "the built-in list of condition names and codes: a clinical tool with no patient data",
         ["GET /api/care/admissions/{id:guid}/care-team"] =
             "the doctors on an admission's care team (names, kind, dates): who is caring, which the bed board already shows for the admitting doctor; no record content",
+        ["GET /api/care/theatre/staff"] = "the clinic's doctors and nurses (names and roles) to choose a theatre team from; no patient data",
     };
 
     /// <summary>Routes under /api/care outside the signed-in group: the signed result-file link carries its own proof.</summary>

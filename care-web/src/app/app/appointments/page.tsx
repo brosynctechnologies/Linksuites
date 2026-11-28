@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { api } from "@/lib/api";
 import { useCare } from "@/lib/care-me";
@@ -7,7 +8,9 @@ import { formatDay, lagosToday } from "@/lib/format";
 import { useAction } from "@/lib/mutate";
 import { qs, useApi } from "@/lib/use-api";
 import type { PatientSummaryDto } from "@/lib/types";
-import type { AppointmentDto, AppointmentStatus, DoctorDto, DoctorScheduleDto, ScheduleBlockDto, SlotDto, Weekday } from "@/lib/types/clinical";
+import { canJoinVideo } from "@/lib/roles";
+import type { VideoSettingsDto } from "@/lib/types/theatre";
+import type { AppointmentDto, AppointmentKind, AppointmentStatus, DoctorDto, DoctorScheduleDto, ScheduleBlockDto, SlotDto, Weekday } from "@/lib/types/clinical";
 import { CheckInDialog, lagosTime } from "@/components/check-in";
 import { ChevronLeftIcon, ChevronRightIcon, PlusIcon } from "@/components/icons";
 import { PatientPicker } from "@/components/patient-picker";
@@ -63,6 +66,8 @@ export default function AppointmentsPage() {
   const [doctorId, setDoctorId] = useState<string>("all");
   const [hoursFor, setHoursFor] = useState<DoctorDto | null>(null);
   const doctors = useApi<DoctorDto[]>(access.isCashier ? null : "/api/care/doctors");
+  // Wave 4: whether video consultations can be booked (Daily switched on).
+  const video = useApi<VideoSettingsDto>(access.isCashier ? null : "/api/care/video/settings");
   const appointments = useApi<AppointmentDto[]>(
     access.isCashier ? null : `/api/care/appointments${qs({ date, doctorUserId: doctorId === "all" ? undefined : doctorId })}`,
   );
@@ -144,6 +149,7 @@ export default function AppointmentsPage() {
                 version={version}
                 appointments={appointments.data!.filter((a) => a.doctorUserId === d.userId)}
                 doctors={list}
+                videoEnabled={!!video.data?.enabled}
                 onChanged={refresh}
               />
             ))}
@@ -172,6 +178,7 @@ function DoctorColumn({
   version,
   appointments,
   doctors,
+  videoEnabled,
   onChanged,
 }: {
   doctor: DoctorDto;
@@ -180,6 +187,7 @@ function DoctorColumn({
   version: number;
   appointments: AppointmentDto[];
   doctors: DoctorDto[];
+  videoEnabled: boolean;
   onChanged: () => void;
 }) {
   const { access } = useCare();
@@ -216,13 +224,13 @@ function DoctorColumn({
           ),
         )}
       </div>
-      {booking && <BookDialog doctor={doctor} slot={booking} onClose={() => setBooking(null)} onBooked={onChanged} />}
+      {booking && <BookDialog doctor={doctor} slot={booking} videoEnabled={videoEnabled} onClose={() => setBooking(null)} onBooked={onChanged} />}
     </section>
   );
 }
 
 function AppointmentCard({ appointment: a, isToday, doctors, onChanged }: { appointment: AppointmentDto; isToday: boolean; doctors: DoctorDto[]; onChanged: () => void }) {
-  const { access } = useCare();
+  const { me, access } = useCare();
   const cancel = useAction();
   const [checkingIn, setCheckingIn] = useState(false);
   const [moving, setMoving] = useState(false);
@@ -241,7 +249,10 @@ function AppointmentCard({ appointment: a, isToday, doctors, onChanged }: { appo
         <span className="tnum font-bold text-ink">
           {lagosTime(a.start)}–{lagosTime(a.end)}
         </span>
-        <Badge tone={status.tone}>{status.label}</Badge>
+        <span className="flex gap-1.5">
+          {a.kind === "Video" && <Badge tone="iodine">Video</Badge>}
+          <Badge tone={status.tone}>{status.label}</Badge>
+        </span>
       </div>
       <p className="mt-1.5 flex flex-wrap items-center gap-2">
         <Wristband number={a.patientNumber} />
@@ -249,9 +260,17 @@ function AppointmentCard({ appointment: a, isToday, doctors, onChanged }: { appo
       </p>
       {a.reason && <p className="mt-1 text-muted">{a.reason}</p>}
       {a.source === "Portal" && <p className="mt-1 text-xs text-muted">Booked by the patient online.</p>}
+      {/* Wave 4: the appointment's doctor (or the director) joins a video consultation on the day; the join checks the patient in. */}
+      {a.kind === "Video" && isToday && (a.status === "Booked" || a.status === "CheckedIn") && canJoinVideo(access) && (access.isDirector || a.doctorUserId === me.userId) && (
+        <div className="mt-2">
+          <Link href={`/app/video/${a.id}`} className={buttonClass("primary", "min-h-10 px-3")}>
+            Join video
+          </Link>
+        </div>
+      )}
       {live && (
         <div className="mt-2 flex flex-wrap gap-1.5">
-          {isToday && (
+          {isToday && a.kind !== "Video" && (
             <Button className="min-h-10 px-3" onClick={() => setCheckingIn(true)}>
               Check in
             </Button>
@@ -286,8 +305,21 @@ function AppointmentCard({ appointment: a, isToday, doctors, onChanged }: { appo
   );
 }
 
-function BookDialog({ doctor, slot, onClose, onBooked }: { doctor: DoctorDto; slot: SlotDto; onClose: () => void; onBooked: () => void }) {
+function BookDialog({
+  doctor,
+  slot,
+  videoEnabled,
+  onClose,
+  onBooked,
+}: {
+  doctor: DoctorDto;
+  slot: SlotDto;
+  videoEnabled: boolean;
+  onClose: () => void;
+  onBooked: () => void;
+}) {
   const [patient, setPatient] = useState<PatientSummaryDto | null>(null);
+  const [kind, setKind] = useState<AppointmentKind>("InPerson");
   const [reason, setReason] = useState("");
   const { busy, error, run } = useAction();
 
@@ -297,7 +329,7 @@ function BookDialog({ doctor, slot, onClose, onBooked }: { doctor: DoctorDto; sl
     const res = await run(() =>
       api<AppointmentDto>("/api/care/appointments", {
         method: "POST",
-        body: { patientId: patient.id, doctorUserId: doctor.userId, start: slot.start, reason: reason.trim() || null },
+        body: { patientId: patient.id, doctorUserId: doctor.userId, start: slot.start, reason: reason.trim() || null, kind },
       }),
     );
     if (res.ok) {
@@ -331,6 +363,17 @@ function BookDialog({ doctor, slot, onClose, onBooked }: { doctor: DoctorDto; sl
           error={error?.field("reason")}
           hint="Such as follow-up or new patient. Front desk can read this."
         />
+        {videoEnabled && (
+          <Select
+            label="Where"
+            value={kind}
+            onChange={(e) => setKind(e.target.value as AppointmentKind)}
+            hint="A video consultation runs in the browser: the doctor and the patient each join from their own screen."
+          >
+            <option value="InPerson">At the clinic</option>
+            <option value="Video">Video consultation</option>
+          </Select>
+        )}
         <ErrorBox error={error && !error.field("reason") ? error : null} />
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>

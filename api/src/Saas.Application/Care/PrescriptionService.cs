@@ -55,6 +55,9 @@ public interface ICarePdf
 
     /// <summary>Wave 4: an HMO claim (A4 landscape, generic for every HMO): letterhead, HMO and period, each encounter, totals.</summary>
     Task<byte[]> HmoClaimAsync(HmoClaimPdfData data, CancellationToken ct);
+
+    /// <summary>Wave 4: the day's theatre list (A4 landscape): letterhead, the date, one row per procedure with room, patient, procedure and team.</summary>
+    Task<byte[]> TheatreListAsync(TheatreListPdfData data, CancellationToken ct);
 }
 
 /// <summary>Where a prescription or test request was written: the patient and the consultation (with its visit) or the admission.</summary>

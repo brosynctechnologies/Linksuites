@@ -108,8 +108,13 @@ public sealed class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Campaigns:DailyCap", "100000"); // CampaignTests lowers it for its own host
         builder.UseSetting("Platform:AdminEmails:0", AdminEmail);
         builder.UseSetting("Platform:AdminEmails:1", UnclaimedAdminEmail);
+        // Wave 4 (telemedicine): video on, with the fake Daily client below.
+        builder.UseSetting("Daily:Enabled", "true");
+        builder.UseSetting("Daily:ApiKey", "daily-test-key");
+        builder.UseSetting("Daily:Domain", "clinic-test");
         builder.ConfigureTestServices(services =>
         {
+            services.AddSingleton<Saas.Application.Care.IDailyClient>(Daily);
             services.AddScoped<IMerchantPayments>(_ => Merchant);
             services.AddSingleton<IExchangeRateProvider, FakeRates>();
             services.AddSingleton<Saas.Application.Orders.IDomainResolver>(Dns);
@@ -124,6 +129,9 @@ public sealed class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
                 .ConfigurePrimaryHttpMessageHandler(() => PaystackTransfers).SetHandlerLifetime(Timeout.InfiniteTimeSpan);
         });
     }
+
+    /// <summary>Stands in for Daily's rooms and meeting tokens, shared by every host of this fixture.</summary>
+    public FakeDaily Daily { get; } = new();
 
     /// <summary>Stands in for Paystack's transfer, recipient and subaccount API, shared by every host of this fixture.</summary>
     public FakePaystackTransfers PaystackTransfers { get; } = new();

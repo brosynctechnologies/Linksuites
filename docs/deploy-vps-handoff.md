@@ -64,6 +64,24 @@ This document is for any Cursor session that continues the LinkSuite deploy. Rea
   health page shows job `sms`. Credit is bought through the platform payment provider (Payment settings), like boosts.
 - Outbound: HTTPS to the Termii base URL.
 
+### CareLink theatre and telemedicine (Wave 4, not yet deployed)
+
+- Migration `CareTheatreTelemedicine` applies on API start: tables `theatre_rooms`, `theatre_procedures`, `theatre_checklist_ticks`,
+  `operation_notes`; columns `appointments.kind` (existing rows `InPerson`), `video_room_name`, `video_room_url`, `video_room_expires_at`;
+  `care_assignments.procedure_id`. Nothing to configure for theatre.
+- Telemedicine (Daily.co, the owner's choice) is **off** until `DAILY_ENABLED=true` in `/opt/linksuite/.env`; while off, video
+  appointments can't be booked or joined and the screens hide the option.
+- Env (compose passes them as `Daily__*`):
+  - `DAILY_API_KEY`: secret (Daily dashboard → Developers), set with `ssh -t healthtutor-vps bash /opt/linksuite/deploy/set-secret.sh DAILY_API_KEY`.
+  - `DAILY_DOMAIN`: the Daily subdomain, such as `linksuite` for linksuite.daily.co (`linksuite.daily.co` also works).
+  - `DAILY_ENABLED`: `true` to switch on.
+- The API refuses to start with `DAILY_ENABLED=true` and no key or domain.
+- In the Daily dashboard keep **recording off** for the domain: the API never asks for recording, but a domain-level setting would apply.
+- Rooms are private, made on the first join and expire 2 hours after the appointment ends; Daily bills per participant minute.
+- Then `docker compose -f docker-compose.vps.yml up -d api`. Check: book a video appointment for a test patient a few minutes ahead, join
+  as the doctor from Appointments ("Join video") and as the patient from the portal; both should land in the same call.
+- Outbound: HTTPS to `api.daily.co` from the API; browsers load `unpkg.com/@daily-co/daily-js` and the `*.daily.co` call.
+
 ### Verified at go-live (2 Nov 2026)
 
 - 11 containers up; all 10 `https://…linksuite.brosync.ng/` return 200 (API root 302 → `/docs`); `https://api.linksuite.brosync.ng/health` = Healthy; HTTP → HTTPS 301.

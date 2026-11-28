@@ -69,11 +69,13 @@ public sealed class RecordGuard(
         public const string HmoClaim = "hmo-claim";
         /// <summary>Wave 4: the maternity record (pregnancies, the antenatal card, the delivery and postnatal checks).</summary>
         public const string Maternity = "maternity";
+        /// <summary>Wave 4: theatre (a booked procedure, its checklist and operation note; the day's theatre list, one row per patient on it).</summary>
+        public const string Theatre = "theatre";
 
         public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
         {
             Record, Consultation, Admission, Prescription, Result, Discharge, Pdf, File, Triage, NursingNotes, Fluids, WardRounds, MedicationChart,
-            WardVitals, Bills, Lab, Dispensing, HmoCover, HmoClaim, Maternity,
+            WardVitals, Bills, Lab, Dispensing, HmoCover, HmoClaim, Maternity, Theatre,
         };
 
         /// <summary>
@@ -102,6 +104,7 @@ public sealed class RecordGuard(
             [HmoCover] = "HMO cover",
             [HmoClaim] = "HMO claim",
             [Maternity] = "Maternity record",
+            [Theatre] = "Theatre",
         };
 
         /// <summary>The access-log label for <paramref name="area"/>; an unknown area (none is written) shows as the patient record.</summary>
@@ -209,11 +212,12 @@ public sealed class RecordGuard(
     /// <summary>
     /// Wave 4 (HMO): logs a non-clinical read of patient data (<see cref="Areas.HmoCover"/>, <see cref="Areas.HmoClaim"/>) for each patient,
     /// once per call, never emergency and with no reason: the caller's service has already checked its role (the desk, the cashier,
-    /// leadership). The director's access log shows who saw the member number or put the patient's diagnosis codes on a claim. Saves.
+    /// leadership). The director's access log shows who saw the member number or put the patient's diagnosis codes on a claim. Wave 4
+    /// (theatre): the day's theatre list, read by clinical staff without a care relationship to each patient on it, logs a theatre row each. Saves.
     /// </summary>
     public async Task LogReadAsync(CareCaller caller, IEnumerable<Guid> patientIds, string area, CancellationToken ct)
     {
-        if (area is not (Areas.HmoCover or Areas.HmoClaim)) throw new ArgumentOutOfRangeException(nameof(area), area, "Not a non-clinical read area.");
+        if (area is not (Areas.HmoCover or Areas.HmoClaim or Areas.Theatre)) throw new ArgumentOutOfRangeException(nameof(area), area, "Not a non-clinical read area.");
         var now = clock.GetUtcNow();
         foreach (var patientId in patientIds.Distinct())
             db.RecordAccesses.Add(new RecordAccess

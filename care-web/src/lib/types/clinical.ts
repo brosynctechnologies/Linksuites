@@ -122,7 +122,10 @@ export interface AppointmentDto {
   source: "Desk" | "Portal";
   /** Wave 1: a WhatsApp reminder for a booked, upcoming appointment; null otherwise or without a phone. */
   whatsAppUrl: string | null;
+  /** Wave 4: in the clinic, or a video consultation (Daily). */
+  kind: AppointmentKind;
 }
+export type AppointmentKind = "InPerson" | "Video";
 
 // ---- Consultations, diagnoses and addenda (clinical) ----
 export type NoteStatus = "Draft" | "Signed";

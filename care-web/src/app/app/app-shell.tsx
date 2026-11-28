@@ -60,6 +60,7 @@ export const NAV: NavItem[] = [
   { href: "/app/queue", label: "Queue", icon: QueueIcon, needs: "desk" },
   { href: "/app/patients", label: "Patients", icon: PatientsIcon },
   { href: "/app/appointments", label: "Appointments", icon: CalendarIcon, needs: "desk" },
+  { href: "/app/theatre", label: "Theatre", icon: CalendarIcon, needs: "theatre" },
   { href: "/app/beds", label: "Beds", icon: BedIcon },
   { href: "/app/admissions", label: "Inpatients", icon: WardIcon, needs: "desk" },
   { href: "/app/bills", label: "Bills", icon: BillIcon, needs: "cashier" },

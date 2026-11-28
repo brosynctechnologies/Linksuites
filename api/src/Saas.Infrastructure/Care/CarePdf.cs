@@ -420,6 +420,71 @@ public sealed class CarePdf : ICarePdf
         }));
     }
 
+    public Task<byte[]> TheatreListAsync(TheatreListPdfData data, CancellationToken ct) => Task.FromResult(TheatreListDocument(data).GeneratePdf());
+
+    /// <summary>Wave 4: the day's theatre list on A4 landscape: letterhead and date, then one row per procedure (time, room, patient, procedure, team, status).</summary>
+    public static IDocument TheatreListDocument(TheatreListPdfData d)
+    {
+        var logo = Usable(d.Logo);
+        return Document.Create(doc => doc.Page(page =>
+        {
+            page.Size(PageSizes.A4.Landscape());
+            page.Margin(12, Unit.Millimetre);
+            page.DefaultTextStyle(t => t.FontSize(9).FontColor(Colors.Grey.Darken4));
+            page.Header().PaddingBottom(3, Unit.Millimetre).BorderBottom(0.75f).BorderColor(Colors.Grey.Medium).PaddingBottom(3, Unit.Millimetre).Row(row =>
+            {
+                if (logo is not null) row.ConstantItem(16, Unit.Millimetre).Height(16, Unit.Millimetre).Image(logo).FitArea();
+                row.RelativeItem().PaddingLeft(logo is null ? 0 : 4, Unit.Millimetre).Column(col =>
+                {
+                    col.Item().Text(d.ClinicName).FontSize(14).Bold();
+                    if (!string.IsNullOrWhiteSpace(d.Address)) col.Item().Text(d.Address).FontSize(8).FontColor(Colors.Grey.Darken1);
+                    if (!string.IsNullOrWhiteSpace(d.Phone)) col.Item().Text(d.Phone).FontSize(8).FontColor(Colors.Grey.Darken1);
+                });
+                row.AutoItem().AlignRight().Column(col =>
+                {
+                    col.Item().AlignRight().Text("Theatre list").FontSize(13).Bold();
+                    col.Item().AlignRight().Text(d.Date).SemiBold();
+                    col.Item().AlignRight().Text($"Printed {d.PrintedOn}").FontSize(7).FontColor(Colors.Grey.Darken1);
+                });
+            });
+            page.Content().Column(col =>
+            {
+                if (d.Rows.Count == 0)
+                {
+                    col.Item().PaddingTop(6, Unit.Millimetre).Text("No procedures booked for this day.").Italic();
+                    return;
+                }
+                col.Item().Table(table =>
+                {
+                    table.ColumnsDefinition(c =>
+                    {
+                        c.ConstantColumn(24, Unit.Millimetre); // time
+                        c.RelativeColumn(1.2f); // room
+                        c.RelativeColumn(2f); // patient
+                        c.RelativeColumn(3f); // procedure
+                        c.RelativeColumn(3f); // team
+                        c.RelativeColumn(1.1f); // status
+                    });
+                    table.Header(h =>
+                    {
+                        foreach (var heading in new[] { "Time", "Theatre", "Patient", "Procedure", "Team", "Status" })
+                            h.Cell().BorderBottom(0.75f).BorderColor(Colors.Grey.Medium).PaddingVertical(2).Text(heading).SemiBold();
+                    });
+                    foreach (var r in d.Rows)
+                        foreach (var value in new[] { r.Time, r.Room, r.Patient, r.Procedure, r.Team, r.Status })
+                            table.Cell().BorderTop(0.5f).BorderColor(Colors.Grey.Lighten1).PaddingVertical(2).PaddingRight(3).Text(value);
+                });
+            });
+            page.Footer().AlignCenter().Text(t =>
+            {
+                t.Span("Page ");
+                t.CurrentPageNumber();
+                t.Span(" of ");
+                t.TotalPages();
+            });
+        }));
+    }
+
     /// <summary>The logo re-encoded as PNG (keeping transparency), or null when the bytes are not a readable image.</summary>
     private static byte[]? Usable(byte[]? image)
     {
