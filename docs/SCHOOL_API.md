@@ -51,6 +51,9 @@ Teacher get **403** on every `/api/group` route and never reach another campus.
 | `GET /api/group`, `GET /api/group/dashboard` | the group's proprietor, or a Proprietor of every campus (signed in to one of them). The dashboard is 402 `plan_limit` once the head office is off Premium |
 | `POST /api/group` | the Proprietor of the school (Premium) |
 | `PATCH`/`DELETE /api/group`, `POST /api/group/branches`, `DELETE /api/group/branches/{tenantId}` | the group's proprietor, at the head office |
+| `DELETE /api/group/branches/{tenantId}` (its own campus) | also the campus's own Proprietor, signed in to it (not the head office) |
+
+A campus the group's proprietor no longer owns (it changed hands) drops out of the dashboard (counted in `hiddenBranches`).
 
 `copySetup: true` on a new campus copies levels, subjects and the current session's classes with their subjects. school-web: `/app/branches`
 (the proprietor) starts the group, shows the dashboard and adds or removes campuses; the rail and the More page show a campus switcher

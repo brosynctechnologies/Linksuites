@@ -379,7 +379,7 @@ the **Hospital** plan (plan key `branches`: Hospital 10, Free and Clinic 0).
 | POST | `/api/group` | Director | The clinic becomes the head office. 402 below Hospital. |
 | PATCH, DELETE | `/api/group` | Director (group, head office) | Rename; dissolve (every branch stays a clinic of its own). |
 | POST | `/api/group/branches` | Director (group, head office) | `{ tenantId }` (a clinic you direct) or `{ name, copySetup? }`. `copySetup` copies the price list, wards (no beds, no ward nurses), the registration and consultation items and the deposit settings. |
-| DELETE | `/api/group/branches/{tenantId}` | Director (group, head office) | Not the head office. |
+| DELETE | `/api/group/branches/{tenantId}` | Director (group, head office), or the branch's own Director signed in to it | Not the head office. A branch the group's director no longer directs (it changed hands) drops out of the dashboard (`hiddenBranches`). |
 
 Dashboard `figures` (and `totals`) per branch, Lagos days, nothing clinical: `{ patientsSeenToday, patientsSeenThisMonth, admitted,
 admissionsThisMonth, takingsToday, takingsThisMonth, debtors, debtorsOwedMinor }`. Patients seen are distinct patients checked in (visits);
