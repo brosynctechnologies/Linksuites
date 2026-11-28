@@ -47,6 +47,8 @@ public interface IDailyClient
 {
     Task<DailyRoom> CreateRoomAsync(string name, DateTimeOffset expiresAt, CancellationToken ct);
     Task<string> CreateTokenAsync(string roomName, DateTimeOffset expiresAt, bool isOwner, string userName, CancellationToken ct);
+    /// <summary>Wave 4 review: <c>DELETE /rooms/{name}</c>, so every token for the room stops working. A room already gone is fine.</summary>
+    Task DeleteRoomAsync(string name, CancellationToken ct);
 }
 
 /// <summary>

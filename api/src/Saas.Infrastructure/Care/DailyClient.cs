@@ -51,9 +51,14 @@ public sealed class DailyClient(HttpClient http, DailyOptions options, ILogger<D
         return Text(doc.RootElement, "token") ?? throw new ServiceUnavailableException("The video service didn't return a meeting token. Try again in a minute.");
     }
 
+    public async Task DeleteRoomAsync(string name, CancellationToken ct)
+    {
+        using var _ = await SendAsync(HttpMethod.Delete, $"rooms/{Uri.EscapeDataString(name)}", null, ct, notFoundIsDone: true);
+    }
+
     private Task<JsonDocument> PostAsync(string path, object body, CancellationToken ct) => SendAsync(HttpMethod.Post, path, body, ct);
 
-    private async Task<JsonDocument> SendAsync(HttpMethod method, string path, object? body, CancellationToken ct)
+    private async Task<JsonDocument> SendAsync(HttpMethod method, string path, object? body, CancellationToken ct, bool notFoundIsDone = false)
     {
         using var request = new HttpRequestMessage(method, $"{Base}/{path}") { Content = body is null ? null : JsonContent.Create(body) };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", options.ApiKey);
@@ -69,6 +74,8 @@ public sealed class DailyClient(HttpClient http, DailyOptions options, ILogger<D
         using (response)
         {
             var text = await response.Content.ReadAsStringAsync(ct);
+            if (notFoundIsDone && response.StatusCode == System.Net.HttpStatusCode.NotFound) return JsonDocument.Parse("{}");
+            if (response.IsSuccessStatusCode && method == HttpMethod.Delete) return JsonDocument.Parse("{}"); // the answer isn't needed
             if (!response.IsSuccessStatusCode)
             {
                 string? info = null;

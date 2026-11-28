@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Saas.Application.Common;
 using Saas.Domain.Care;
 using Saas.Domain.Core;
@@ -38,7 +39,7 @@ public sealed record AppointmentDto(
 /// </summary>
 public sealed class AppointmentService(
     IAppDbContext db, ITenantContext tenant, CareAccess access, ICurrentUser user, TimeProvider clock, IDbErrors dbErrors, CareNotices notices,
-    DailyOptions video)
+    DailyOptions video, IDailyClient daily, ILogger<AppointmentService> logger)
 {
     public const string SlotTaken = "That time was just booked. Choose another.";
     public const string PatientDeceased = "This patient is recorded as deceased.";
@@ -358,8 +359,10 @@ public sealed class AppointmentService(
         if (reason is not null) appointment.Reason = reason;
         // A new time is news to the patient; a change of doctor or reason alone is not (Task 14).
         if (moved) await notices.AppointmentChangedAsync(appointment.PatientId, slot.Start, cancelled: false, ct);
+        var room = ForgetVideoRoom(appointment);
         await SaveAsync(ct);
         if (tx is not null) await tx.CommitAsync(ct);
+        await DeleteVideoRoomAsync(room, ct);
         return await ReadAsync(appointment.Id, ct);
     }
 
@@ -396,9 +399,38 @@ public sealed class AppointmentService(
         appointment.Status = AppointmentStatus.Cancelled;
         appointment.CancelledAt = clock.GetUtcNow();
         await notices.AppointmentChangedAsync(appointment.PatientId, appointment.Start, cancelled: true, ct);
+        var room = ForgetVideoRoom(appointment);
         await db.SaveChangesAsync(ct);
         if (tx is not null) await tx.CommitAsync(ct);
+        await DeleteVideoRoomAsync(room, ct);
         return await ReadAsync(appointment.Id, ct);
+    }
+
+    /// <summary>
+    /// Wave 4 review: a cancelled or moved video appointment drops its Daily room (the next join makes a new one), so the tokens already
+    /// handed out stop working. Returns the room's name to delete once the change is committed.
+    /// </summary>
+    private static string? ForgetVideoRoom(Appointment appointment)
+    {
+        var name = appointment.VideoRoomName;
+        appointment.VideoRoomName = null;
+        appointment.VideoRoomUrl = null;
+        appointment.VideoRoomExpiresAt = null;
+        return name;
+    }
+
+    /// <summary>Deletes the room at Daily, best effort: a failure is logged (the room expires on its own anyway), never the caller's error.</summary>
+    private async Task DeleteVideoRoomAsync(string? name, CancellationToken ct)
+    {
+        if (name is null) return;
+        try
+        {
+            await daily.DeleteRoomAsync(name, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "Couldn't delete the Daily room {Room} of a cancelled or moved appointment", name);
+        }
     }
 
     // ---------- Internals ----------

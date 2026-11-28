@@ -225,6 +225,45 @@ public sealed class CareTelemedicineTests(ApiFixture api)
     }
 
     [Fact]
+    public async Task Cancelling_or_moving_a_video_appointment_deletes_its_room()
+    {
+        var w = await WorldAsync("Video Room Delete Clinic");
+        var (portal, _) = await kit.PortalAccountAsync(w.Clinic, w.PatientId, "Self");
+        async Task<string> RoomAsync(Guid appointmentId)
+        {
+            await Json(await portal.PostAsync($"/api/care-portal/patients/{w.PatientId}/appointments/{appointmentId}/video/join", null, Ct));
+            return (await api.WithDbAsync(db => db.Appointments.IgnoreQueryFilters().Where(a => a.Id == appointmentId).Select(a => a.VideoRoomName).FirstAsync(Ct)))!;
+        }
+        Task<string?> StoredRoomAsync(Guid appointmentId) =>
+            api.WithDbAsync(db => db.Appointments.IgnoreQueryFilters().Where(a => a.Id == appointmentId).Select(a => a.VideoRoomName).FirstAsync(Ct));
+
+        // Cancelled: the room is deleted at Daily, so the tokens already handed out stop working.
+        var cancelled = await AppointmentAsync(w, TimeSpan.FromMinutes(3));
+        var room = await RoomAsync(cancelled);
+        await Json(await w.Clinic.Owner.PostAsync($"/api/care/appointments/{cancelled}/cancel", null, Ct));
+        Assert.Contains(room, api.Daily.DeletedRooms);
+        Assert.Null(await StoredRoomAsync(cancelled));
+
+        // Moved: the same.
+        var day = CareCalendar.Today(DateTimeOffset.UtcNow).AddDays(7);
+        (await w.Clinic.Owner.PutAsJsonAsync($"/api/care/doctors/{w.DoctorId}/schedule",
+            new { blocks = new[] { new { weekday = day.DayOfWeek.ToString(), start = "09:00", end = "11:00", slotMinutes = 15 } } }, Ct)).EnsureSuccessStatusCode();
+        var moved = await AppointmentAsync(w, TimeSpan.FromMinutes(4));
+        var movedRoom = await RoomAsync(moved);
+        await Json(await w.Clinic.Owner.PutAsJsonAsync($"/api/care/appointments/{moved}",
+            new { start = new DateTimeOffset(day.ToDateTime(new TimeOnly(9, 0)), CareCalendar.LagosOffset) }, Ct));
+        Assert.Contains(movedRoom, api.Daily.DeletedRooms);
+        Assert.Null(await StoredRoomAsync(moved));
+
+        // Daily failing to delete doesn't stop the cancel (best effort, logged).
+        var third = await AppointmentAsync(w, TimeSpan.FromMinutes(5));
+        var thirdRoom = await RoomAsync(third);
+        api.Daily.FailNextDelete = true;
+        await Json(await w.Clinic.Owner.PostAsync($"/api/care/appointments/{third}/cancel", null, Ct));
+        Assert.DoesNotContain(thirdRoom, api.Daily.DeletedRooms);
+    }
+
+    [Fact]
     public async Task Daily_errors_and_the_switch_are_answered_plainly()
     {
         var w = await WorldAsync("Video Off Clinic");
@@ -273,6 +312,13 @@ public sealed class CareTelemedicineTests(ApiFixture api)
         Assert.Equal(("ls-room", 1_900_000_000L, true, "Dr Ada"),
             (p.GetProperty("room_name").GetString(), p.GetProperty("exp").GetInt64(), p.GetProperty("is_owner").GetBoolean(), p.GetProperty("user_name").GetString()));
 
+        // Deleting a room: DELETE /rooms/{name}; a room already gone (404) is fine.
+        await client.DeleteRoomAsync("ls-room", Ct);
+        Assert.Equal(("DELETE", "https://api.daily.co/v1/rooms/ls-room", "Bearer daily-secret"), (handler.Methods[2], handler.Requests[2].Url, handler.Requests[2].Auth));
+        handler.NotFound = true;
+        await client.DeleteRoomAsync("ls-gone", Ct);
+        handler.NotFound = false;
+
         // A refusal from Daily is a 503 for the caller, never the key.
         handler.Fail = true;
         var failure = await Assert.ThrowsAsync<Saas.Application.Common.ServiceUnavailableException>(() => client.CreateRoomAsync("ls-x", expires, Ct));
@@ -298,12 +344,17 @@ public sealed class CareTelemedicineTests(ApiFixture api)
     private sealed class RecordingDailyHandler : HttpMessageHandler
     {
         public List<(string Url, string Auth, JsonElement Body)> Requests { get; } = [];
+        public List<string> Methods { get; } = [];
         public bool Fail { get; set; }
+        public bool NotFound { get; set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
-            var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct)).RootElement.Clone();
+            var body = request.Content is null ? default : JsonDocument.Parse(await request.Content.ReadAsStringAsync(ct)).RootElement.Clone();
             Requests.Add((request.RequestUri!.ToString(), request.Headers.Authorization!.ToString(), body));
+            Methods.Add(request.Method.Method);
+            if (NotFound) return new HttpResponseMessage(HttpStatusCode.NotFound) { Content = JsonContent.Create(new { error = "not-found" }) };
+            if (request.Method == HttpMethod.Delete) return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new { deleted = true }) };
             if (Fail) return new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = JsonContent.Create(new { error = "invalid-request-error", info = "bad-info-text" }) };
             return request.RequestUri.AbsolutePath.EndsWith("/rooms", StringComparison.Ordinal)
                 ? new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new { id = "r1", name = body.GetProperty("name").GetString(), privacy = "private" }) }
