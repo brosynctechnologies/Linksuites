@@ -426,7 +426,7 @@ the percentage rises, and each flag picks its own share); `Named` (`businessIds`
 |---|---|---|---|
 | GET | `/api/platform/flags` | Support | `FeatureFlagDto[]` by key |
 | POST | `/api/platform/flags` `{ key, description, state, percentage?, businessIds? }` | SuperAdmin | `FeatureFlagDto`. `key`: 2-60 of `a-z 0-9 . -`, starting with a letter or digit, never changes (409 when taken). `description` 1-300. 400 for a percentage outside 0-100 or a Named flag with no or unknown businesses. Audit `flag.create`. |
-| PUT | `/api/platform/flags/{key}` `{ description, state, percentage?, businessIds? }` | SuperAdmin | `FeatureFlagDto`; 404 unknown key. Audit `flag.update` with before and after. |
+| PUT | `/api/platform/flags/{key}` `{ description, state, percentage?, businessIds? }` | SuperAdmin | `FeatureFlagDto`; 404 unknown key. The path `{key}` is trimmed and lowercased as create stores it (here and on DELETE). Audit `flag.update` with before and after. |
 | DELETE | `/api/platform/flags/{key}` | SuperAdmin | 204; 404 unknown key. Audit `flag.delete` with what it was. Code still checking it reads it as off. |
 | GET | `/api/me/flags` | any signed-in user (a support view too) | `{ flags: string[] }`: only the keys **on** for the current business, sorted; empty without a business. |
 
