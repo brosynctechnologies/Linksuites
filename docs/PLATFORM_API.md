@@ -190,7 +190,7 @@ Users routes are Support only, so they show emails and phones and search by them
 |---|---|---|
 | GET | `/api/platform/payments?product=&status=&from=&to=&page=&pageSize=` | `Paged<{ id, kind: Subscription\|Course\|Stay\|Boost, product, businessId, businessName, amountMinor, refundedMinor, collectedMinor, currency, status, reference, createdAt, paidAt, provider: paystack\|opay\|transfer, refundPending }>` |
 | GET | `/api/platform/payments.csv?product=&status=&from=&to=` | CSV file (fetch with the token, save as a blob) |
-| POST | `/api/platform/payments/{id}/refund` `{ amountMinor?, reason, plan: end\|prorate, note? }` | `{ paymentId, status, amountMinor, refundedMinor, currency, refundPending, planOutcome: ended\|shortened\|unchanged, planEndsAt }` (Wave 4 plan refunds, below) |
+| POST | `/api/platform/payments/{id}/refund` `{ amountMinor?, reason, plan: end\|prorate, note? }` | `{ paymentId, status, amountMinor, refundedMinor, currency, refundPending, planOutcome: ended\|shortened\|unchanged\|failed, planEndsAt }` (Wave 4 plan refunds, below) |
 
 Payments come from one SQL `UNION ALL` of four sources: course orders (amount > 0), paid stays, paid boosts and subscription payments
 (every status). Filters, newest-first ordering, the total count and paging all run in the database, so the list and the CSV are
@@ -221,6 +221,10 @@ of 10-300 characters (how and when; 400 `note` without it).
   takes a third of a month off the end); a period that would end in the past ends now. When this payment paid the current period, the
   subscription's price snapshot becomes what was kept (payment less refund), so MRR counts it. `unchanged` when that plan had already
   ended or changed. The "plan ends soon" emails follow the new date.
+- **Plan step failed.** If the plan change (or saving it) fails after the provider took the refund, the refund still stands: the answer is
+  200 with `planOutcome: "failed"` (not a 500), the plan is left as it was, `plan.refund` is still audited (outcome `failed`), the owner
+  isn't emailed, and Finance (and super admins) get `plan.refund_plan_failed` with the business, payment reference, provider, amount and
+  the plan change that was meant, to make by hand.
 - **Records.** The payment keeps `refundedMinor`, `refundedAt`, `refundedByUserId`, `refundReason`, `refundNote`; the payments list shows
   `refundedMinor` and `collectedMinor` = amount − refunded (a partial refund still collects the rest). Audit `plan.refund` (before/after:
   status, period end, amount, reason, note, plan choice, pending). The business's owner gets `plan.refunded` (amount, reason, and whether

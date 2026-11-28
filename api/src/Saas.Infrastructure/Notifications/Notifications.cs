@@ -293,6 +293,10 @@ public static class EmailTemplates
                 $"A refund of {P("sale")} (reference {P("reference")}) came out of the platform's balance, but Paystack had already settled the " +
                 $"seller's share to {P("business")}.\n\n{P("amount")} has been taken back from the business's next payouts. If they have no further " +
                 $"sales, recover it by hand: {P("link")}"),
+            "plan.refund_plan_failed" => ($"Plan not changed after a refund: {P("business")}, {P("reference")}",
+                $"The refund of {P("amount")} to {P("business")} (plan payment reference {P("reference")}, {P("provider")}) went through, but the " +
+                $"plan change after it didn't save, so the business's plan is as it was and the owner wasn't emailed.\n\nThe refund was meant to " +
+                $"{P("plan")}. Change the plan by hand and tell the owner: {P("link")}"),
             "refund.unconfirmed" => ($"Refund not confirmed: {P("kind")} {P("reference")}",
                 $"The refund of {P("amount")} for a {P("kind")} at {P("business")} (reference {P("reference")}, {P("provider")}) isn't confirmed: " +
                 $"{P("status")}.\n\nThe sale is already cancelled. Check the refund in the {P("provider")} dashboard and send it by hand if it didn't go through."),
