@@ -420,3 +420,44 @@ AdDto { id, slotCode, width, height, imageUrl, linkUrl, altText, advertiser }
 
 Web: studio `/studio/banners` (book, upload, list) and `/studio/banners/{id}` (the return page, details, change link or description,
 cancel); banners on the search pages and area guides; admin queue `/property/banners`.
+
+## Wave 4 (4d): guides
+
+Area guides and renting tips, written by platform admins (Moderator) in the admin console (`/property/guides`, with a live preview), in a
+small markdown. Drafts are private; published guides are public at `/guides` and `/guides/{slug}` (schema.org `Article` plus a
+breadcrumb), in the sitemap (read from the API at request time), and listed on the area pages of the places they're about (and of the
+places those sit in).
+
+- **Markdown:** `#`/`##` (both h2) and `###` headings, paragraphs, `-`/`*` and `1.` lists, `>` quotes, `**bold**`, `_italic_`, `` `code` ``,
+  links to `https://` or a site path (`/rent/lekki-lagos`; anything else stays text), and on a line of its own: `![alt](url)` (shown only
+  for an uploaded guide image; any other image is dropped and its alt text kept), `[[listing:{id}]]` (a live listing's card; listings that
+  aren't live drop out) and `[[area:{slug}]]` (the place and its four best live listings). The source is HTML-encoded before anything
+  else, so raw HTML and scripts show as text; the renderer only adds its own tags.
+- **Images:** uploaded once (JPEG/PNG/WebP ≤ 15 MB), resized by the photo processor to 960 and 1920 wide WebP (no watermark), original
+  deleted. Use `url` (1920) or `cardUrl` (960) in the body; `coverImageId` sets the cover (1920).
+- **Audit:** `article.create`, `article.update` (before and after, body length only), `article.publish`, `article.unpublish`,
+  `article.delete`, `article.image_upload`.
+
+| Method | Path | Result |
+|---|---|---|
+| GET | `/api/guides?tag=&area=&page=1&pageSize=12` | `Paged<ArticleCardDto>` (published, newest first; `area` includes places under it; 404 for an unknown area) |
+| GET | `/api/guides/{slug}` | `ArticleDto`; 404 unless published |
+| GET | `/api/admin/property/articles` | `ArticleSummaryDto[]` |
+| POST | `/api/admin/property/articles` `SaveArticleRequest` | `AdminArticleDto` (Draft) |
+| GET/PUT/DELETE | `/api/admin/property/articles/{id}` | `AdminArticleDto` / 204 |
+| POST | `/api/admin/property/articles/{id}/publish` | `AdminArticleDto`; 400 `body` or `summary` when empty; `publishedAt` is kept from the first publish |
+| POST | `/api/admin/property/articles/{id}/unpublish` | `AdminArticleDto` (Draft) |
+| POST | `/api/admin/property/articles/preview` `{ body }` | `GuideBlockDto[]`, rendered exactly as the public page |
+| POST | `/api/admin/property/article-images` multipart `file` | `ArticleImageDto` (Processing); 400 `file` when the request isn't a form |
+| GET | `/api/admin/property/article-images/{id}` | `ArticleImageDto` |
+
+```ts
+SaveArticleRequest { title 3-150, slug? (from the title when empty; unique, else 400 slug), summary? ≤ 300, body? ≤ 50,000,
+  coverImageId? (a Ready guide image), tags? (≤ 10, slugged, ≤ 30 each), areaSlugs? (≤ 10 known places) }
+ArticleCardDto { id, title, slug, summary, coverUrl, tags, publishedAt, updatedAt }
+ArticleDto = ArticleCardDto & { authorName, areas: LocationDto[], blocks: GuideBlockDto[] }
+GuideBlockDto = { type: "html", html } | { type: "listing", listing: ListingCardDto } | { type: "area", area: LocationDto, listings: ListingCardDto[] }
+ArticleSummaryDto { id, title, slug, status: "Draft" | "Published", tags, publishedAt, updatedAt, createdAt }
+AdminArticleDto = ArticleSummaryDto & { summary, body, coverImageId, coverUrl, areaSlugs, authorName, publicUrl }
+ArticleImageDto { id, status, url, cardUrl, width, height, error }
+```

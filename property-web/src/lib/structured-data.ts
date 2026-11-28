@@ -4,7 +4,7 @@
 import { APP_NAME, SITE_URL } from "./config";
 import { listingPath, projectPath } from "./format";
 import { purposePath } from "./search";
-import type { AgencyCardDto, AgentCardDto, ListingDetailDto, LocationDto, ProjectDetailDto } from "./types";
+import type { AgencyCardDto, AgentCardDto, ArticleDto, ListingDetailDto, LocationDto, ProjectDetailDto } from "./types";
 
 const abs = (path: string) => `${SITE_URL}${path}`;
 const naira = (minor: number) => String(minor / 100);
@@ -121,6 +121,39 @@ export function projectJsonLd(p: ProjectDetailDto) {
         itemListElement: [
           { "@type": "ListItem", position: 1, name: "Projects", item: abs("/projects") },
           { "@type": "ListItem", position: 2, name: p.name, item: url },
+        ],
+      },
+    ],
+  };
+}
+
+/** A guide: a schema.org Article published by PropertyLink, about the places it covers, plus the breadcrumb trail. */
+export function articleJsonLd(a: ArticleDto) {
+  const url = abs(`/guides/${a.slug}`);
+  const publisher = { "@type": "Organization", name: APP_NAME, url: abs("/") };
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Article",
+        "@id": `${url}#article`,
+        mainEntityOfPage: url,
+        url,
+        headline: a.title.slice(0, 110),
+        description: a.summary || undefined,
+        image: a.coverUrl ? [a.coverUrl] : undefined,
+        datePublished: a.publishedAt ?? undefined,
+        dateModified: a.updatedAt ?? a.publishedAt ?? undefined,
+        author: a.authorName ? { "@type": "Person", name: a.authorName } : publisher,
+        publisher,
+        keywords: a.tags.length ? a.tags.join(", ") : undefined,
+        about: a.areas.length ? a.areas.map((p) => ({ "@type": "Place", name: p.name, url: abs(`/areas/${p.slug}`) })) : undefined,
+      },
+      {
+        "@type": "BreadcrumbList",
+        itemListElement: [
+          { "@type": "ListItem", position: 1, name: "Guides", item: abs("/guides") },
+          { "@type": "ListItem", position: 2, name: a.title, item: url },
         ],
       },
     ],

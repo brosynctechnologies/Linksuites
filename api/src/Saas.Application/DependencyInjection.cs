@@ -126,6 +126,8 @@ public static class DependencyInjection
         services.AddScoped<Property.PartnerAdminService>();
         services.AddScoped<Property.BannerService>();
         services.AddScoped<Property.BannerAdminService>();
+        services.AddScoped<Property.GuideService>();
+        services.AddScoped<Property.GuideAdminService>();
         services.AddScoped<IProductProvisioner, Property.PropertyProvisioner>();
         services.AddScoped<IUsageProvider, Property.PropertyUsage>();
         services.AddScoped<IUsageProvider>(sp => new ProductTeamUsage(Products.Property, sp.GetRequiredService<TeamUsage>()));

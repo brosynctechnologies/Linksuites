@@ -386,6 +386,9 @@ not platform payments. The console's business detail never shows clinical facts.
   Banner ads ("Wave 4 (4d): banner ads"): `GET /api/admin/property/banners?status=`, `POST /api/admin/property/banners/{id}/decision`
   `{ approve, note? }`; rejecting refunds the agency in full through the provider that took the payment. Audited (`banner.approve`,
   `banner.reject`). Console page `/property/banners`. `ban_` references join the sales re-check and the OPay callback routing.
+  Guides ("Wave 4 (4d): guides"): `GET/POST /api/admin/property/articles`, `POST .../articles/preview`, `GET/PUT/DELETE .../articles/{id}`,
+  `POST .../articles/{id}/publish|unpublish`, `POST .../article-images` (multipart), `GET .../article-images/{id}`. Every change is
+  audited (`article.*`). Console pages `/property/guides` and `/property/guides/{id}` (editor with preview).
 - `GET /api/admin/overview` (courses figures) is available to any admin.
 
 ### Audit log (SuperAdmin, Support)

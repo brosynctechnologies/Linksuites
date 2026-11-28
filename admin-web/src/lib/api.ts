@@ -80,7 +80,9 @@ async function parse<T>(res: Response): Promise<T> {
 async function request(path: string, opts: ApiOptions): Promise<Response> {
   const headers: Record<string, string> = { Accept: opts.accept ?? "application/json" };
   let body: BodyInit | undefined;
-  if (opts.body !== undefined) {
+  if (opts.body instanceof FormData) {
+    body = opts.body; // an upload: the browser sets the multipart boundary
+  } else if (opts.body !== undefined) {
     headers["Content-Type"] = "application/json";
     body = JSON.stringify(opts.body);
   }

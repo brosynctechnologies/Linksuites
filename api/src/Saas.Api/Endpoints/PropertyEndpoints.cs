@@ -56,6 +56,10 @@ public static class PropertyEndpoints
             await s.SendProjectAsync(id, r, ct);
             return Results.NoContent();
         }).Validate<EnquiryRequest>().RequireRateLimiting(RateLimits.PublicWrite);
+        // Wave 4 (4d): guides (published only).
+        pub.MapGet("/guides", (string? tag, string? area, int? page, int? pageSize, GuideService s, CancellationToken ct) =>
+            s.ListAsync(tag, area, page ?? 1, pageSize ?? 12, ct));
+        pub.MapGet("/guides/{slug}", (string slug, GuideService s, CancellationToken ct) => s.GetAsync(slug, ct));
         // Wave 4 (4d): live banner ads for a search or city page, and their impression and click counters (counts only).
         pub.MapGet("/ads", (string? page, string? location, BannerService s, CancellationToken ct) => s.LiveAsync(page, location, ct));
         pub.MapPost("/ads/{id:guid}/events", async (Guid id, AdEventRequest r, BannerService s, CancellationToken ct) =>
@@ -290,6 +294,27 @@ public static class PropertyEndpoints
         admin.MapGet("/partners", (PartnerAdminService s, CancellationToken ct) => s.ListAsync(ct));
         admin.MapPost("/partners", (SavePartnerRequest r, PartnerAdminService s, CancellationToken ct) => s.SaveAsync(null, r, ct));
         admin.MapPut("/partners/{id:guid}", (Guid id, SavePartnerRequest r, PartnerAdminService s, CancellationToken ct) => s.SaveAsync(id, r, ct));
+        // Wave 4 (4d): guides, written and published from the admin console.
+        admin.MapGet("/articles", (GuideAdminService s, CancellationToken ct) => s.ListAsync(ct));
+        admin.MapPost("/articles", (SaveArticleRequest r, GuideAdminService s, CancellationToken ct) => s.SaveAsync(null, r, ct));
+        admin.MapPost("/articles/preview", (PreviewArticleRequest r, GuideAdminService s, CancellationToken ct) => s.PreviewAsync(r, ct));
+        admin.MapGet("/articles/{id:guid}", (Guid id, GuideAdminService s, CancellationToken ct) => s.GetAsync(id, ct));
+        admin.MapPut("/articles/{id:guid}", (Guid id, SaveArticleRequest r, GuideAdminService s, CancellationToken ct) => s.SaveAsync(id, r, ct));
+        admin.MapDelete("/articles/{id:guid}", async (Guid id, GuideAdminService s, CancellationToken ct) =>
+        {
+            await s.DeleteAsync(id, ct);
+            return Results.NoContent();
+        });
+        admin.MapPost("/articles/{id:guid}/publish", (Guid id, GuideAdminService s, CancellationToken ct) => s.PublishAsync(id, true, ct));
+        admin.MapPost("/articles/{id:guid}/unpublish", (Guid id, GuideAdminService s, CancellationToken ct) => s.PublishAsync(id, false, ct));
+        // The form is read by hand (no IFormFile parameter), so a request that isn't multipart is refused after the role check, not before it.
+        admin.MapPost("/article-images", async (HttpRequest request, GuideAdminService s, CancellationToken ct) =>
+        {
+            var file = request.HasFormContentType ? (await request.ReadFormAsync(ct)).Files.GetFile("file") : null;
+            if (file is null) throw Saas.Application.Common.BadRequestException.Field("file", "Choose an image to upload.");
+            return await s.UploadImageAsync(file.ToUpload(), ct);
+        }).DisableAntiforgery().WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(16 * 1024 * 1024));
+        admin.MapGet("/article-images/{id:guid}", (Guid id, GuideAdminService s, CancellationToken ct) => s.ImageAsync(id, ct));
         admin.MapGet("/banners", (string? status, BannerAdminService s, CancellationToken ct) => s.ListAsync(status, ct));
         admin.MapPost("/banners/{id:guid}/decision", async (Guid id, BannerDecisionRequest r, BannerAdminService s, CancellationToken ct) =>
         {
