@@ -1,6 +1,7 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using Saas.Application.Care;
 using Saas.Application.Common;
 
@@ -17,7 +18,7 @@ namespace Saas.Infrastructure.Care;
 /// </list>
 /// A refusal or no answer is a 503 for the caller; the key never appears in a message.
 /// </summary>
-public sealed class DailyClient(HttpClient http, DailyOptions options) : IDailyClient
+public sealed class DailyClient(HttpClient http, DailyOptions options, ILogger<DailyClient> logger) : IDailyClient
 {
     private string Base => options.BaseUrl.TrimEnd('/');
 
@@ -50,9 +51,16 @@ public sealed class DailyClient(HttpClient http, DailyOptions options) : IDailyC
         return Text(doc.RootElement, "token") ?? throw new ServiceUnavailableException("The video service didn't return a meeting token. Try again in a minute.");
     }
 
-    private async Task<JsonDocument> PostAsync(string path, object body, CancellationToken ct)
+    public async Task DeleteRoomAsync(string name, CancellationToken ct)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, $"{Base}/{path}") { Content = JsonContent.Create(body) };
+        using var _ = await SendAsync(HttpMethod.Delete, $"rooms/{Uri.EscapeDataString(name)}", null, ct, notFoundIsDone: true);
+    }
+
+    private Task<JsonDocument> PostAsync(string path, object body, CancellationToken ct) => SendAsync(HttpMethod.Post, path, body, ct);
+
+    private async Task<JsonDocument> SendAsync(HttpMethod method, string path, object? body, CancellationToken ct, bool notFoundIsDone = false)
+    {
+        using var request = new HttpRequestMessage(method, $"{Base}/{path}") { Content = body is null ? null : JsonContent.Create(body) };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", options.ApiKey);
         HttpResponseMessage response;
         try
@@ -66,6 +74,8 @@ public sealed class DailyClient(HttpClient http, DailyOptions options) : IDailyC
         using (response)
         {
             var text = await response.Content.ReadAsStringAsync(ct);
+            if (notFoundIsDone && response.StatusCode == System.Net.HttpStatusCode.NotFound) return JsonDocument.Parse("{}");
+            if (response.IsSuccessStatusCode && method == HttpMethod.Delete) return JsonDocument.Parse("{}"); // the answer isn't needed
             if (!response.IsSuccessStatusCode)
             {
                 string? info = null;
@@ -75,7 +85,9 @@ public sealed class DailyClient(HttpClient http, DailyOptions options) : IDailyC
                     info = Text(error.RootElement, "info") ?? Text(error.RootElement, "error");
                 }
                 catch (JsonException) { }
-                throw new ServiceUnavailableException($"The video service refused the request ({(int)response.StatusCode}{(info is null ? "" : ": " + Cut(info))}). Try again in a minute.");
+                // Wave 4 review: Daily's own words stay in the server log; the caller gets a plain message.
+                logger.LogWarning("Daily refused {Method} {Path}: {Status} {Info}", method.Method, path, (int)response.StatusCode, Cut(info ?? text));
+                throw new ServiceUnavailableException("The video service refused the request. Try again in a minute.");
             }
             try
             {

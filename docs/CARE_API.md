@@ -135,8 +135,8 @@ A patient portal token gets 403 on every `/api/care` route. Staff tokens get 403
 | GET | `/api/care/doctors/{userId}/slots?date=` | Desk | Open slots for a Lagos date. |
 | GET | `/api/care/appointments?date=&doctorUserId=&patientId=&status=` | Desk | Wave 1: each booked, upcoming appointment carries `whatsAppUrl`, a wa.me reminder "Hello {First}, this is a reminder of your appointment with {doctor} at {clinic} on {day} at {time}." (never the reason); null without a phone or for a deceased patient. |
 | POST | `/api/care/appointments` | Desk writes | `{ patientId, doctorUserId, start, reason?, kind? (InPerson\|Video, default InPerson) }`; reason max 120, labelled "Reason for visit (no medical details)". 409 `slot_taken`; 409 `video_disabled` for a video booking while `Daily:Enabled` is off. Every appointment carries `kind`. |
-| PUT | `/api/care/appointments/{id}` | Desk writes | Reschedule: `{ doctorUserId, start, reason? }`. |
-| POST | `/api/care/appointments/{id}/cancel` | Desk writes | |
+| PUT | `/api/care/appointments/{id}` | Desk writes | Reschedule: `{ doctorUserId, start, reason? }`. Wave 4 review: a video appointment's Daily room is deleted (see Telemedicine). |
+| POST | `/api/care/appointments/{id}/cancel` | Desk writes | Wave 4 review: a video appointment's Daily room is deleted (see Telemedicine). |
 | GET | `/api/care/video/settings` | Everyone | Wave 4: `{ enabled, opensMinutesBefore: 10 }`. |
 | POST | `/api/care/appointments/{id}/video/join` | Doctors (service: the appointment's doctor or the director) | Wave 4, telemedicine. See below. |
 
@@ -150,16 +150,22 @@ another clinic 404.
 - The **doctor's join** checks the patient in on the first join (a visit with its bill: registration on the first visit and the
   consultation item, as at the desk), makes the appointment's doctor the visit's doctor (visit-doctor care relationship) and puts the visit
   in WaitingDoctor (no triage for a video call). The consultation note, prescriptions, tests and billing then work from that visit as for
-  any patient. Answer: `{ appointmentId, roomUrl, token, joinUrl, expiresAt, visitId }`.
+  any patient. Answer: `{ appointmentId, roomUrl, token, joinUrl, expiresAt, visitId }`. Wave 4 review: if the patient already has an open
+  visit today (a walk-in), the join links the appointment to that visit (CheckedIn) instead of a second visit or charge; the check-in
+  runs under the doctor's booking lock with the status re-read, so a double click answers both clicks with the one visit, never 409.
 - The **patient's join** is `POST /api/care-portal/patients/{id}/appointments/{appointmentId}/video/join` (own appointments only, 404
   otherwise); it doesn't check the patient in. Same answer with `visitId` null.
 - The first join (either side) makes one **private Daily room** for the appointment, under the appointment's lock: `POST
   https://api.daily.co/v1/rooms` with `Authorization: Bearer {Daily:ApiKey}`, `{ name: "ls-{random}", privacy: "private", properties: {
   exp, eject_at_room_exp: true } }`, `exp` = the appointment's end + 2 hours (unix seconds). No `enable_recording` is sent: nothing is
-  recorded (keep recording off on the Daily domain too). A room about to expire is replaced; a Daily failure is 503 and saves nothing.
+  recorded (keep recording off on the Daily domain too). A room about to expire is replaced; a Daily failure is 503 and saves nothing
+  (Daily's own error text is logged on the server only; the caller gets a plain message). Wave 4 review: cancelling or moving the
+  appointment clears the room and deletes it at Daily (`DELETE https://api.daily.co/v1/rooms/{name}`, a 404 counts as done), so the
+  tokens already handed out stop working; best effort (a failure is logged; the room still expires on its own).
 - Every join gets its own **meeting token** for that room only: `POST https://api.daily.co/v1/meeting-tokens` `{ properties: { room_name,
   exp (the room's), is_owner (true for the doctor), user_name (the doctor's name; the patient's first name), eject_at_token_exp: true } }`.
-- care-web embeds Daily Prebuilt with daily-js (`DailyIframe.createFrame(...).join({ url: roomUrl, token })`, the documented way to use a
+- care-web embeds Daily Prebuilt with daily-js (`@daily-co/daily-js` 0.95.0, an exact dependency checked by the lockfile's integrity and
+  imported dynamically on the video pages only, never from a CDN; `createFrame(...).join({ url: roomUrl, token })`, the documented way to use a
   token). `joinUrl` (`roomUrl?t={token}`) is offered only as a "new tab" fallback.
 
 ### Theatre (wave 4)
@@ -167,7 +173,10 @@ another clinic 404.
 Theatres (rooms) are set up by leadership and read by every member. Everything about a procedure is clinical (doctors, nurses, the medical
 director): reads and writes open the patient's record through the record guard (area `theatre`, logged; a care relationship or the
 `X-Care-Reason` header). The team (surgeon, anaesthetist, scrub nurse, assistants) joins the patient's care when booked (care assignments
-of kind `TheatreTeam`, ending 30 days after the procedure's end, or when the procedure is cancelled or the member is taken off). The
+of kind `TheatreTeam`, active from 2 days before the procedure's start (`StartsAt`; a booking weeks ahead opens nothing today) and
+ending 30 days after its end, or when the procedure is cancelled or the member is taken off). A caller who reached the record only by
+emergency access (no care relationship, not the director) can't put themselves on the team (403). Bookings start and end at most 90
+days ahead (400 `start`/`end`, on booking and on change). The
 planned procedure, the cancel reason and the operation note's text are stored through ClinicalText. Times are instants (Lagos on screen).
 
 | Method | Path | Who | Notes |
@@ -176,16 +185,17 @@ planned procedure, the cancel reason and the operation note's text are stored th
 | POST | `/api/care/theatre/rooms` | Leaders write | `{ name, active? }`. 409 `room_exists` (same name, any case). |
 | PUT | `/api/care/theatre/rooms/{id}` | Leaders write | `{ name, active }`. An inactive theatre keeps its bookings but takes no new ones. |
 | GET | `/api/care/theatre/staff` | Clinical | Active doctors and nurses `[{ userId, name, clinicalRole }]`, to choose the team from. |
-| GET | `/api/care/theatre/list?date=` | Clinical | The Lagos day's list (default today): `{ date, rooms, procedures: [{ id, patientId, patientNumber, patientName, roomId, roomName, procedureName, start, end, status, surgeonName, anaesthetistName, scrubNurseName, assistantNames, checklistTicked, checklistTotal }] }`, cancelled ones left out, by theatre then time. Any clinical member reads it (the theatre works from it); each read logs a `theatre` access-log row for every patient on it. |
+| GET | `/api/care/theatre/list?date=` | Clinical | The Lagos day's list (default today): `{ date, rooms, procedures: [{ id, patientId, patientNumber, patientName, roomId, roomName, procedureName, start, end, status, surgeonName, anaesthetistName, scrubNurseName, assistantNames, checklistTicked, checklistTotal }] }`, cancelled ones left out, by theatre then time. Any clinical member reads it from 7 days back to 30 days ahead (the theatre works from it); outside that, the director sees the whole list and anyone else only the procedures whose team they are on. Each read logs a `theatre` access-log row for every patient on it. |
 | GET | `/api/care/theatre/list.pdf?date=` | Clinical | The same list as an A4 landscape PDF (`no-store`), logged the same way. |
 | POST | `/api/care/theatre/procedures` | Clinical | `{ patientId, roomId, procedureName (300), start, end (after start, at most 24 h, not ended), surgeonUserId (an active doctor), anaesthetistUserId?, scrubNurseUserId?, assistantUserIds? (≤ 6; doctors or nurses), admissionId?, visitId? (the patient's own), priceItemIds? (≤ 10 active items) }` → the procedure. 409 `room_taken` "That theatre is booked at that time…", `surgeon_busy` "The surgeon is booked in theatre at that time." (booked or in-progress procedures that overlap; back to back is fine). Checked under the room's and the surgeon's advisory locks, taken in key order, so two racing bookings give one success. 409 for a deceased or inactive patient. |
 | GET | `/api/care/theatre/procedures/{id}` | Clinical | `{ id, patient…, roomId, roomName, procedureName, start, end, status (Booked\|InProgress\|Done\|Cancelled), surgeon, anaesthetist, scrubNurse, assistants ({ userId, name }), admissionId, visitId, charges [{ priceItemId, name, priceMinor }], bookedByName, bookedAt, cancelReason, completedAt, billId, checklist: [{ phase (SignIn\|TimeOut\|SignOut), label, complete, items: [{ key, label, tickedByName, tickedAt }] }], operationNote }`. |
 | PUT | `/api/care/theatre/procedures/{id}` | Clinical | As POST without `patientId`; a Booked procedure only (409 `procedure_not_booked`). The team's care relationships follow the change. |
+| PUT | `/api/care/theatre/procedures/{id}/charges` | Clinical | Wave 4 review: `{ admissionId?, visitId?, priceItemIds? }` (the same checks as booking) while Booked or InProgress, so a final bill or an item taken off the price list never leaves completion stuck. 409 `procedure_closed` once Done or Cancelled. Under the procedure's lock. |
 | POST | `/api/care/theatre/procedures/{id}/cancel` | Clinical | `{ reason }` (required, 500). Booked only. Frees the room and the surgeon; ends the team's relationships now. |
 | POST | `/api/care/theatre/procedures/{id}/checklist` | Clinical | `{ item }` (a key from the checklist; 400 `item`). Ticked by the caller, now; final (ticking again keeps the first). Phases in order (409 `checklist_order`): every sign-in item before any time-out item, every time-out item before any sign-out item. The first time-out tick starts the procedure (InProgress). 409 `procedure_closed` once Done or Cancelled. |
-| PUT | `/api/care/theatre/procedures/{id}/operation-note` | Doctors (service: the surgeon or the director, 403 otherwise) | `{ findings?, procedureDone?, complications?, bloodLossMl? (0–20,000), postOpInstructions? }` (4,000 each), a draft. 409 `procedure_not_started` before the time out; 409 `note_signed` once signed. |
+| PUT | `/api/care/theatre/procedures/{id}/operation-note` | Doctors (service: the surgeon or the director, 403 otherwise) | `{ findings?, procedureDone?, complications?, bloodLossMl? (0–20,000), postOpInstructions? }` (4,000 each), a draft. 409 `procedure_not_started` before the time out; 409 `note_signed` once signed. Save and sign run under the procedure's lock with the note re-read: concurrent first saves make one note, and a signed note never changes. |
 | POST | `/api/care/theatre/procedures/{id}/operation-note/sign` | Doctors (the surgeon or the director) | Final from then on. 409 `no_operation_note`, `note_empty`. |
-| POST | `/api/care/theatre/procedures/{id}/complete` | Clinical | Needs every checklist item ticked (409 `checklist_incomplete`) and the note signed (409 `operation_note_unsigned`). Charges each price item once (auto lines, `clinicalRef` `theatre:{id}`) onto the bill of the linked admission, else the linked visit, else the patient's current admission, else their open visit (409 `no_bill` with none), and marks it Done with `billId`. Under the procedure's lock: a second completion is 409 `procedure_closed`. |
+| POST | `/api/care/theatre/procedures/{id}/complete` | Clinical | Needs every checklist item ticked (409 `checklist_incomplete`) and the note signed (409 `operation_note_unsigned`). Charges each price item once (auto lines, `clinicalRef` `theatre:{id}`) onto the bill of the linked admission, else the linked visit, else the patient's current admission, else their open visit from the procedure's own Lagos day (409 `no_bill` with none), and marks it Done with `billId`. Wave 4 review: a final bill is passed over; when a linked bill was final and nothing else fits, 409 `linked_bill_final` says to change the link (`PUT …/charges`). A price item no longer active is skipped and listed in the answer's `skippedCharges` [{ priceItemId, name, priceMinor }] (set only on this answer). Under the procedure's lock: a second completion is 409 `procedure_closed`. |
 | GET | `/api/care/patients/{id}/procedures` | Clinical | The patient's procedures, newest first (list rows as above). |
 
 The checklist (WHO surgical safety checklist): **sign in** identity-consent, site-marked, anaesthesia-check, pulse-oximeter,

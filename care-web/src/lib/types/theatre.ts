@@ -89,6 +89,8 @@ export interface ProcedureDto {
   billId: string | null;
   checklist: ChecklistPhaseDto[];
   operationNote: OperationNoteDto | null;
+  /** Only on the completion's answer: price items off the active list then, so not charged. */
+  skippedCharges?: ProcedureChargeDto[] | null;
 }
 
 export interface ProcedureListItemDto {

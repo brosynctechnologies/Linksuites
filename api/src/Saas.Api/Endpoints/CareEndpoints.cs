@@ -328,6 +328,8 @@ public static class CareEndpoints
             CancellationToken ct) => s.GetAsync(id, reason, ct));
         care.MapPut("/theatre/procedures/{id:guid}", (Guid id, BookProcedureRequest r, [FromHeader(Name = RecordGuard.ReasonHeader)] string? reason,
             TheatreService s, CancellationToken ct) => s.UpdateAsync(id, r, reason, ct));
+        care.MapPut("/theatre/procedures/{id:guid}/charges", (Guid id, ProcedureChargesRequest r, [FromHeader(Name = RecordGuard.ReasonHeader)] string? reason,
+            TheatreService s, CancellationToken ct) => s.SetChargesAsync(id, r, reason, ct));
         care.MapPost("/theatre/procedures/{id:guid}/cancel", (Guid id, CancelProcedureRequest r, [FromHeader(Name = RecordGuard.ReasonHeader)] string? reason,
             TheatreService s, CancellationToken ct) => s.CancelAsync(id, r, reason, ct));
         care.MapPost("/theatre/procedures/{id:guid}/checklist", (Guid id, ChecklistTickRequest r, [FromHeader(Name = RecordGuard.ReasonHeader)] string? reason,

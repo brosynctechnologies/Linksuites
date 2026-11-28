@@ -80,7 +80,7 @@ This document is for any Cursor session that continues the LinkSuite deploy. Rea
 - Rooms are private, made on the first join and expire 2 hours after the appointment ends; Daily bills per participant minute.
 - Then `docker compose -f docker-compose.vps.yml up -d api`. Check: book a video appointment for a test patient a few minutes ahead, join
   as the doctor from Appointments ("Join video") and as the patient from the portal; both should land in the same call.
-- Outbound: HTTPS to `api.daily.co` from the API; browsers load `unpkg.com/@daily-co/daily-js` and the `*.daily.co` call.
+- Outbound: HTTPS to `api.daily.co` from the API; browsers reach the `*.daily.co` call (daily-js is bundled into care-web, pinned in package-lock; no CDN).
 
 ### Verified at go-live (2 Nov 2026)
 

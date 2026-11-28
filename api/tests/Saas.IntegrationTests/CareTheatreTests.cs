@@ -307,4 +307,200 @@ public sealed class CareTheatreTests(ApiFixture api)
         var mine = await Json(await stranger.SendAsync(request, Ct));
         Assert.Equal(id, Id(Assert.Single(mine.EnumerateArray())));
     }
+
+    // ---------- Wave 4 review fixes ----------
+
+    private static async Task<HttpResponseMessage> SendAsync(HttpClient client, HttpMethod method, string path, object? body, string? reason = null)
+    {
+        using var request = new HttpRequestMessage(method, path) { Content = body is null ? null : JsonContent.Create(body) };
+        if (reason is not null) request.Headers.Add(RecordGuard.ReasonHeader, Uri.EscapeDataString(reason));
+        return await client.SendAsync(request, Ct);
+    }
+
+    [Fact]
+    public async Task Bookings_are_capped_at_90_days_ahead_on_booking_and_on_change()
+    {
+        var w = await WorldAsync("Theatre Horizon Clinic");
+        var today = CareCalendar.Today(DateTimeOffset.UtcNow);
+        await AssertProblemAsync(await w.Surgeon.PostAsJsonAsync("/api/care/theatre/procedures", Booking(w, At(today.AddDays(91), 9)), Ct),
+            HttpStatusCode.BadRequest, field: "start");
+        // Starting inside the 90 days but ending after them: refused on the end.
+        var edge = DateTimeOffset.UtcNow.AddDays(90).AddMinutes(-30);
+        await AssertProblemAsync(await w.Surgeon.PostAsJsonAsync("/api/care/theatre/procedures", Booking(w, edge, minutes: 90), Ct),
+            HttpStatusCode.BadRequest, field: "end");
+        var id = Id(await BookAsync(w, At(Tomorrow, 9)));
+        await AssertProblemAsync(await w.Surgeon.PutAsJsonAsync($"/api/care/theatre/procedures/{id}", Booking(w, At(today.AddDays(100), 9)), Ct),
+            HttpStatusCode.BadRequest, field: "start");
+        await Json(await w.Surgeon.PutAsJsonAsync($"/api/care/theatre/procedures/{id}", Booking(w, At(today.AddDays(80), 9)), Ct));
+    }
+
+    [Fact]
+    public async Task The_team_joins_the_patients_care_two_days_before_the_procedure()
+    {
+        var w = await WorldAsync("Theatre Window Clinic");
+        var start = At(CareCalendar.Today(DateTimeOffset.UtcNow).AddDays(10), 9);
+        var id = Id(await BookAsync(w, start));
+        // Ten days out, the scrub nurse (no other relationship) has no care relationship yet.
+        await AssertProblemAsync(await w.Nurse.GetAsync($"/api/care/theatre/procedures/{id}", Ct), HttpStatusCode.Conflict, "emergency_reason_required");
+        var rows = await api.WithDbAsync(db => db.CareAssignments.IgnoreQueryFilters()
+            .Where(a => a.ProcedureId == id && a.StaffUserId == w.NurseId).ToListAsync(Ct));
+        var row = Assert.Single(rows);
+        Assert.Equal(start.AddDays(-2), row.StartsAt);
+        Assert.Equal(start.AddMinutes(90).AddDays(30), row.EndedAt);
+
+        // Moved to tomorrow (inside the two days): the window moves with it and the nurse opens the procedure.
+        await Json(await w.Surgeon.PutAsJsonAsync($"/api/care/theatre/procedures/{id}", Booking(w, At(Tomorrow, 9)), Ct));
+        await Json(await w.Nurse.GetAsync($"/api/care/theatre/procedures/{id}", Ct));
+    }
+
+    [Fact]
+    public async Task An_emergency_open_never_puts_the_caller_on_the_team()
+    {
+        var w = await WorldAsync("Theatre Self Add Clinic");
+        var (newcomer, newcomerId) = await kit.StaffAsync(w.Clinic, "Doctor");
+        const string path = "/api/care/theatre/procedures";
+        // With the emergency reason, the newcomer can't book themselves as the surgeon (or an assistant)...
+        await AssertProblemAsync(await SendAsync(newcomer, HttpMethod.Post, path, Booking(w, At(Tomorrow, 9), surgeon: newcomerId), "Covering the list"),
+            HttpStatusCode.Forbidden);
+        Assert.False(await api.WithDbAsync(db => db.CareAssignments.IgnoreQueryFilters().AnyAsync(a => a.StaffUserId == newcomerId, Ct)));
+        // ...but can book the patient's own surgeon.
+        var id = Id(await Json(await SendAsync(newcomer, HttpMethod.Post, path, Booking(w, At(Tomorrow, 9)), "Covering the list")));
+        var withSelf = new
+        {
+            patientId = w.PatientId, roomId = w.RoomId, procedureName = "Appendicectomy", start = At(Tomorrow, 9), end = At(Tomorrow, 10, 30),
+            surgeonUserId = w.SurgeonId, assistantUserIds = new[] { newcomerId }, visitId = w.VisitId,
+        };
+        await AssertProblemAsync(await SendAsync(newcomer, HttpMethod.Put, $"{path}/{id}", withSelf, "Covering the list"), HttpStatusCode.Forbidden);
+        // The surgeon (a care relationship) adds the newcomer as an assistant.
+        await Json(await w.Surgeon.PutAsJsonAsync($"{path}/{id}", withSelf, Ct));
+        Assert.True(await api.WithDbAsync(db => db.CareAssignments.IgnoreQueryFilters().AnyAsync(a => a.StaffUserId == newcomerId && a.ProcedureId == id, Ct)));
+    }
+
+    /// <summary>Ticks the whole checklist and writes and signs the operation note (the procedure is then ready to complete).</summary>
+    private async Task ReadyAsync(World w, Guid id)
+    {
+        var path = $"/api/care/theatre/procedures/{id}";
+        foreach (var item in TheatreChecklist.Items.Select(i => i.Key)) await Json(await w.Surgeon.PostAsJsonAsync($"{path}/checklist", new { item }, Ct));
+        await Json(await w.Surgeon.PutAsJsonAsync($"{path}/operation-note", new { findings = "Inflamed appendix", procedureDone = "Appendicectomy" }, Ct));
+        await Json(await w.Surgeon.PostAsync($"{path}/operation-note/sign", null, Ct));
+    }
+
+    [Fact]
+    public async Task Links_and_charges_change_while_in_progress_and_completion_skips_inactive_items()
+    {
+        var w = await WorldAsync("Theatre Charges Clinic");
+        var fee = await kit.PriceItemAsync(w.Clinic, "Surgeon fee", "Procedure", 15_000_000);
+        var theatreFee = await kit.PriceItemAsync(w.Clinic, "Theatre use", "Procedure", 5_000_000);
+        var id = Id(await BookAsync(w, At(Tomorrow, 9), priceItems: [fee]));
+        var path = $"/api/care/theatre/procedures/{id}";
+        // Booked: the charges change through their own route too.
+        var changed = await Json(await w.Surgeon.PutAsJsonAsync($"{path}/charges", new { visitId = w.VisitId, priceItemIds = new[] { fee, theatreFee } }, Ct));
+        Assert.Equal(2, changed.GetProperty("charges").GetArrayLength());
+        await ReadyAsync(w, id);
+        // In progress (the whole booking no longer changes), the links and charges still do; another patient's visit is refused.
+        var extra = await kit.PriceItemAsync(w.Clinic, "Drain", "Procedure", 1_000_000);
+        await AssertProblemAsync(await w.Surgeon.PutAsJsonAsync(path, Booking(w, At(Tomorrow, 9)), Ct), HttpStatusCode.Conflict, "procedure_not_booked");
+        var strangerVisit = Id(await kit.CheckInAsync(w.Clinic.Owner, Id(await kit.PatientAsync(w.Clinic, "Other", "Person"))));
+        await AssertProblemAsync(await w.Surgeon.PutAsJsonAsync($"{path}/charges", new { visitId = strangerVisit, priceItemIds = new[] { fee } }, Ct),
+            HttpStatusCode.BadRequest, field: "visitId");
+        await Json(await w.Surgeon.PutAsJsonAsync($"{path}/charges", new { visitId = w.VisitId, priceItemIds = new[] { fee, theatreFee, extra } }, Ct));
+        // A price item switched off after booking is skipped at completion and reported, not a dead end.
+        (await w.Clinic.Owner.PutAsJsonAsync($"/api/care/price-list/{theatreFee}",
+            new { name = "Theatre use", category = "Procedure", priceMinor = 5_000_000, active = false }, Ct)).EnsureSuccessStatusCode();
+        var done = await Json(await w.Nurse.PostAsync($"{path}/complete", null, Ct));
+        Assert.Equal("Done", done.GetProperty("status").GetString());
+        Assert.Equal("Theatre use", Assert.Single(done.GetProperty("skippedCharges").EnumerateArray()).GetProperty("name").GetString());
+        var bill = await Json(await w.Clinic.Owner.GetAsync($"/api/care/bills/{done.GetProperty("billId").GetGuid()}", Ct));
+        var lines = bill.GetProperty("lines").EnumerateArray().Select(l => l.GetProperty("description").GetString()).ToList();
+        Assert.Contains("Surgeon fee", lines);
+        Assert.Contains("Drain", lines);
+        Assert.DoesNotContain("Theatre use", lines);
+        // Done: closed to changes.
+        await AssertProblemAsync(await w.Surgeon.PutAsJsonAsync($"{path}/charges", new { priceItemIds = new[] { fee } }, Ct), HttpStatusCode.Conflict, "procedure_closed");
+    }
+
+    [Fact]
+    public async Task Completion_with_a_final_linked_bill_falls_through_or_says_to_change_the_link()
+    {
+        var w = await WorldAsync("Theatre Final Bill Clinic");
+        var fee = await kit.PriceItemAsync(w.Clinic, "Surgeon fee", "Procedure", 15_000_000);
+        var id = Id(await BookAsync(w, At(Tomorrow, 9), priceItems: [fee]));
+        await ReadyAsync(w, id);
+        // The linked visit's bill is final (and there is no other bill to use): a 409 that says what to do.
+        var visitBill = (await Json(await w.Clinic.Owner.GetAsync($"/api/care/visits/{w.VisitId}", Ct))).GetProperty("billId").GetGuid();
+        await api.WithDbAsync(db => db.PatientBills.IgnoreQueryFilters().Where(b => b.Id == visitBill)
+            .ExecuteUpdateAsync(s => s.SetProperty(b => b.FinalisedAt, DateTimeOffset.UtcNow), Ct));
+        var path = $"/api/care/theatre/procedures/{id}";
+        await AssertProblemAsync(await w.Nurse.PostAsync($"{path}/complete", null, Ct), HttpStatusCode.Conflict, "linked_bill_final");
+        // Once the patient is admitted, completion falls through to the current admission's bill.
+        var admissionId = await kit.AdmitAsync(w.Surgeon, w.PatientId);
+        var done = await Json(await w.Nurse.PostAsync($"{path}/complete", null, Ct));
+        var bill = await Json(await w.Clinic.Owner.GetAsync($"/api/care/bills/{done.GetProperty("billId").GetGuid()}", Ct));
+        Assert.Equal(admissionId, bill.GetProperty("admissionId").GetGuid());
+    }
+
+    [Fact]
+    public async Task Theatre_list_outside_a_week_back_and_30_days_ahead_shows_only_the_callers_own_procedures()
+    {
+        var w = await WorldAsync("Theatre List Window Clinic");
+        var today = CareCalendar.Today(DateTimeOffset.UtcNow);
+        await BookAsync(w, At(today.AddDays(20), 9));
+        await BookAsync(w, At(today.AddDays(40), 9));
+        var (outsider, _) = await kit.StaffAsync(w.Clinic, "Nurse");
+        string List(int days) => $"/api/care/theatre/list?date={today.AddDays(days):yyyy-MM-dd}";
+        Assert.Single((await Json(await outsider.GetAsync(List(20), Ct))).GetProperty("procedures").EnumerateArray());
+        var before = await api.WithDbAsync(db => db.RecordAccesses.IgnoreQueryFilters().CountAsync(a => a.PatientId == w.PatientId && a.Area == "theatre", Ct));
+        Assert.Empty((await Json(await outsider.GetAsync(List(40), Ct))).GetProperty("procedures").EnumerateArray());
+        Assert.Equal(before, await api.WithDbAsync(db => db.RecordAccesses.IgnoreQueryFilters().CountAsync(a => a.PatientId == w.PatientId && a.Area == "theatre", Ct)));
+        // A week back is still open to all; further back only to the team and the director.
+        Assert.Empty((await Json(await outsider.GetAsync(List(-7), Ct))).GetProperty("procedures").EnumerateArray());
+        Assert.Single((await Json(await w.Nurse.GetAsync(List(40), Ct))).GetProperty("procedures").EnumerateArray());
+        Assert.Single((await Json(await w.Clinic.Owner.GetAsync(List(40), Ct))).GetProperty("procedures").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task Operation_note_saves_and_signs_never_race()
+    {
+        var w = await WorldAsync("Theatre Note Race Clinic");
+        var id = Id(await BookAsync(w, At(Tomorrow, 9)));
+        var path = $"/api/care/theatre/procedures/{id}";
+        foreach (var item in TheatreChecklist.Items.Where(i => i.Phase == "SignIn").Select(i => i.Key).Append("team-introduced"))
+            await Json(await w.Surgeon.PostAsJsonAsync($"{path}/checklist", new { item }, Ct));
+        // Two first saves at once: both answered, one note.
+        var saves = await Task.WhenAll(Enumerable.Range(0, 4).Select(i =>
+            w.Surgeon.PutAsJsonAsync($"{path}/operation-note", new { findings = $"Findings {i}", procedureDone = "Appendicectomy" }, Ct)));
+        foreach (var s in saves) await Json(s);
+        Assert.Equal(1, await api.WithDbAsync(db => db.OperationNotes.IgnoreQueryFilters().CountAsync(n => n.ProcedureId == id, Ct)));
+        // A save racing the signature: either lands before it or is refused; the signed note is what was signed.
+        var race = await Task.WhenAll(
+            w.Surgeon.PostAsync($"{path}/operation-note/sign", null, Ct),
+            w.Surgeon.PutAsJsonAsync($"{path}/operation-note", new { findings = "Late change", procedureDone = "Appendicectomy" }, Ct));
+        await Json(race[0]);
+        if (!race[1].IsSuccessStatusCode) await AssertProblemAsync(race[1], HttpStatusCode.Conflict, "note_signed");
+        var signed = await Json(await w.Surgeon.GetAsync(path, Ct));
+        Assert.Equal("Signed", signed.GetProperty("operationNote").GetProperty("status").GetString());
+        await AssertProblemAsync(await w.Surgeon.PutAsJsonAsync($"{path}/operation-note", new { findings = "After" }, Ct), HttpStatusCode.Conflict, "note_signed");
+    }
+
+    [Fact]
+    public async Task Completion_without_a_link_uses_only_an_open_visit_from_the_procedures_day()
+    {
+        var w = await WorldAsync("Theatre Same Day Clinic");
+        var body = new
+        {
+            patientId = w.PatientId, roomId = w.RoomId, procedureName = "Excision of lipoma", start = At(Tomorrow, 9), end = At(Tomorrow, 10),
+            surgeonUserId = w.SurgeonId,
+        };
+        var id = Id(await Json(await w.Surgeon.PostAsJsonAsync("/api/care/theatre/procedures", body, Ct)));
+        await ReadyAsync(w, id);
+        // The patient's open visit is today's; the procedure is tomorrow's: no bill.
+        await AssertProblemAsync(await w.Surgeon.PostAsync($"/api/care/theatre/procedures/{id}/complete", null, Ct), HttpStatusCode.Conflict, "no_bill");
+        // On the procedure's day, the open visit is used.
+        var now = DateTimeOffset.UtcNow;
+        await api.WithDbAsync(db => db.TheatreProcedures.IgnoreQueryFilters().Where(p => p.Id == id)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.Start, now).SetProperty(p => p.End, now.AddHours(1)), Ct));
+        var done = await Json(await w.Surgeon.PostAsync($"/api/care/theatre/procedures/{id}/complete", null, Ct));
+        var bill = await Json(await w.Clinic.Owner.GetAsync($"/api/care/bills/{done.GetProperty("billId").GetGuid()}", Ct));
+        Assert.Equal(w.VisitId, bill.GetProperty("visitId").GetGuid());
+    }
 }

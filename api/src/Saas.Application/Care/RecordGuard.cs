@@ -227,9 +227,13 @@ public sealed class RecordGuard(
         await db.SaveChangesAsync(ct);
     }
 
-    /// <summary>True when the staff member has a care assignment for the patient that hasn't ended at <paramref name="now"/>.</summary>
+    /// <summary>
+    /// True when the staff member has a care assignment for the patient that has started (<see cref="CareAssignment.StartsAt"/>; the
+    /// theatre team's start two days before the procedure) and hasn't ended at <paramref name="now"/>.
+    /// </summary>
     public static Task<bool> HasRelationshipAsync(IAppDbContext db, Guid patientId, Guid staffUserId, DateTimeOffset now, CancellationToken ct) =>
-        db.CareAssignments.AnyAsync(a => a.PatientId == patientId && a.StaffUserId == staffUserId && (a.EndedAt == null || a.EndedAt > now), ct);
+        db.CareAssignments.AnyAsync(a => a.PatientId == patientId && a.StaffUserId == staffUserId && (a.StartsAt == null || a.StartsAt <= now)
+                                         && (a.EndedAt == null || a.EndedAt > now), ct);
 
     /// <summary>The <see cref="ReasonHeader"/> value, percent-decoded and trimmed; null when blank.</summary>
     public static string? DecodeReason(string? header)

@@ -192,6 +192,78 @@ public sealed class CareTelemedicineTests(ApiFixture api)
     }
 
     [Fact]
+    public async Task A_patient_already_in_todays_queue_joins_the_video_call_on_that_visit()
+    {
+        var w = await WorldAsync("Video Walk In Clinic");
+        var consultation = await kit.PriceItemAsync(w.Clinic, "Consultation", "Consultation", 500_000);
+        (await w.Clinic.Owner.PutAsJsonAsync("/api/care/settings/profile", new { name = "Video Walk In Clinic", consultationPriceItemId = consultation }, Ct)).EnsureSuccessStatusCode();
+        var walkIn = Id(await kit.CheckInAsync(w.Clinic.Owner, w.PatientId));
+        var appointmentId = await AppointmentAsync(w, TimeSpan.FromMinutes(5));
+        var join = await Json(await w.Doctor.PostAsync($"/api/care/appointments/{appointmentId}/video/join", null, Ct));
+        Assert.Equal(walkIn, join.GetProperty("visitId").GetGuid());
+        Assert.Equal(1, await api.WithDbAsync(db => db.Visits.IgnoreQueryFilters().CountAsync(v => v.PatientId == w.PatientId, Ct)));
+        Assert.Equal(AppointmentStatus.CheckedIn, await api.WithDbAsync(db => db.Appointments.IgnoreQueryFilters().Where(a => a.Id == appointmentId).Select(a => a.Status).FirstAsync(Ct)));
+        var visit = await Json(await w.Doctor.GetAsync($"/api/care/visits/{walkIn}", Ct));
+        Assert.Equal(("WaitingDoctor", w.DoctorId), (visit.GetProperty("stage").GetString(), visit.GetProperty("doctorUserId").GetGuid()));
+        // One consultation charge: the walk-in's.
+        var bill = await Json(await w.Clinic.Owner.GetAsync($"/api/care/bills/{visit.GetProperty("billId").GetGuid()}", Ct));
+        Assert.Single(bill.GetProperty("lines").EnumerateArray(), l => l.GetProperty("description").GetString() == "Consultation");
+        // Joining again finds the same visit.
+        Assert.Equal(walkIn, (await Json(await w.Doctor.PostAsync($"/api/care/appointments/{appointmentId}/video/join", null, Ct))).GetProperty("visitId").GetGuid());
+    }
+
+    [Fact]
+    public async Task A_double_click_join_opens_one_visit_and_answers_both()
+    {
+        var w = await WorldAsync("Video Double Click Clinic");
+        var appointmentId = await AppointmentAsync(w, TimeSpan.FromMinutes(5));
+        var answers = await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => w.Doctor.PostAsync($"/api/care/appointments/{appointmentId}/video/join", null, Ct)));
+        var visits = new List<Guid>();
+        foreach (var a in answers) visits.Add((await Json(a)).GetProperty("visitId").GetGuid());
+        Assert.Single(visits.Distinct());
+        Assert.Equal(1, await api.WithDbAsync(db => db.Visits.IgnoreQueryFilters().CountAsync(v => v.PatientId == w.PatientId, Ct)));
+    }
+
+    [Fact]
+    public async Task Cancelling_or_moving_a_video_appointment_deletes_its_room()
+    {
+        var w = await WorldAsync("Video Room Delete Clinic");
+        var (portal, _) = await kit.PortalAccountAsync(w.Clinic, w.PatientId, "Self");
+        async Task<string> RoomAsync(Guid appointmentId)
+        {
+            await Json(await portal.PostAsync($"/api/care-portal/patients/{w.PatientId}/appointments/{appointmentId}/video/join", null, Ct));
+            return (await api.WithDbAsync(db => db.Appointments.IgnoreQueryFilters().Where(a => a.Id == appointmentId).Select(a => a.VideoRoomName).FirstAsync(Ct)))!;
+        }
+        Task<string?> StoredRoomAsync(Guid appointmentId) =>
+            api.WithDbAsync(db => db.Appointments.IgnoreQueryFilters().Where(a => a.Id == appointmentId).Select(a => a.VideoRoomName).FirstAsync(Ct));
+
+        // Cancelled: the room is deleted at Daily, so the tokens already handed out stop working.
+        var cancelled = await AppointmentAsync(w, TimeSpan.FromMinutes(3));
+        var room = await RoomAsync(cancelled);
+        await Json(await w.Clinic.Owner.PostAsync($"/api/care/appointments/{cancelled}/cancel", null, Ct));
+        Assert.Contains(room, api.Daily.DeletedRooms);
+        Assert.Null(await StoredRoomAsync(cancelled));
+
+        // Moved: the same.
+        var day = CareCalendar.Today(DateTimeOffset.UtcNow).AddDays(7);
+        (await w.Clinic.Owner.PutAsJsonAsync($"/api/care/doctors/{w.DoctorId}/schedule",
+            new { blocks = new[] { new { weekday = day.DayOfWeek.ToString(), start = "09:00", end = "11:00", slotMinutes = 15 } } }, Ct)).EnsureSuccessStatusCode();
+        var moved = await AppointmentAsync(w, TimeSpan.FromMinutes(4));
+        var movedRoom = await RoomAsync(moved);
+        await Json(await w.Clinic.Owner.PutAsJsonAsync($"/api/care/appointments/{moved}",
+            new { start = new DateTimeOffset(day.ToDateTime(new TimeOnly(9, 0)), CareCalendar.LagosOffset) }, Ct));
+        Assert.Contains(movedRoom, api.Daily.DeletedRooms);
+        Assert.Null(await StoredRoomAsync(moved));
+
+        // Daily failing to delete doesn't stop the cancel (best effort, logged).
+        var third = await AppointmentAsync(w, TimeSpan.FromMinutes(5));
+        var thirdRoom = await RoomAsync(third);
+        api.Daily.FailNextDelete = true;
+        await Json(await w.Clinic.Owner.PostAsync($"/api/care/appointments/{third}/cancel", null, Ct));
+        Assert.DoesNotContain(thirdRoom, api.Daily.DeletedRooms);
+    }
+
+    [Fact]
     public async Task Daily_errors_and_the_switch_are_answered_plainly()
     {
         var w = await WorldAsync("Video Off Clinic");
@@ -220,7 +292,8 @@ public sealed class CareTelemedicineTests(ApiFixture api)
     {
         var handler = new RecordingDailyHandler();
         var options = new DailyOptions { Enabled = true, ApiKey = "daily-secret", Domain = "clinic-test" };
-        var client = new Saas.Infrastructure.Care.DailyClient(new HttpClient(handler), options);
+        var log = new ListLogger();
+        var client = new Saas.Infrastructure.Care.DailyClient(new HttpClient(handler), options, log);
         var expires = DateTimeOffset.FromUnixTimeSeconds(1_900_000_000);
         var room = await client.CreateRoomAsync("ls-room", expires, Ct);
         Assert.Equal(("ls-room", "https://clinic-test.daily.co/ls-room"), (room.Name, room.Url));
@@ -239,22 +312,50 @@ public sealed class CareTelemedicineTests(ApiFixture api)
         Assert.Equal(("ls-room", 1_900_000_000L, true, "Dr Ada"),
             (p.GetProperty("room_name").GetString(), p.GetProperty("exp").GetInt64(), p.GetProperty("is_owner").GetBoolean(), p.GetProperty("user_name").GetString()));
 
+        // Deleting a room: DELETE /rooms/{name}; a room already gone (404) is fine.
+        await client.DeleteRoomAsync("ls-room", Ct);
+        Assert.Equal(("DELETE", "https://api.daily.co/v1/rooms/ls-room", "Bearer daily-secret"), (handler.Methods[2], handler.Requests[2].Url, handler.Requests[2].Auth));
+        handler.NotFound = true;
+        await client.DeleteRoomAsync("ls-gone", Ct);
+        handler.NotFound = false;
+
         // A refusal from Daily is a 503 for the caller, never the key.
         handler.Fail = true;
         var failure = await Assert.ThrowsAsync<Saas.Application.Common.ServiceUnavailableException>(() => client.CreateRoomAsync("ls-x", expires, Ct));
         Assert.DoesNotContain("daily-secret", failure.Message);
+        // Daily's own error text is logged on the server, never handed to the caller.
+        Assert.DoesNotContain("bad-info-text", failure.Message);
+        Assert.DoesNotContain("400", failure.Message);
+        Assert.Contains(log.Lines, l => l.Contains("bad-info-text") && l.Contains("400"));
+    }
+
+    private sealed class ListLogger : Microsoft.Extensions.Logging.ILogger<Saas.Infrastructure.Care.DailyClient>
+    {
+        public List<string> Lines { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            lock (Lines) Lines.Add(formatter(state, exception));
+        }
     }
 
     private sealed class RecordingDailyHandler : HttpMessageHandler
     {
         public List<(string Url, string Auth, JsonElement Body)> Requests { get; } = [];
+        public List<string> Methods { get; } = [];
         public bool Fail { get; set; }
+        public bool NotFound { get; set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
-            var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct)).RootElement.Clone();
+            var body = request.Content is null ? default : JsonDocument.Parse(await request.Content.ReadAsStringAsync(ct)).RootElement.Clone();
             Requests.Add((request.RequestUri!.ToString(), request.Headers.Authorization!.ToString(), body));
-            if (Fail) return new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = JsonContent.Create(new { error = "invalid-request-error", info = "bad" }) };
+            Methods.Add(request.Method.Method);
+            if (NotFound) return new HttpResponseMessage(HttpStatusCode.NotFound) { Content = JsonContent.Create(new { error = "not-found" }) };
+            if (request.Method == HttpMethod.Delete) return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new { deleted = true }) };
+            if (Fail) return new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = JsonContent.Create(new { error = "invalid-request-error", info = "bad-info-text" }) };
             return request.RequestUri.AbsolutePath.EndsWith("/rooms", StringComparison.Ordinal)
                 ? new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new { id = "r1", name = body.GetProperty("name").GetString(), privacy = "private" }) }
                 : new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new { token = "tok-1" }) };

@@ -231,6 +231,11 @@ public class CareAssignment : TenantEntity
     public Guid? WardId { get; set; }
     /// <summary>Wave 4: for the theatre team, the procedure they are booked on.</summary>
     public Guid? ProcedureId { get; set; }
+    /// <summary>
+    /// Wave 4 review: when the relationship starts opening the record (null: from creation). The theatre team's rows start two days before
+    /// the procedure, so a booking months ahead doesn't open the record today.
+    /// </summary>
+    public DateTimeOffset? StartsAt { get; set; }
     /// <summary>Set when the relationship ends (for example the nurse leaves the ward); may be in the future (a visit's follow-up window); from then on the row no longer opens the record.</summary>
     public DateTimeOffset? EndedAt { get; set; }
 }

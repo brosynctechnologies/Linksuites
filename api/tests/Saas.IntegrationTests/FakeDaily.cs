@@ -28,6 +28,22 @@ public sealed class FakeDaily : IDailyClient
         return Task.FromResult(new DailyRoom(room.Name, room.Url));
     }
 
+    private readonly List<string> deleted = [];
+    public IReadOnlyList<string> DeletedRooms { get { lock (deleted) return deleted.ToList(); } }
+    /// <summary>The next room deletion fails as Daily being down would.</summary>
+    public bool FailNextDelete { get; set; }
+
+    public Task DeleteRoomAsync(string name, CancellationToken ct)
+    {
+        if (FailNextDelete)
+        {
+            FailNextDelete = false;
+            throw new ServiceUnavailableException("The video service didn't answer. Try again in a minute.");
+        }
+        lock (deleted) deleted.Add(name);
+        return Task.CompletedTask;
+    }
+
     public Task<string> CreateTokenAsync(string roomName, DateTimeOffset expiresAt, bool isOwner, string userName, CancellationToken ct)
     {
         var token = $"tok-{Guid.NewGuid():N}";
