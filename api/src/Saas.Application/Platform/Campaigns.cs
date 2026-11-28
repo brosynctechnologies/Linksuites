@@ -234,12 +234,24 @@ public sealed class PlatformCampaignService(IAppDbContext db, PlatformAudit audi
         return await GetAsync(c.Id, ct);
     }
 
+    /// <summary>
+    /// Edits a Draft or Scheduled campaign. The write is conditional (still Draft or Scheduled), so an edit that races the start of sending
+    /// is refused (409) rather than changing what is going out.
+    /// </summary>
     public async Task<CampaignDto> UpdateAsync(Guid id, SaveCampaignRequest r, CancellationToken ct)
     {
-        var c = await db.EmailCampaigns.FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new NotFoundException("Campaign");
-        if (c.Status is not (CampaignStatus.Draft or CampaignStatus.Scheduled)) throw new ConflictException("This campaign has already been sent, so it can't be changed.");
+        const string AlreadySent = "This campaign has already been sent, so it can't be changed.";
+        var c = await db.EmailCampaigns.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new NotFoundException("Campaign");
+        if (c.Status is not (CampaignStatus.Draft or CampaignStatus.Scheduled)) throw new ConflictException(AlreadySent);
         var before = Snapshot(c);
         Apply(c, r);
+        var changed = await db.EmailCampaigns
+            .Where(x => x.Id == id && (x.Status == CampaignStatus.Draft || x.Status == CampaignStatus.Scheduled))
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.Subject, c.Subject).SetProperty(x => x.Body, c.Body)
+                .SetProperty(x => x.Products, c.Products).SetProperty(x => x.PlanCodes, c.PlanCodes)
+                .SetProperty(x => x.ActiveWithinDays, c.ActiveWithinDays).SetProperty(x => x.AllMembers, c.AllMembers)
+                .SetProperty(x => x.UpdatedAt, clock.GetUtcNow()), ct);
+        if (changed == 0) throw new ConflictException(AlreadySent);
         audit.Log("campaign.update", nameof(EmailCampaign), c.Id.ToString(), before: before, after: Snapshot(c));
         await db.SaveChangesAsync(ct);
         return await GetAsync(c.Id, ct);

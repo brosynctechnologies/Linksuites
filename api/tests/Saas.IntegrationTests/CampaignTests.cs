@@ -239,6 +239,31 @@ public sealed class CampaignTests(ApiFixture api)
     }
 
     [Fact]
+    public async Task An_edit_that_races_the_start_of_sending_is_refused()
+    {
+        var plan = await PlanAsync();
+        await OwnerOnPlanAsync("CampRace", plan);
+        var (super, _, _) = await PlatformAuthTests.PanelAdminAsync(api, PlatformRole.SuperAdmin);
+        var id = await CreateAsync(super, Campaign(plan, "Before the race"));
+
+        // Sending starts in another transaction while the edit is in flight: the edit read Draft, but must not overwrite a Sending campaign.
+        using var scope = api.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<Saas.Infrastructure.Persistence.AppDbContext>();
+        await using (var tx = await db.Database.BeginTransactionAsync(Ct))
+        {
+            await db.EmailCampaigns.Where(c => c.Id == id).ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, CampaignStatus.Sending), Ct);
+            var edit = super.PutAsJsonAsync($"/api/platform/campaigns/{id}", Campaign(plan, "Changed mid-send"), Ct);
+            await Task.Delay(1500, Ct); // the edit has read the campaign and is waiting on the row
+            await tx.CommitAsync(Ct);
+            Assert.Equal(HttpStatusCode.Conflict, (await edit).StatusCode);
+        }
+        var stored = await api.WithDbAsync(db2 => db2.EmailCampaigns.AsNoTracking().SingleAsync(c => c.Id == id, Ct));
+        Assert.Equal(("Before the race", CampaignStatus.Sending), (stored.Subject, stored.Status));
+        await api.WithDbAsync(db2 => db2.EmailCampaigns.Where(c => c.Id == id)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, CampaignStatus.Cancelled), Ct));
+    }
+
+    [Fact]
     public async Task Daily_cap_spreads_sending_over_the_day()
     {
         // A cap of 4 a day is 1 an hour.

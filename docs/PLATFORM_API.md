@@ -523,7 +523,7 @@ Announcements from the platform to the people who run businesses. Admin console 
 | POST | `/api/platform/campaigns` | `SaveCampaignRequest` | `CampaignDto` (Draft); 400 per field |
 | POST | `/api/platform/campaigns/audience` | `{ products, planCodes, activeWithinDays, allMembers }` | `{ count }`: people the audience reaches right now |
 | GET | `/api/platform/campaigns/{id}` | | `CampaignDto` |
-| PUT | `/api/platform/campaigns/{id}` | `SaveCampaignRequest` | `CampaignDto`; 409 once it is sending, sent or cancelled |
+| PUT | `/api/platform/campaigns/{id}` | `SaveCampaignRequest` | `CampaignDto`; 409 once it is sending, sent or cancelled. The write is conditional (still Draft or Scheduled), so an edit racing the start of sending gets 409 and changes nothing |
 | POST | `/api/platform/campaigns/{id}/test` | | 204: the campaign as it stands, subject prefixed "[Test] ", to the signed-in admin only (not counted against the cap) |
 | POST | `/api/platform/campaigns/{id}/send` | `{ scheduledFor? }` | `CampaignDto`. No time (or a past one) starts now: Sending; 400 `audience` "No one matches this audience." A future time (within 90 days) schedules it: Scheduled. 409 unless Draft or Scheduled. |
 | POST | `/api/platform/campaigns/{id}/cancel` | | `CampaignDto` (Cancelled): queued emails still go, everyone still waiting is dropped; 409 once Sent or Cancelled |
