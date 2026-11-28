@@ -96,7 +96,12 @@ public sealed class TheatreService(
     public const string RoomTaken = "That theatre is booked at that time. Choose another time or theatre.";
     public const string SurgeonBusy = "The surgeon is booked in theatre at that time.";
     public const string SurgeonOnly = "Only the surgeon or the medical director writes the operation note.";
+    public const string NoSelfAdd = "You opened this record for an emergency, so you can't put yourself on the theatre team. Ask a doctor caring for the patient or the medical director.";
     public static readonly TimeSpan FollowUp = TimeSpan.FromDays(30);
+    /// <summary>Wave 4 review: the team's care relationship starts this long before the procedure (not at booking).</summary>
+    public static readonly TimeSpan TeamLead = TimeSpan.FromDays(2);
+    /// <summary>Wave 4 review: bookings start and end at most this far ahead.</summary>
+    public static readonly TimeSpan Horizon = TimeSpan.FromDays(90);
     private const int MaxNote = 4000;
 
     private Guid TenantId => tenant.TenantId ?? throw new ForbiddenException();
@@ -183,6 +188,7 @@ public sealed class TheatreService(
         if (status == PatientStatus.Deceased) throw new ConflictException(AppointmentService.PatientDeceased, "patient_deceased");
         if (status == PatientStatus.Inactive) throw new ConflictException(AppointmentService.PatientInactive, "patient_inactive");
         var plan = await ValidateAsync(patientId, r, ct);
+        await EnsureNoSelfAddAsync(caller, patientId, plan, [], ct);
         var now = clock.GetUtcNow();
 
         await using var tx = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
@@ -206,6 +212,7 @@ public sealed class TheatreService(
     {
         var current = await OpenAsync(id, reason, ct);
         var plan = await ValidateAsync(current.PatientId, r, ct);
+        await EnsureNoSelfAddAsync(await access.CallerAsync(ct), current.PatientId, plan, TeamOf(current), ct);
         await using var tx = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         await LockAsync(plan.RoomId, plan.SurgeonId, (current.RoomId, current.SurgeonUserId), ct);
         var procedure = await db.TheatreProcedures.FirstAsync(p => p.Id == id, ct);
@@ -438,7 +445,10 @@ public sealed class TheatreService(
         var end = endAt.ToUniversalTime();
         if (end <= start) throw BadRequestException.Field("end", "The end must be after the start.");
         if (end - start > TimeSpan.FromHours(24)) throw BadRequestException.Field("end", "A booking is at most 24 hours long.");
-        if (end <= clock.GetUtcNow()) throw BadRequestException.Field("start", "That time has passed. Choose a later one.");
+        var now = clock.GetUtcNow();
+        if (end <= now) throw BadRequestException.Field("start", "That time has passed. Choose a later one.");
+        if (start > now + Horizon) throw BadRequestException.Field("start", "Book at most 90 days ahead.");
+        if (end > now + Horizon) throw BadRequestException.Field("end", "Book at most 90 days ahead: the procedure must end within them.");
 
         var doctors = await ActiveStaffAsync(ct);
         if (r.SurgeonUserId is not { } surgeonId || doctors.GetValueOrDefault(surgeonId) != ClinicalRole.Doctor)
@@ -501,23 +511,47 @@ public sealed class TheatreService(
     }
 
     /// <summary>
-    /// The team's care relationships for this procedure (TheatreTeam, with <see cref="CareAssignment.ProcedureId"/>,
-    /// ending 30 days after the procedure's end): added for new members, ended now for members taken off.
+    /// The team's care relationships for this procedure (TheatreTeam, with <see cref="CareAssignment.ProcedureId"/>, starting
+    /// <see cref="TeamLead"/> before the procedure's start and ending 30 days after its end): added for new members, moved with the
+    /// procedure for members who stay, ended now for members taken off.
     /// </summary>
     private async Task SyncTeamAsync(TheatreProcedure p, CancellationToken ct)
     {
-        var team = new[] { p.SurgeonUserId }.Concat(new[] { p.AnaesthetistUserId, p.ScrubNurseUserId }.Where(x => x is not null).Select(x => x!.Value))
-            .Concat(p.AssistantUserIds).Distinct().ToList();
+        var team = TeamOf(p);
         var now = clock.GetUtcNow();
         var current = await db.CareAssignments.Where(a => a.PatientId == p.PatientId && a.Kind == CareAssignmentKind.TheatreTeam && a.ProcedureId == p.Id
                                                           && (a.EndedAt == null || a.EndedAt > now)).ToListAsync(ct);
         foreach (var a in current)
-            a.EndedAt = team.Contains(a.StaffUserId) ? p.End + FollowUp : now;
+        {
+            var stays = team.Contains(a.StaffUserId);
+            a.EndedAt = stays ? p.End + FollowUp : now;
+            if (stays) a.StartsAt = p.Start - TeamLead;
+        }
         foreach (var member in team.Where(m => current.All(a => a.StaffUserId != m)))
             db.CareAssignments.Add(new CareAssignment
             {
-                TenantId = TenantId, PatientId = p.PatientId, StaffUserId = member, Kind = CareAssignmentKind.TheatreTeam, ProcedureId = p.Id, EndedAt = p.End + FollowUp,
+                TenantId = TenantId, PatientId = p.PatientId, StaffUserId = member, Kind = CareAssignmentKind.TheatreTeam, ProcedureId = p.Id,
+                StartsAt = p.Start - TeamLead, EndedAt = p.End + FollowUp,
             });
+    }
+
+    /// <summary>The procedure's team: the surgeon, anaesthetist, scrub nurse and assistants.</summary>
+    private static List<Guid> TeamOf(TheatreProcedure p) =>
+        new[] { p.SurgeonUserId }.Concat(new[] { p.AnaesthetistUserId, p.ScrubNurseUserId }.Where(x => x is not null).Select(x => x!.Value))
+            .Concat(p.AssistantUserIds).Distinct().ToList();
+
+    private static List<Guid> TeamOf(Plan plan) =>
+        new[] { plan.SurgeonId }.Concat(new[] { plan.AnaesthetistId, plan.ScrubNurseId }.Where(x => x is not null).Select(x => x!.Value))
+            .Concat(plan.Assistants).Distinct().ToList();
+
+    /// <summary>
+    /// Wave 4 review: a caller who reached the record only through an emergency open (no care relationship; not the director) can't put
+    /// themselves on the team, which would give them a care relationship. 403. Staying on a team they were already on is fine.
+    /// </summary>
+    private async Task EnsureNoSelfAddAsync(CareCaller caller, Guid patientId, Plan plan, IReadOnlyCollection<Guid> previousTeam, CancellationToken ct)
+    {
+        if (caller.MemberRole == MemberRole.Owner || previousTeam.Contains(caller.UserId) || !TeamOf(plan).Contains(caller.UserId)) return;
+        if (!await RecordGuard.HasRelationshipAsync(db, patientId, caller.UserId, clock.GetUtcNow(), ct)) throw new ForbiddenException(NoSelfAdd);
     }
 
     /// <summary>Clinical first (403 before any lookup), then the procedure (404), then the logged open of its patient.</summary>

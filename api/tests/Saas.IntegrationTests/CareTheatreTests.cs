@@ -307,4 +307,72 @@ public sealed class CareTheatreTests(ApiFixture api)
         var mine = await Json(await stranger.SendAsync(request, Ct));
         Assert.Equal(id, Id(Assert.Single(mine.EnumerateArray())));
     }
+
+    // ---------- Wave 4 review fixes ----------
+
+    private static async Task<HttpResponseMessage> SendAsync(HttpClient client, HttpMethod method, string path, object? body, string? reason = null)
+    {
+        using var request = new HttpRequestMessage(method, path) { Content = body is null ? null : JsonContent.Create(body) };
+        if (reason is not null) request.Headers.Add(RecordGuard.ReasonHeader, Uri.EscapeDataString(reason));
+        return await client.SendAsync(request, Ct);
+    }
+
+    [Fact]
+    public async Task Bookings_are_capped_at_90_days_ahead_on_booking_and_on_change()
+    {
+        var w = await WorldAsync("Theatre Horizon Clinic");
+        var today = CareCalendar.Today(DateTimeOffset.UtcNow);
+        await AssertProblemAsync(await w.Surgeon.PostAsJsonAsync("/api/care/theatre/procedures", Booking(w, At(today.AddDays(91), 9)), Ct),
+            HttpStatusCode.BadRequest, field: "start");
+        // Starting inside the 90 days but ending after them: refused on the end.
+        var edge = DateTimeOffset.UtcNow.AddDays(90).AddMinutes(-30);
+        await AssertProblemAsync(await w.Surgeon.PostAsJsonAsync("/api/care/theatre/procedures", Booking(w, edge, minutes: 90), Ct),
+            HttpStatusCode.BadRequest, field: "end");
+        var id = Id(await BookAsync(w, At(Tomorrow, 9)));
+        await AssertProblemAsync(await w.Surgeon.PutAsJsonAsync($"/api/care/theatre/procedures/{id}", Booking(w, At(today.AddDays(100), 9)), Ct),
+            HttpStatusCode.BadRequest, field: "start");
+        await Json(await w.Surgeon.PutAsJsonAsync($"/api/care/theatre/procedures/{id}", Booking(w, At(today.AddDays(80), 9)), Ct));
+    }
+
+    [Fact]
+    public async Task The_team_joins_the_patients_care_two_days_before_the_procedure()
+    {
+        var w = await WorldAsync("Theatre Window Clinic");
+        var start = At(CareCalendar.Today(DateTimeOffset.UtcNow).AddDays(10), 9);
+        var id = Id(await BookAsync(w, start));
+        // Ten days out, the scrub nurse (no other relationship) has no care relationship yet.
+        await AssertProblemAsync(await w.Nurse.GetAsync($"/api/care/theatre/procedures/{id}", Ct), HttpStatusCode.Conflict, "emergency_reason_required");
+        var rows = await api.WithDbAsync(db => db.CareAssignments.IgnoreQueryFilters()
+            .Where(a => a.ProcedureId == id && a.StaffUserId == w.NurseId).ToListAsync(Ct));
+        var row = Assert.Single(rows);
+        Assert.Equal(start.AddDays(-2), row.StartsAt);
+        Assert.Equal(start.AddMinutes(90).AddDays(30), row.EndedAt);
+
+        // Moved to tomorrow (inside the two days): the window moves with it and the nurse opens the procedure.
+        await Json(await w.Surgeon.PutAsJsonAsync($"/api/care/theatre/procedures/{id}", Booking(w, At(Tomorrow, 9)), Ct));
+        await Json(await w.Nurse.GetAsync($"/api/care/theatre/procedures/{id}", Ct));
+    }
+
+    [Fact]
+    public async Task An_emergency_open_never_puts_the_caller_on_the_team()
+    {
+        var w = await WorldAsync("Theatre Self Add Clinic");
+        var (newcomer, newcomerId) = await kit.StaffAsync(w.Clinic, "Doctor");
+        const string path = "/api/care/theatre/procedures";
+        // With the emergency reason, the newcomer can't book themselves as the surgeon (or an assistant)...
+        await AssertProblemAsync(await SendAsync(newcomer, HttpMethod.Post, path, Booking(w, At(Tomorrow, 9), surgeon: newcomerId), "Covering the list"),
+            HttpStatusCode.Forbidden);
+        Assert.False(await api.WithDbAsync(db => db.CareAssignments.IgnoreQueryFilters().AnyAsync(a => a.StaffUserId == newcomerId, Ct)));
+        // ...but can book the patient's own surgeon.
+        var id = Id(await Json(await SendAsync(newcomer, HttpMethod.Post, path, Booking(w, At(Tomorrow, 9)), "Covering the list")));
+        var withSelf = new
+        {
+            patientId = w.PatientId, roomId = w.RoomId, procedureName = "Appendicectomy", start = At(Tomorrow, 9), end = At(Tomorrow, 10, 30),
+            surgeonUserId = w.SurgeonId, assistantUserIds = new[] { newcomerId }, visitId = w.VisitId,
+        };
+        await AssertProblemAsync(await SendAsync(newcomer, HttpMethod.Put, $"{path}/{id}", withSelf, "Covering the list"), HttpStatusCode.Forbidden);
+        // The surgeon (a care relationship) adds the newcomer as an assistant.
+        await Json(await w.Surgeon.PutAsJsonAsync($"{path}/{id}", withSelf, Ct));
+        Assert.True(await api.WithDbAsync(db => db.CareAssignments.IgnoreQueryFilters().AnyAsync(a => a.StaffUserId == newcomerId && a.ProcedureId == id, Ct)));
+    }
 }
