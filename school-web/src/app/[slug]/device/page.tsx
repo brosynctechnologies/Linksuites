@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { toApiError, type ApiError } from "@/lib/api";
 import { CODE_LENGTH, PICTURES } from "@/lib/pictures";
-import type { WordSearchDto } from "@/lib/types/academic";
+import type { HighScoresDto, PlayGame, PlayResultDto, PlayRoundDto, WordSearchDto } from "@/lib/types/academic";
+import { GAMES, GameView, type PlayClient } from "@/components/play/games";
 import type { ClassDeviceRegisteredDto, ClassDeviceViewDto, DevicePupilDto, PupilMeDto, PupilSignedInDto } from "@/lib/types/devices";
 import { ApiErrorView, Button, ErrorBox, Input, Notice, PageLoader, cx, panelClass } from "@/components/ui";
 import { WordSearch } from "@/components/play/word-search";
@@ -221,7 +222,13 @@ function CodePad({
   );
 }
 
-type Game = "word-search";
+type Game = "word-search" | PlayGame;
+
+const deviceClient: PlayClient = {
+  start: (game) => deviceCall<PlayRoundDto>("/api/class-device/play/rounds", { method: "POST", body: { game }, pupil: true }),
+  finish: (id, body) => deviceCall<PlayResultDto>(`/api/class-device/play/rounds/${id}/finish`, { method: "POST", body, pupil: true }),
+  highScores: (game) => deviceCall<HighScoresDto>(`/api/class-device/play/high-scores?game=${game}`, { pupil: true }),
+};
 
 function PupilHome({ onSignedOut, onDeviceGone }: { onSignedOut: () => void; onDeviceGone: () => void }) {
   const [me, setMe] = useState<PupilMeDto | null>(null);
@@ -272,6 +279,9 @@ function PupilHome({ onSignedOut, onDeviceGone }: { onSignedOut: () => void; onD
         <Notice>Play is turned off for your school.</Notice>
       ) : game === null ? (
         <ul className="grid grid-cols-2 gap-3" aria-label="Games">
+          {GAMES.map((g) => (
+            <GameButton key={g.game} label={g.name} emoji={g.emoji} onClick={() => setGame(g.game)} />
+          ))}
           <GameButton label="Word search" emoji="🔎" onClick={() => setGame("word-search")} />
         </ul>
       ) : (
@@ -279,7 +289,7 @@ function PupilHome({ onSignedOut, onDeviceGone }: { onSignedOut: () => void; onD
           <Button variant="secondary" onClick={() => setGame(null)}>
             Back to games
           </Button>
-          {game === "word-search" && <DeviceWordSearch onError={gone} />}
+          {game === "word-search" ? <DeviceWordSearch onError={gone} /> : <GameView game={game} client={deviceClient} onError={gone} />}
         </section>
       )}
     </div>

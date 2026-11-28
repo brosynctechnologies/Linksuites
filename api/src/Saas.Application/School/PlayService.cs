@@ -10,8 +10,9 @@ public sealed record SaveBrainTeaserRequest(Guid? LevelId, string? Prompt, strin
 public sealed record BrainTeaserDto(Guid Id, Guid? LevelId, string Prompt, string Answer, bool Archived, Guid CreatedBy);
 public sealed record PlayTeaserDto(Guid Id, string Prompt);
 public sealed record WordSearchDto(string[][] Grid, IReadOnlyList<string> Words);
-public sealed record PlaySettingsRequest(bool Enabled);
-public sealed record PlaySettingsDto(bool Enabled);
+/// <param name="HighScoresEnabled">Wave 4: class high scores (first names only). Left out, it stays as it is.</param>
+public sealed record PlaySettingsRequest(bool Enabled, bool? HighScoresEnabled = null);
+public sealed record PlaySettingsDto(bool Enabled, bool HighScoresEnabled = false);
 
 public sealed class PlayOffException() : AppException(PlayService.Off, 404, "play_off");
 
@@ -169,7 +170,7 @@ public sealed class PlayService(IAppDbContext db, ITenantContext tenant, ICurren
     public async Task<PlaySettingsDto> GetSettingsAsync(CancellationToken ct)
     {
         if (!access.IsLeadership) throw new ForbiddenException("Only the principal can turn Play on or off.");
-        return new PlaySettingsDto(await db.SchoolProfiles.AsNoTracking().Select(p => p.PlayEnabled).FirstAsync(ct));
+        return await db.SchoolProfiles.AsNoTracking().Select(p => new PlaySettingsDto(p.PlayEnabled, p.PlayHighScoresEnabled)).FirstAsync(ct);
     }
 
     public async Task<PlaySettingsDto> SetEnabledAsync(PlaySettingsRequest r, CancellationToken ct)
@@ -177,8 +178,9 @@ public sealed class PlayService(IAppDbContext db, ITenantContext tenant, ICurren
         if (!access.IsLeadership) throw new ForbiddenException("Only the principal can turn Play on or off.");
         var profile = await db.SchoolProfiles.FirstAsync(ct);
         profile.PlayEnabled = r.Enabled;
+        if (r.HighScoresEnabled is { } highScores) profile.PlayHighScoresEnabled = highScores;
         await db.SaveChangesAsync(ct);
-        return new PlaySettingsDto(profile.PlayEnabled);
+        return new PlaySettingsDto(profile.PlayEnabled, profile.PlayHighScoresEnabled);
     }
 
     /// <summary>

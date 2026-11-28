@@ -328,6 +328,9 @@ public static class SchoolEndpoints
         school.MapPost("/classes/{id:guid}/device-link", (Guid id, ClassDeviceService s, CancellationToken ct) => s.CreateLinkAsync(id, ct));
         school.MapPost("/class-devices/{id:guid}/end", (Guid id, ClassDeviceService s, CancellationToken ct) => s.EndDeviceAsync(id, ct));
         school.MapPut("/students/{id:guid}/picture-code", (Guid id, SetPictureCodeRequest r, ClassDeviceService s, CancellationToken ct) => s.SetCodeAsync(id, r, ct));
+        // Wave 4 Play high scores: the class teacher or leadership sees and resets a class's.
+        school.MapGet("/classes/{id:guid}/play-scores", (Guid id, PlayGameService s, CancellationToken ct) => s.ClassScoresAsync(id, ct));
+        school.MapPost("/classes/{id:guid}/play-scores/reset", (Guid id, PlayGameService s, CancellationToken ct) => s.ResetAsync(id, ct));
         school.MapGet("/settings/play", (PlayService s, CancellationToken ct) => s.GetSettingsAsync(ct)).RequireAuthorization(admin);
         school.MapPut("/settings/play", (PlaySettingsRequest r, PlayService s, CancellationToken ct) => s.SetEnabledAsync(r, ct)).RequireAuthorization(admin);
         app.MapGet("/api/school/assignment-files/{id:guid}/{expires:long}/{signature}", async (Guid id, long expires, string signature, AssignmentService s, HttpContext http, CancellationToken ct) =>

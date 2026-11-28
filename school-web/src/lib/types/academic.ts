@@ -904,7 +904,62 @@ export interface WordSearchDto {
 }
 export interface PlaySettingsRequest {
   enabled: boolean;
+  /** Left out, it stays as it is. */
+  highScoresEnabled?: boolean;
 }
 export interface PlaySettingsDto {
   enabled: boolean;
+  /** Pupils see their class's high scores (first names only). Off until the school opts in. */
+  highScoresEnabled: boolean;
+}
+
+// ---- Play games (PlayGameService) ----
+export type PlayGame = "SpellingBee" | "TimesTables" | "Matching";
+export interface TimesQuestionDto {
+  a: number;
+  b: number;
+}
+/** A dealt round: `words` (spelling bee), `questions` within `seconds` (times tables) or `cards` (matching, each word twice). */
+export interface PlayRoundDto {
+  id: string;
+  game: PlayGame;
+  words: string[];
+  questions: TimesQuestionDto[];
+  cards: string[];
+  seconds: number;
+  maxScore: number;
+}
+export interface FinishPlayRoundRequest {
+  answers?: string[];
+  /** Matching: every pair of cards turned over, in order. */
+  pairs?: [number, number][];
+}
+export interface PlayResultDto {
+  roundId: string;
+  game: PlayGame;
+  score: number;
+  maxScore: number;
+  correct: boolean[];
+  late: boolean;
+  best: number;
+  highScoresEnabled: boolean;
+}
+export interface HighScoreDto {
+  rank: number;
+  firstName: string;
+  score: number;
+}
+export interface HighScoresDto {
+  game: PlayGame;
+  enabled: boolean;
+  entries: HighScoreDto[];
+  myBest: number | null;
+}
+/** GET /api/school/classes/{id}/play-scores */
+export interface ClassPlayScoresDto {
+  classId: string;
+  className: string;
+  enabled: boolean;
+  resetAt: string | null;
+  games: HighScoresDto[];
 }

@@ -1,5 +1,6 @@
 using Saas.Api.Infrastructure;
 using Saas.Application.School;
+using Saas.Domain.School;
 
 namespace Saas.Api.Endpoints;
 
@@ -49,6 +50,10 @@ public static class StudentEndpoints
         // Play: a word search and brain teasers. 404 when the school has turned Play off. A teaser's answer is never sent, and Play writes no score.
         student.MapGet("/play/word-search", (Guid? classSubjectId, PlayService s, CancellationToken ct) => s.WordSearchAsync(classSubjectId, ct));
         student.MapGet("/play/teasers", (PlayService s, CancellationToken ct) => s.TeasersAsync(ct));
+        // Wave 4: scored games dealt and scored by the server; class high scores only when the school opts in.
+        student.MapPost("/play/rounds", (StartPlayRoundRequest r, PlayGameService s, CancellationToken ct) => s.StudentStartAsync(r, ct));
+        student.MapPost("/play/rounds/{id:guid}/finish", (Guid id, FinishPlayRoundRequest r, PlayGameService s, CancellationToken ct) => s.StudentFinishAsync(id, r, ct));
+        student.MapGet("/play/high-scores", (PlayGame? game, PlayGameService s, CancellationToken ct) => s.StudentHighScoresAsync(game, ct));
 
         MapClassDevice(app);
     }
@@ -96,5 +101,11 @@ public static class StudentEndpoints
         });
         device.MapGet("/play/word-search", (ClassDeviceService s, HttpContext http, CancellationToken ct) =>
             s.WordSearchAsync(Header(http, DeviceHeader), Header(http, PupilHeader), ct));
+        device.MapPost("/play/rounds", (StartPlayRoundRequest r, PlayGameService s, HttpContext http, CancellationToken ct) =>
+            s.DeviceStartAsync(Header(http, DeviceHeader), Header(http, PupilHeader), r, ct));
+        device.MapPost("/play/rounds/{id:guid}/finish", (Guid id, FinishPlayRoundRequest r, PlayGameService s, HttpContext http, CancellationToken ct) =>
+            s.DeviceFinishAsync(Header(http, DeviceHeader), Header(http, PupilHeader), id, r, ct));
+        device.MapGet("/play/high-scores", (PlayGame? game, PlayGameService s, HttpContext http, CancellationToken ct) =>
+            s.DeviceHighScoresAsync(Header(http, DeviceHeader), Header(http, PupilHeader), game, ct));
     }
 }

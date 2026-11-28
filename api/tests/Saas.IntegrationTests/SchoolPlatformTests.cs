@@ -843,6 +843,8 @@ public sealed partial class SchoolPlatformTests(ApiFixture api)
         ["POST /api/school/classes/{id:guid}/device-link"] = "YYNY",
         ["POST /api/school/class-devices/{id:guid}/end"] = "YYNY",
         ["PUT /api/school/students/{id:guid}/picture-code"] = "YYNY", // the class teacher of the pupil's class or leadership
+        ["GET /api/school/classes/{id:guid}/play-scores"] = "YYNY", // the class teacher or leadership (another teacher 404); the bursar is refused before lookup
+        ["POST /api/school/classes/{id:guid}/play-scores/reset"] = "YYNY",
         ["GET /api/school/cbt/papers/{id:guid}/theory"] = "YYNY", // written answers to mark: same access as the attempts list
         ["PUT /api/school/cbt/theory-answers/{id:guid}"] = "YYNY", // the subject teacher of the paper or leadership; the bursar is refused before lookup
         ["GET /api/school/play/words"] = "YYNY", // a teacher sees school and level lists and those of class subjects they teach; the bursar is refused

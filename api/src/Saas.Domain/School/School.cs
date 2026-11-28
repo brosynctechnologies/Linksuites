@@ -39,6 +39,8 @@ public class SchoolProfile : TenantEntity
     public bool LessonPlansNeedReview { get; set; } = true;
     /// <summary>When false, every student Play route is hidden. New and existing schools start on.</summary>
     public bool PlayEnabled { get; set; } = true;
+    /// <summary>Wave 4: when true, pupils see their class's Play high scores (first names only). Off until the school opts in.</summary>
+    public bool PlayHighScoresEnabled { get; set; }
     /// <summary>When true, subject teachers take a register for each lesson on the timetable. New and existing schools start off.</summary>
     public bool SubjectAttendanceEnabled { get; set; }
 }
