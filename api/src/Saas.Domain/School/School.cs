@@ -104,6 +104,81 @@ public class SchoolClass : TenantEntity
     public required string Name { get; set; }
     /// <summary>The staff profile of the class teacher. Cleared when that staff member leaves.</summary>
     public Guid? ClassTeacherStaffId { get; set; }
+    /// <summary>Wave 4: pupils of this class may sign in with their picture code on a class device the teacher registered. Off by default.</summary>
+    public bool DeviceSignInEnabled { get; set; }
+    /// <summary>Wave 4: Play high scores before this moment no longer count for the class (the teacher's reset).</summary>
+    public DateTimeOffset? PlayScoresResetAt { get; set; }
+}
+
+/// <summary>
+/// Wave 4: a pupil's picture code for the class device: four symbols, each 0–9 (a picture or a digit on the device). Only an HMAC of the
+/// code is kept. Five wrong tries lock it for a while. Not audited: the audit log would otherwise copy the hash.
+/// </summary>
+public class PupilSignInCode : TenantEntity
+{
+    public Guid StudentId { get; set; }
+    /// <summary>"{salt}:{hex HMAC}" of the code, keyed with the server's signing secret.</summary>
+    public required string CodeHash { get; set; }
+    public int FailedCount { get; set; }
+    public DateTimeOffset? LockedUntil { get; set; }
+    public Guid SetBy { get; set; }
+    public DateTimeOffset SetAt { get; set; }
+}
+
+/// <summary>Wave 4: a short-lived, single-use code the class teacher makes to register a device for the class. Only its hash is kept.</summary>
+public class ClassDeviceLink : TenantEntity
+{
+    public Guid ClassId { get; set; }
+    public required string CodeHash { get; set; }
+    public DateTimeOffset ExpiresAt { get; set; }
+    public DateTimeOffset? UsedAt { get; set; }
+    public Guid CreatedBy { get; set; }
+}
+
+/// <summary>
+/// Wave 4: a school device registered for one class. Its token is sent by the device on every request; only the token's hash is kept.
+/// It works until <see cref="ExpiresAt"/>, or until the teacher ends it or turns class device sign-in off.
+/// </summary>
+public class ClassDevice : TenantEntity
+{
+    public Guid ClassId { get; set; }
+    public required string TokenHash { get; set; }
+    public string? Label { get; set; }
+    public DateTimeOffset ExpiresAt { get; set; }
+    public DateTimeOffset? EndedAt { get; set; }
+    /// <summary>The teacher whose code registered it.</summary>
+    public Guid RegisteredBy { get; set; }
+    public DateTimeOffset? LastSeenAt { get; set; }
+}
+
+/// <summary>Wave 4: the scored Play games.</summary>
+public enum PlayGame { SpellingBee, TimesTables, Matching }
+
+/// <summary>
+/// Wave 4: one round of a scored Play game. The server deals it (<see cref="Items"/>: the words, the sums, or the cards) and scores the
+/// answers when the round is finished, so a high score is the server's count. Writes no score sheet and no report card.
+/// </summary>
+public class PlayRound : TenantEntity
+{
+    public Guid StudentId { get; set; }
+    /// <summary>The pupil's class when the round was dealt: high scores are per class.</summary>
+    public Guid ClassId { get; set; }
+    public PlayGame Game { get; set; }
+    public List<string> Items { get; set; } = [];
+    public DateTimeOffset StartedAt { get; set; }
+    public DateTimeOffset? FinishedAt { get; set; }
+    public int? Score { get; set; }
+    public int MaxScore { get; set; }
+}
+
+/// <summary>Wave 4: a pupil signed in on a class device. Works only with that device's token, and only for Play. Only the token's hash is kept.</summary>
+public class PupilSession : TenantEntity
+{
+    public Guid DeviceId { get; set; }
+    public Guid StudentId { get; set; }
+    public required string TokenHash { get; set; }
+    public DateTimeOffset ExpiresAt { get; set; }
+    public DateTimeOffset? EndedAt { get; set; }
 }
 
 /// <summary>A subject the school teaches, such as "Mathematics" (MTH).</summary>

@@ -55,6 +55,7 @@ const NAV: NavItem[] = [
   { href: "/app/questions", label: "Questions", icon: QuestionsIcon, needs: "academic.read" },
   { href: "/app/cbt", label: "CBT", icon: CbtIcon, needs: "academic.read" },
   { href: "/app/play", label: "Play", icon: PlayIcon, needs: "academic.read" },
+  { href: "/app/class-devices", label: "Class devices", icon: PlayIcon, needs: "academic.read" },
   { href: "/app/fees", label: "Fees", icon: FeesIcon, needs: "fees.manage" },
   { href: "/app/library", label: "Library", icon: LibraryIcon, needs: "school.manage", duty: "isLibrarian" },
   { href: "/app/transport", label: "Transport", icon: BusIcon, needs: "school.manage" },

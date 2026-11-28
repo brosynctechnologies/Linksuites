@@ -152,6 +152,11 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
     public DbSet<CbtAttemptItem> CbtAttemptItems => Set<CbtAttemptItem>();
     public DbSet<WordList> WordLists => Set<WordList>();
     public DbSet<BrainTeaser> BrainTeasers => Set<BrainTeaser>();
+    public DbSet<PupilSignInCode> PupilSignInCodes => Set<PupilSignInCode>();
+    public DbSet<ClassDeviceLink> ClassDeviceLinks => Set<ClassDeviceLink>();
+    public DbSet<ClassDevice> ClassDevices => Set<ClassDevice>();
+    public DbSet<PupilSession> PupilSessions => Set<PupilSession>();
+    public DbSet<PlayRound> PlayRounds => Set<PlayRound>();
     public DbSet<TermResultLock> TermResultLocks => Set<TermResultLock>();
     public DbSet<SubjectResult> SubjectResults => Set<SubjectResult>();
     public DbSet<CommentBankEntry> CommentBankEntries => Set<CommentBankEntry>();
@@ -869,6 +874,46 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
             e.Property(x => x.Prompt).HasMaxLength(500);
             e.Property(x => x.Answer).HasMaxLength(200);
             e.Property(x => x.Archived).HasDefaultValue(false);
+        });
+        b.Entity<PupilSignInCode>(e =>
+        {
+            e.HasIndex(x => x.StudentId).IsUnique();
+            e.HasOne<Student>().WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.CodeHash).HasMaxLength(120);
+        });
+        b.Entity<ClassDeviceLink>(e =>
+        {
+            // Looked up by hash before the school is known, so unique across schools.
+            e.HasIndex(x => x.CodeHash).IsUnique();
+            e.HasIndex(x => x.ClassId);
+            e.HasOne<SchoolClass>().WithMany().HasForeignKey(x => x.ClassId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.CodeHash).HasMaxLength(64);
+        });
+        b.Entity<ClassDevice>(e =>
+        {
+            e.HasIndex(x => x.TokenHash).IsUnique();
+            e.HasIndex(x => x.ClassId);
+            e.HasOne<SchoolClass>().WithMany().HasForeignKey(x => x.ClassId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.TokenHash).HasMaxLength(64);
+            e.Property(x => x.Label).HasMaxLength(60);
+        });
+        b.Entity<PupilSession>(e =>
+        {
+            e.HasIndex(x => x.TokenHash).IsUnique();
+            e.HasIndex(x => x.DeviceId);
+            e.HasIndex(x => x.StudentId);
+            e.HasOne<ClassDevice>().WithMany().HasForeignKey(x => x.DeviceId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Student>().WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.TokenHash).HasMaxLength(64);
+        });
+        b.Entity<PlayRound>(e =>
+        {
+            e.HasIndex(x => new { x.ClassId, x.Game, x.FinishedAt });
+            e.HasIndex(x => x.StudentId);
+            e.HasOne<Student>().WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<SchoolClass>().WithMany().HasForeignKey(x => x.ClassId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.Game).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Items).HasColumnType("jsonb").HasConversion(JsonConverter<List<string>>(), JsonComparer<List<string>>());
         });
         b.Entity<TermResultLock>(e =>
         {

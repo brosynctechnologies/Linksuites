@@ -49,5 +49,52 @@ public static class StudentEndpoints
         // Play: a word search and brain teasers. 404 when the school has turned Play off. A teaser's answer is never sent, and Play writes no score.
         student.MapGet("/play/word-search", (Guid? classSubjectId, PlayService s, CancellationToken ct) => s.WordSearchAsync(classSubjectId, ct));
         student.MapGet("/play/teasers", (PlayService s, CancellationToken ct) => s.TeasersAsync(ct));
+
+        MapClassDevice(app);
+    }
+
+    /// <summary>The device's token header: sent by a school device registered for one class.</summary>
+    public const string DeviceHeader = "X-Class-Device";
+    /// <summary>The pupil's token header: a pupil signed in on that device.</summary>
+    public const string PupilHeader = "X-Pupil-Session";
+
+    /// <summary>
+    /// Wave 4 nursery logins: the school's own device, registered for one class with the class teacher's short-lived code, and pupils
+    /// signed in on it with their picture code. No account and no bearer token: every route takes the device's token header, and the
+    /// pupil routes the pupil's token header too, both checked on each request. Pupils reach only Play.
+    /// </summary>
+    private static void MapClassDevice(IEndpointRouteBuilder app)
+    {
+        var device = app.MapGroup("/api/class-device").AllowAnonymous().WithTags("School: class device");
+        static string? Header(HttpContext http, string name) => http.Request.Headers[name].FirstOrDefault();
+        static void NoStore(HttpContext http) => http.Response.Headers.CacheControl = "no-store";
+
+        device.MapPost("/register", (RegisterClassDeviceRequest r, ClassDeviceService s, HttpContext http, CancellationToken ct) =>
+        {
+            NoStore(http);
+            return s.RegisterAsync(r, ct);
+        }).RequireRateLimiting(RateLimits.Auth);
+        device.MapGet("/", (ClassDeviceService s, HttpContext http, CancellationToken ct) =>
+        {
+            NoStore(http);
+            return s.ClassAsync(Header(http, DeviceHeader), ct);
+        });
+        device.MapPost("/sign-in", (PupilSignInRequest r, ClassDeviceService s, HttpContext http, CancellationToken ct) =>
+        {
+            NoStore(http);
+            return s.SignInAsync(Header(http, DeviceHeader), r, ct);
+        }).RequireRateLimiting(RateLimits.Auth);
+        device.MapPost("/sign-out", async (ClassDeviceService s, HttpContext http, CancellationToken ct) =>
+        {
+            await s.SignOutAsync(Header(http, DeviceHeader), Header(http, PupilHeader), ct);
+            return Results.NoContent();
+        });
+        device.MapGet("/me", (ClassDeviceService s, HttpContext http, CancellationToken ct) =>
+        {
+            NoStore(http);
+            return s.MeAsync(Header(http, DeviceHeader), Header(http, PupilHeader), ct);
+        });
+        device.MapGet("/play/word-search", (ClassDeviceService s, HttpContext http, CancellationToken ct) =>
+            s.WordSearchAsync(Header(http, DeviceHeader), Header(http, PupilHeader), ct));
     }
 }

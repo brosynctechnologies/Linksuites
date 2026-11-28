@@ -322,6 +322,12 @@ public static class SchoolEndpoints
         school.MapPut("/play/teasers/{id:guid}", (Guid id, SaveBrainTeaserRequest r, PlayService s, CancellationToken ct) => s.UpdateTeaserAsync(id, r, ct));
         school.MapPost("/play/teasers/{id:guid}/archive", (Guid id, PlayService s, CancellationToken ct) => s.SetTeaserArchivedAsync(id, true, ct));
         school.MapPost("/play/teasers/{id:guid}/unarchive", (Guid id, PlayService s, CancellationToken ct) => s.SetTeaserArchivedAsync(id, false, ct));
+        // Wave 4 nursery logins: the class teacher (or leadership) runs class device sign-in for a class without student logins.
+        school.MapGet("/classes/{id:guid}/device-sign-in", (Guid id, ClassDeviceService s, CancellationToken ct) => s.GetAsync(id, ct));
+        school.MapPut("/classes/{id:guid}/device-sign-in", (Guid id, SetClassDeviceSignInRequest r, ClassDeviceService s, CancellationToken ct) => s.SetEnabledAsync(id, r, ct));
+        school.MapPost("/classes/{id:guid}/device-link", (Guid id, ClassDeviceService s, CancellationToken ct) => s.CreateLinkAsync(id, ct));
+        school.MapPost("/class-devices/{id:guid}/end", (Guid id, ClassDeviceService s, CancellationToken ct) => s.EndDeviceAsync(id, ct));
+        school.MapPut("/students/{id:guid}/picture-code", (Guid id, SetPictureCodeRequest r, ClassDeviceService s, CancellationToken ct) => s.SetCodeAsync(id, r, ct));
         school.MapGet("/settings/play", (PlayService s, CancellationToken ct) => s.GetSettingsAsync(ct)).RequireAuthorization(admin);
         school.MapPut("/settings/play", (PlaySettingsRequest r, PlayService s, CancellationToken ct) => s.SetEnabledAsync(r, ct)).RequireAuthorization(admin);
         app.MapGet("/api/school/assignment-files/{id:guid}/{expires:long}/{signature}", async (Guid id, long expires, string signature, AssignmentService s, HttpContext http, CancellationToken ct) =>

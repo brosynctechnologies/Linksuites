@@ -163,6 +163,26 @@ The student reaches only themselves, and only while they are active in an active
 
 Play never writes a score or a report card. When the school has turned Play off, both Play routes are **404** "Play is turned off for this school." (`code: "play_off"`).
 
+## Class device (`/api/class-device`, nursery logins, Wave 4)
+
+The school's own tablet for one class, for pupils without a login (a level with `hasStudentLogins: false`). No account and no bearer
+token: the device sends its token in the **`X-Class-Device`** header on every route, and a signed-in pupil's token in
+**`X-Pupil-Session`** as well. Both are random 256-bit tokens kept only as SHA-256 hashes, and both are checked on every request. A device
+token is bound to one class and runs out after **7 days**, when the class teacher signs it out, or when class device sign-in is turned off
+for the class. A pupil session is bound to the device it was made on and runs out after **60 minutes**; one pupil at a time per device.
+Any missing, ended, expired or mismatched token is **401** (`code: "device_signed_out"`): "This device is not signed in for a class. Ask the
+class teacher to set it up." for the device, "Sign in again." for the pupil. A student, parent or staff bearer token opens nothing here, and
+a pupil token opens nothing elsewhere. Pupils reach Play only. Register and sign-in are rate limited per IP (the auth limit).
+
+| Method | Path | Notes |
+|---|---|---|
+| POST | `/api/class-device/register` | `{ code, label? }` (no headers) → `{ deviceToken, className, schoolName, expiresAt }`. `code` is the class teacher's setup code (8 characters; case, spaces and dashes are ignored). It works once, for 10 minutes, while the class has device sign-in on and the school is active; otherwise 400 "This code is not right or has run out. Ask the class teacher for a new one." `label` up to 60 characters. |
+| GET | `/api/class-device` | Device → `{ className, schoolName, expiresAt, pupils: [{ studentId, firstName, photoUrl }] }`: active pupils of the class who have a picture code, first names only. `photoUrl` is a short-lived signed link, or null. |
+| POST | `/api/class-device/sign-in` | Device + `{ studentId, code: [4 numbers 0–9] }` → `{ pupilToken, firstName, expiresAt }`. A pupil not in the device's class (or another school's), with no code, or a wrong code: 400 "That is not the right code. Try again." The fifth wrong try in a row locks the pupil for 15 minutes: 409 `pupil_locked` "Too many tries. Ask your teacher to help you sign in." (also while locked, even with the right code). A right code ends any other pupil session on the device. |
+| POST | `/api/class-device/sign-out` | Device (+ pupil) → 204. Ends the pupil's session; the device stays set up. |
+| GET | `/api/class-device/me` | Device + pupil → `{ firstName, className, schoolName, expiresAt, playEnabled }`. 401 once the pupil has left the class or is no longer active. |
+| GET | `/api/class-device/play/word-search` | Device + pupil → `{ grid, words }`, the same lists as the student portal's word search. 404 `play_off` when the school has turned Play off. |
+
 ## In-app notifications (every signed-in token)
 
 SchoolLink writes these; the routes are shared. A staff token sees this school's rows; a parent or student token sees all of
@@ -273,6 +293,10 @@ their own. Support view can read but not mark read.
 | POST | `/api/school/play/words` | staff (not the bursar) | `{ classSubjectId?, levelId?, name, words }`: one scope, or neither for the whole school. 1 to 20 words, each 3 to 15 letters A–Z, no repeats; stored upper case. A class-subject list needs a teacher of that class subject (else 404 "Class subject was not found."). |
 | POST | `/api/school/play/teasers` | staff (not the bursar) | `{ levelId?, prompt, answer }` → `BrainTeaserDto` (with `answer`). |
 | GET / PUT | `/api/school/settings/play` | leadership | `{ enabled }`. On for a new school. |
+| GET / PUT | `/api/school/classes/{id}/device-sign-in` | the class's class teacher + leadership | Wave 4 nursery logins → `{ classId, className, enabled, allowed, pupils: [{ studentId, firstName, lastName, hasCode, lockedUntil }], devices: [{ id, label, registeredAt, expiresAt, lastSeenAt }] }` (live devices only). PUT `{ enabled }`. `allowed` is false for a level with student logins, and turning it on there is 400 "Pupils in this class sign in with their own login, so class device sign-in is not used." Turning it off signs out every device of the class and every pupil on them. Another teacher or another school's class: 404 "This class was not found."; the bursar 403 "The bursar does not manage class devices." before lookup. |
+| POST | `/api/school/classes/{id}/device-link` | same | → `{ code, expiresAt }`: an 8-character setup code for `POST /api/class-device/register`, single use, 10 minutes; only its hash is kept. Off: 409 `device_sign_in_off` "Turn on class device sign-in for this class first." |
+| POST | `/api/school/class-devices/{id}/end` | the device's class teacher + leadership | Signs the device out at once, with every pupil session on it → the device. Unknown or not yours: 404 "This device was not found." |
+| PUT | `/api/school/students/{id}/picture-code` | the class teacher of the pupil's class this session + leadership | `{ code: [4 numbers 0–9] }` (else 400 "Choose four pictures.") → `{ studentId, hasCode }`. Sets or changes the pupil's picture code (the device shows each number as a picture) and clears a lockout. Kept only as a salted HMAC keyed with the server's secret. A pupil whose class has student logins: 400 (as above). Not an active pupil of a class you teach: 404 "Student was not found." |
 | GET | `/api/school/report-cards/{enrolmentId}/{termId}.pdf?classId=` | class teacher + leadership | One card. |
 | POST | `/api/school/report-cards/{classId}/{termId}/bundle` | class teacher + leadership | Queues a zip; requester is notified when Ready. |
 | GET | `/api/school/report-cards/bundles/{id}` | requester + leadership | `{ status, url, classId, className, termId }` (`url` is a signed link when Ready). The ready/failed notifications link to `/app/results?bundle={id}`. |

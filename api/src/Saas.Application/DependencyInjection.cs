@@ -228,6 +228,7 @@ public static class DependencyInjection
         services.AddScoped<School.ExamTimetableService>();
         services.AddScoped<School.CbtService>();
         services.AddScoped<School.PlayService>();
+        services.AddScoped<School.ClassDeviceService>();
         services.AddScoped<School.ResultService>();
         services.AddScoped<School.CommentBankService>();
         services.AddScoped<School.TraitService>();
