@@ -14,7 +14,8 @@ interface DailyIframeStatic {
 }
 
 /** Daily's browser build (from Daily's docs): it sets window.DailyIframe. */
-const DAILY_JS = "https://unpkg.com/@daily-co/daily-js";
+// Pinned to an exact version: a new release must never reach the video page unreviewed.
+const DAILY_JS = "https://unpkg.com/@daily-co/daily-js@0.95.0";
 
 function loadDaily(): Promise<DailyIframeStatic> {
   const w = window as unknown as { DailyIframe?: DailyIframeStatic };
