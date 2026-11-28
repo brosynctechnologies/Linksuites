@@ -189,6 +189,15 @@ public sealed class PropertySearchService(IAppDbContext db, LocationTree locatio
         return cards.OrderBy(c => ids.ToList().IndexOf(c.Id)).ToList();
     }
 
+    /// <summary>The best live listings in a place and everything under it (a guide's area embed).</summary>
+    public async Task<IReadOnlyList<ListingCardDto>> BestInAsync(Guid locationId, int take, CancellationToken ct)
+    {
+        var tree = await locations.GetAsync(ct);
+        var subtree = tree.Subtree(locationId);
+        var rows = await Recommended(Live().Where(x => subtree.Contains(x.L.LocationId)), clock.GetUtcNow()).Take(take).ToListAsync(ct);
+        return await CardsAsync(rows, tree, ct);
+    }
+
     /// <summary>Live listings that belong to a project, best first, for its public page.</summary>
     public async Task<IReadOnlyList<ListingCardDto>> ProjectListingsAsync(Guid projectId, CancellationToken ct)
     {

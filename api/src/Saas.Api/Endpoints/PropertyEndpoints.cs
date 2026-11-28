@@ -56,6 +56,17 @@ public static class PropertyEndpoints
             await s.SendProjectAsync(id, r, ct);
             return Results.NoContent();
         }).Validate<EnquiryRequest>().RequireRateLimiting(RateLimits.PublicWrite);
+        // Wave 4 (4d): guides (published only).
+        pub.MapGet("/guides", (string? tag, string? area, int? page, int? pageSize, GuideService s, CancellationToken ct) =>
+            s.ListAsync(tag, area, page ?? 1, pageSize ?? 12, ct));
+        pub.MapGet("/guides/{slug}", (string slug, GuideService s, CancellationToken ct) => s.GetAsync(slug, ct));
+        // Wave 4 (4d): live banner ads for a search or city page, and their impression and click counters (counts only).
+        pub.MapGet("/ads", (string? page, string? location, BannerService s, CancellationToken ct) => s.LiveAsync(page, location, ct));
+        pub.MapPost("/ads/{id:guid}/events", async (Guid id, AdEventRequest r, BannerService s, CancellationToken ct) =>
+        {
+            await s.RecordAsync(id, r, ct);
+            return Results.NoContent();
+        }).RequireRateLimiting(RateLimits.AdEvent);
         pub.MapGet("/listings/{id:guid}/inspection-times", (Guid id, InspectionService s, CancellationToken ct) => s.TimesAsync(id, ct));
 
         // Signed-in seekers (any account).
@@ -95,6 +106,11 @@ public static class PropertyEndpoints
             return Results.NoContent();
         });
         me.MapGet("/enquiries", (LeadService s, CancellationToken ct) => s.MineAsync(ct));
+        // Wave 4 (4d): partner offers the seeker opted in to, what each shared and with whom; opt in from the profile; withdraw.
+        me.MapGet("/partner-offers", (PartnerLeadService s, CancellationToken ct) => s.MineAsync(ct));
+        me.MapPost("/partner-offers", (PartnerOptInRequest r, PartnerLeadService s, CancellationToken ct) => s.OptInAsync(r, ct))
+            .RequireRateLimiting(RateLimits.PublicWrite);
+        me.MapPost("/partner-offers/{id:guid}/withdraw", (Guid id, PartnerLeadService s, CancellationToken ct) => s.WithdrawAsync(id, ct));
         me.MapGet("/inspections", (InspectionService s, CancellationToken ct) => s.MineAsync(ct));
         me.MapPost("/inspections/{id:guid}/cancel", async (Guid id, InspectionService s, CancellationToken ct) =>
         {
@@ -202,6 +218,19 @@ public static class PropertyEndpoints
         money.MapGet("/boosts", (BoostService s, CancellationToken ct) => s.ListAsync(ct));
         money.MapPost("/listings/{id:guid}/boosts", (Guid id, BuyBoostRequest r, BoostService s, CancellationToken ct) => s.BuyAsync(id, r, ct));
         money.MapPost("/boosts/{id:guid}/verify", (Guid id, VerifyBoostRequest r, BoostService s, CancellationToken ct) => s.VerifyAsync(id, r, ct));
+        // Wave 4 (4d): banner ads, booked by the week and paid like a boost; a moderator approves them before they show.
+        money.MapGet("/banner-options", (BannerService s, CancellationToken ct) => s.OptionsAsync(ct));
+        money.MapGet("/banner-slots/{code}/weeks", (string code, string? city, BannerService s, CancellationToken ct) => s.AvailabilityAsync(code, city, ct));
+        money.MapPost("/banner-images", (IFormFile file, [Microsoft.AspNetCore.Mvc.FromForm] string? slot, BannerService s, CancellationToken ct) =>
+                s.UploadImageAsync(slot, file.ToUpload(), ct))
+            .DisableAntiforgery().WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(16 * 1024 * 1024));
+        money.MapGet("/banner-images/{id:guid}", (Guid id, BannerService s, CancellationToken ct) => s.ImageAsync(id, ct));
+        money.MapGet("/banners", (BannerService s, CancellationToken ct) => s.ListAsync(ct));
+        money.MapPost("/banners", (BookBannerRequest r, BannerService s, CancellationToken ct) => s.BookAsync(r, ct));
+        money.MapGet("/banners/{id:guid}", (Guid id, BannerService s, CancellationToken ct) => s.GetAsync(id, ct));
+        money.MapPost("/banners/{id:guid}/verify", (Guid id, VerifyBannerRequest r, BannerService s, CancellationToken ct) => s.VerifyAsync(id, r, ct));
+        money.MapPut("/banners/{id:guid}/creative", (Guid id, BannerCreativeRequest r, BannerService s, CancellationToken ct) => s.UpdateCreativeAsync(id, r, ct));
+        money.MapPost("/banners/{id:guid}/cancel", (Guid id, BannerService s, CancellationToken ct) => s.CancelAsync(id, ct));
         // Earnings, payouts and the bank account are for Owner and Admin; Staff and Accountant can't read them.
         money.MapGet("/earnings", (HostStayService s, CancellationToken ct) => s.EarningsAsync(ct)).RequireAuthorization(Policies.Admin);
         money.MapGet("/payouts", (Saas.Application.Payouts.PayoutService s, CancellationToken ct) => s.ListAsync(ct)).RequireAuthorization(Policies.Admin);
@@ -257,6 +286,37 @@ public static class PropertyEndpoints
         });
         admin.MapGet("/reviews", (AgentReviewService s, CancellationToken ct) => s.HiddenAsync(ct));
         admin.MapPost("/reviews/{id:guid}/decision", async (Guid id, ReviewDecisionRequest r, AgentReviewService s, CancellationToken ct) =>
+        {
+            await s.DecideAsync(id, r, ct);
+            return Results.NoContent();
+        });
+        // Wave 4 (4d): partners who receive seekers' opted-in leads.
+        admin.MapGet("/partners", (PartnerAdminService s, CancellationToken ct) => s.ListAsync(ct));
+        admin.MapPost("/partners", (SavePartnerRequest r, PartnerAdminService s, CancellationToken ct) => s.SaveAsync(null, r, ct));
+        admin.MapPut("/partners/{id:guid}", (Guid id, SavePartnerRequest r, PartnerAdminService s, CancellationToken ct) => s.SaveAsync(id, r, ct));
+        // Wave 4 (4d): guides, written and published from the admin console.
+        admin.MapGet("/articles", (GuideAdminService s, CancellationToken ct) => s.ListAsync(ct));
+        admin.MapPost("/articles", (SaveArticleRequest r, GuideAdminService s, CancellationToken ct) => s.SaveAsync(null, r, ct));
+        admin.MapPost("/articles/preview", (PreviewArticleRequest r, GuideAdminService s, CancellationToken ct) => s.PreviewAsync(r, ct));
+        admin.MapGet("/articles/{id:guid}", (Guid id, GuideAdminService s, CancellationToken ct) => s.GetAsync(id, ct));
+        admin.MapPut("/articles/{id:guid}", (Guid id, SaveArticleRequest r, GuideAdminService s, CancellationToken ct) => s.SaveAsync(id, r, ct));
+        admin.MapDelete("/articles/{id:guid}", async (Guid id, GuideAdminService s, CancellationToken ct) =>
+        {
+            await s.DeleteAsync(id, ct);
+            return Results.NoContent();
+        });
+        admin.MapPost("/articles/{id:guid}/publish", (Guid id, GuideAdminService s, CancellationToken ct) => s.PublishAsync(id, true, ct));
+        admin.MapPost("/articles/{id:guid}/unpublish", (Guid id, GuideAdminService s, CancellationToken ct) => s.PublishAsync(id, false, ct));
+        // The form is read by hand (no IFormFile parameter), so a request that isn't multipart is refused after the role check, not before it.
+        admin.MapPost("/article-images", async (HttpRequest request, GuideAdminService s, CancellationToken ct) =>
+        {
+            var file = request.HasFormContentType ? (await request.ReadFormAsync(ct)).Files.GetFile("file") : null;
+            if (file is null) throw Saas.Application.Common.BadRequestException.Field("file", "Choose an image to upload.");
+            return await s.UploadImageAsync(file.ToUpload(), ct);
+        }).DisableAntiforgery().WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(16 * 1024 * 1024));
+        admin.MapGet("/article-images/{id:guid}", (Guid id, GuideAdminService s, CancellationToken ct) => s.ImageAsync(id, ct));
+        admin.MapGet("/banners", (string? status, BannerAdminService s, CancellationToken ct) => s.ListAsync(status, ct));
+        admin.MapPost("/banners/{id:guid}/decision", async (Guid id, BannerDecisionRequest r, BannerAdminService s, CancellationToken ct) =>
         {
             await s.DecideAsync(id, r, ct);
             return Results.NoContent();

@@ -7,6 +7,7 @@ import { hasFilters, purposeLabel, readSearch, searchApiPath, searchHref, type S
 import { serverGet } from "@/lib/server-api";
 import { shareMetadata } from "@/lib/site";
 import type { ListingPurpose, RefItem, SearchResultDto } from "@/lib/types";
+import { AdBanners } from "../ad-banner";
 import { LoadProblem, SitePage } from "../site-chrome";
 import { buttonClass } from "../styles";
 import { SearchFilters } from "./filters";
@@ -100,6 +101,7 @@ async function Results({ state }: { state: SearchState }) {
         </div>
       </div>
       <div className="pt-4">
+        <AdBanners page="search" location={state.location} className="px-4 pb-4 sm:px-6" />
         {!res.ok ? (
           <div className="px-4 pb-10 sm:px-6">
             {res.status === 400 ? (

@@ -544,3 +544,90 @@ export interface ErrorEventDto {
   lastSeenAt: string;
   resolvedAt: string | null;
 }
+
+// ---------- Wave 4 (4d): PropertyLink partners, banner ads and guides ----------
+
+export type PartnerCategory = "Mortgage" | "Movers" | "Interior";
+export interface PartnerDto {
+  id: string;
+  name: string;
+  categories: PartnerCategory[];
+  contactEmail: string;
+  website: string | null;
+  description: string | null;
+  active: boolean;
+  leadCount: number;
+  lastLeadAt: string | null;
+  createdAt: string;
+}
+
+export type BannerStatus = "Pending" | "Expired" | "InReview" | "Approved" | "Rejected" | "Cancelled";
+/** A banner booking in the moderation queue (GET /api/admin/property/banners). */
+export interface AdminBannerDto {
+  id: string;
+  businessName: string;
+  slotCode: string;
+  slotName: string;
+  width: number;
+  height: number;
+  cityName: string | null;
+  startsOn: string;
+  endsOn: string;
+  weeks: number;
+  imageUrl: string;
+  linkUrl: string;
+  altText: string;
+  amountMinor: number;
+  currency: string;
+  status: BannerStatus;
+  moderationNote: string | null;
+  paidAt: string | null;
+  refundMinor: number;
+  refundPending: boolean;
+  impressions: number;
+  clicks: number;
+  createdAt: string;
+}
+
+export type ArticleStatus = "Draft" | "Published";
+export interface ArticleSummaryDto {
+  id: string;
+  title: string;
+  slug: string;
+  status: ArticleStatus;
+  tags: string[];
+  publishedAt: string | null;
+  updatedAt: string | null;
+  createdAt: string;
+}
+export interface AdminArticleDto extends ArticleSummaryDto {
+  summary: string;
+  body: string;
+  coverImageId: string | null;
+  coverUrl: string | null;
+  areaSlugs: string[];
+  authorName: string;
+  publicUrl: string;
+}
+export interface ArticleImageDto {
+  id: string;
+  status: "Processing" | "Ready" | "Failed";
+  url: string | null;
+  cardUrl: string | null;
+  width: number;
+  height: number;
+  error: string | null;
+}
+export interface GuideListingCard {
+  id: string;
+  title: string;
+  agencyName: string;
+  priceMinor: number;
+  currency: string;
+  areaName: string;
+  coverUrl: string | null;
+}
+export type GuideBlock =
+  | { type: "html"; html: string }
+  | { type: "listing"; listing: GuideListingCard }
+  | { type: "area"; area: { name: string; slug: string }; listings: GuideListingCard[] };

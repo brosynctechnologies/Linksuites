@@ -16,6 +16,7 @@ const NAV = [
   { href: "/rent", label: "Rent" },
   { href: "/buy", label: "Buy" },
   { href: "/shortlet", label: "Short-let" },
+  { href: "/guides", label: "Guides" },
 ];
 
 /**
@@ -70,6 +71,7 @@ const FOOTER_LINKS = [
   { href: "/rent", label: "Homes for rent" },
   { href: "/buy", label: "Homes for sale" },
   { href: "/shortlet", label: "Short-lets" },
+  { href: "/guides", label: "Area guides and renting tips" },
   { href: "/how-verification-works", label: "How verification works" },
   { href: "/for-agents", label: "For agents and landlords" },
   { href: "/studio/login", label: "Log in to the studio" },

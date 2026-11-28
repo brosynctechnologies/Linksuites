@@ -322,3 +322,142 @@ ProjectModerationItemDto { projectId, name, status, note, agencyName, agencySlug
 Web: `/projects` (index) and `/projects/{agency}/{slug}` (schema.org `Residence` with each house type as an `Accommodation` and its
 `Offer`, plus a breadcrumb) are in the sitemap; studio pages under `/studio/projects`; admin queue at `/moderation/projects`.
 The `projects` limit reached existing plans and subscription snapshots through the `PropertyWave4` migration (Free 0, Pro 1, Agency 10).
+
+## Wave 4 (4d): partner leads
+
+Seekers can ask for offers from approved partners: `PartnerCategory = Mortgage | Movers | Interior`. Every box starts unticked; a lead is
+only ever built from a consent the seeker gave, and only active partners in the ticked categories receive it.
+
+- **Where the box is:** the enquiry form (listing and project), the save-search form and the account page `/me/offers`.
+  `EnquiryRequest` and `SaveSearchRequest` gain `partnerOffers?: PartnerCategory[]` (empty or missing = no consent). On an enquiry it
+  needs a signed-in seeker (signed out: 400 `partnerOffers`), so the consent can be listed and withdrawn.
+- **What is shared** (a snapshot when the box is ticked): enquiry → the name, phone and email typed, the listing or project title and
+  link, its area and price; saved search → the account's name, email and phone (if any), the search's area and price range; profile →
+  the account's name and email plus the optional phone, area and budget typed.
+- **Who gets it:** each active partner with a ticked category is emailed (`partner.lead`), except that a partner hears about the same
+  seeker in a category at most once in 30 days (every tick is still recorded). A `PartnerLead` row records the partner, its name and email
+  at the time, the categories and when.
+- **Withdrawing:** the consent gets `withdrawnAt`; each partner that received it is emailed once (`partner.withdrawn`) to delete the
+  details. Withdrawing twice is harmless; another seeker's consent is 404.
+
+| Method | Path | Result |
+|---|---|---|
+| GET | `/api/me/partner-offers` | `PartnerOffersDto` (newest first, up to 200) |
+| POST | `/api/me/partner-offers` `{ categories, phone?, area? ≤ 100, budget? ≤ 100 }` | `PartnerOffersDto`; 400 `categories` when none |
+| POST | `/api/me/partner-offers/{id}/withdraw` | `PartnerOffersDto` |
+| GET | `/api/admin/property/partners` | `PartnerDto[]` (Moderator) |
+| POST | `/api/admin/property/partners` `SavePartnerRequest` | `PartnerDto`; audited `partner.create` |
+| PUT | `/api/admin/property/partners/{id}` `SavePartnerRequest` | `PartnerDto`; audited `partner.update` with before and after |
+
+```ts
+PartnerOffersDto { categories: [{ category, name, description }], consents: PartnerConsentDto[] }
+PartnerConsentDto { id, source: "Enquiry" | "SavedSearch" | "Profile", categories, shared: { name, phone, email, listingTitle, listingUrl,
+  area, budget }, sharedWith: [{ partnerName, categories, sentAt }], createdAt, withdrawnAt }
+SavePartnerRequest { name 2-100, categories (≥ 1), contactEmail, website? (https), description? ≤ 500, active = true }
+PartnerDto { id, name, categories, contactEmail, website, description, active, leadCount, lastLeadAt, createdAt }
+```
+
+The hub's privacy page says partners see details only when a seeker ticks a box, and how to withdraw.
+
+## Wave 4 (4d): banner ads
+
+Agencies (Owner and Admin) book banners by the week (Monday to Sunday, Lagos time), paid to the platform exactly like boosts: reference
+`ban_…`, the provider chosen in Payment settings recorded on the booking (`paystack` or `opay`), the return-page check
+(`/studio/banners/{id}?reference=`), the Paystack webhook and the OPay callback (both route `ban_`), and the sales re-check job. Refunds go
+through the provider that took the payment; an unclear refund is marked pending and settled by the same job (Finance is told after a day).
+
+| Slot | Size | Where | Capacity a week | Price a week |
+|---|---|---|---|---|
+| `search-top` | 1200×200 | top of every rent, buy and short-let search page | 3 | ₦20,000 |
+| `city-top` | 970×250 | one city's area guide and the search pages of that city and its areas (`city` is a City slug) | 2 per city | ₦10,000 |
+
+- **Creative:** upload the image first (`slot` + `file`, JPEG/PNG/WebP ≤ 15 MB). The photo processor cuts it to the slot's exact size as
+  WebP (no watermark) and deletes the original; an image more than 5% off the slot's shape, or narrower than half its width, fails with a
+  message naming the size. `linkUrl` must be an absolute `https://` URL (≤ 500); `altText` 3-150 characters. Both can change, and the
+  image can be replaced, while the booking is `Pending` or `InReview`; an approved banner is final (409).
+- **Booking:** `startsOn` is a Monday from next Monday up to 11 weeks after it; 1-8 weeks; amount = weekly price × weeks. Under one
+  advisory lock, every week must have room: paid bookings (`InReview`, `Approved`) and unpaid ones still in their 30-minute hold count
+  (409 naming the first full week). Booking again releases the agency's own unpaid holds on those weeks.
+- **Payment:** a confirmed payment moves the booking to `InReview`. A payment after the hold ran out is kept if every week still has
+  room, otherwise it is refunded in full and the booking is `Cancelled` (`banner.refunded`); a payment for a booking the agency
+  cancelled is refunded too. A wrong amount or currency leaves it `Pending` and alerts the buyer (`banner.payment_mismatch`) and Finance
+  (`payments.mismatch`) once.
+- **Moderation:** a Moderator approves (`banner.approved`) or rejects with a note (3-500): rejecting refunds the full amount
+  (`banner.rejected`); if the provider refuses the refund it's a 503 and the banner stays in review. Both are audited
+  (`banner.approve`, `banner.reject`). Only approved banners within their weeks are shown.
+- **Showing and counting:** `/api/ads` returns at most one banner per slot, picked at random among the live ones. The page labels each
+  banner "Ad" with the advertiser's name and links with `rel="sponsored"`. Impressions (once, when half the banner is on screen) and clicks
+  are counted per banner per day; no IP, cookie or visitor id is stored and no third-party script is used. The events route has its own
+  per-IP limit (`RateLimits:AdEventsPerMinute`, default 120).
+
+| Method | Path | Result |
+|---|---|---|
+| GET | `/api/ads?page=search\|city&location={slug}` | `AdDto[]` (public) |
+| POST | `/api/ads/{id}/events` `{ kind: "Impression" \| "Click" }` | 204; 404 unless the banner is live now; 400 for another kind |
+| GET | `/api/property/banner-options` | `{ slots: BannerSlotDto[], cities: [{ slug, name }] }` |
+| GET | `/api/property/banner-slots/{code}/weeks?city=` | `[{ startsOn, remaining }]` for the 12 bookable weeks; 400 `city` for `city-top` without a city |
+| POST | `/api/property/banner-images` multipart `slot`, `file` | `BannerImageDto` (Processing) |
+| GET | `/api/property/banner-images/{id}` | `BannerImageDto` |
+| GET | `/api/property/banners` | `BannerBookingDto[]` (newest first, with impressions and clicks) |
+| POST | `/api/property/banners` `{ slot, city?, startsOn, weeks, imageId, linkUrl, altText }` | `{ bannerId, authorizationUrl, amountMinor, holdExpiresAt }`; 503 while online payment is off |
+| GET | `/api/property/banners/{id}` | `BannerBookingDto`; another agency's is 404 |
+| POST | `/api/property/banners/{id}/verify` `{ reference }` | `BannerBookingDto` |
+| PUT | `/api/property/banners/{id}/creative` `{ imageId?, linkUrl, altText }` | `BannerBookingDto`; 409 unless Pending or InReview |
+| POST | `/api/property/banners/{id}/cancel` | `BannerBookingDto`; 409 unless unpaid |
+| GET | `/api/admin/property/banners?status=` | `AdminBannerDto[]` (Moderator; without `status`, every paid booking) |
+| POST | `/api/admin/property/banners/{id}/decision` `{ approve, note? }` | 204; 409 unless InReview |
+
+```ts
+BannerStatus = Pending | InReview | Approved | Rejected | Cancelled   // DTOs show "Expired" for an unpaid booking past its hold
+BannerSlotDto { code, name, description, width, height, capacity, weeklyPriceMinor, currency, needsCity }
+BannerImageDto { id, slotCode, status: MediaStatus, url, width, height, error }
+BannerBookingDto { id, slotCode, slotName, citySlug, cityName, startsOn, endsOn (exclusive), weeks, imageId, imageUrl, linkUrl, altText,
+  amountMinor, currency, status, moderationNote, holdExpiresAt, paidAt, refundMinor, refundPending, impressions, clicks, createdAt }
+AdminBannerDto { id, businessName, slotCode, slotName, width, height, cityName, startsOn, endsOn, weeks, imageUrl, linkUrl, altText,
+  amountMinor, currency, status, moderationNote, paidAt, refundMinor, refundPending, impressions, clicks, createdAt }
+AdDto { id, slotCode, width, height, imageUrl, linkUrl, altText, advertiser }
+```
+
+Web: studio `/studio/banners` (book, upload, list) and `/studio/banners/{id}` (the return page, details, change link or description,
+cancel); banners on the search pages and area guides; admin queue `/property/banners`.
+
+## Wave 4 (4d): guides
+
+Area guides and renting tips, written by platform admins (Moderator) in the admin console (`/property/guides`, with a live preview), in a
+small markdown. Drafts are private; published guides are public at `/guides` and `/guides/{slug}` (schema.org `Article` plus a
+breadcrumb), in the sitemap (read from the API at request time), and listed on the area pages of the places they're about (and of the
+places those sit in).
+
+- **Markdown:** `#`/`##` (both h2) and `###` headings, paragraphs, `-`/`*` and `1.` lists, `>` quotes, `**bold**`, `_italic_`, `` `code` ``,
+  links to `https://` or a site path (`/rent/lekki-lagos`; anything else stays text), and on a line of its own: `![alt](url)` (shown only
+  for an uploaded guide image; any other image is dropped and its alt text kept), `[[listing:{id}]]` (a live listing's card; listings that
+  aren't live drop out) and `[[area:{slug}]]` (the place and its four best live listings). The source is HTML-encoded before anything
+  else, so raw HTML and scripts show as text; the renderer only adds its own tags.
+- **Images:** uploaded once (JPEG/PNG/WebP ≤ 15 MB), resized by the photo processor to 960 and 1920 wide WebP (no watermark), original
+  deleted. Use `url` (1920) or `cardUrl` (960) in the body; `coverImageId` sets the cover (1920).
+- **Audit:** `article.create`, `article.update` (before and after, body length only), `article.publish`, `article.unpublish`,
+  `article.delete`, `article.image_upload`.
+
+| Method | Path | Result |
+|---|---|---|
+| GET | `/api/guides?tag=&area=&page=1&pageSize=12` | `Paged<ArticleCardDto>` (published, newest first; `area` includes places under it; 404 for an unknown area) |
+| GET | `/api/guides/{slug}` | `ArticleDto`; 404 unless published |
+| GET | `/api/admin/property/articles` | `ArticleSummaryDto[]` |
+| POST | `/api/admin/property/articles` `SaveArticleRequest` | `AdminArticleDto` (Draft) |
+| GET/PUT/DELETE | `/api/admin/property/articles/{id}` | `AdminArticleDto` / 204 |
+| POST | `/api/admin/property/articles/{id}/publish` | `AdminArticleDto`; 400 `body` or `summary` when empty; `publishedAt` is kept from the first publish |
+| POST | `/api/admin/property/articles/{id}/unpublish` | `AdminArticleDto` (Draft) |
+| POST | `/api/admin/property/articles/preview` `{ body }` | `GuideBlockDto[]`, rendered exactly as the public page |
+| POST | `/api/admin/property/article-images` multipart `file` | `ArticleImageDto` (Processing); 400 `file` when the request isn't a form |
+| GET | `/api/admin/property/article-images/{id}` | `ArticleImageDto` |
+
+```ts
+SaveArticleRequest { title 3-150, slug? (from the title when empty; unique, else 400 slug), summary? ≤ 300, body? ≤ 50,000,
+  coverImageId? (a Ready guide image), tags? (≤ 10, slugged, ≤ 30 each), areaSlugs? (≤ 10 known places) }
+ArticleCardDto { id, title, slug, summary, coverUrl, tags, publishedAt, updatedAt }
+ArticleDto = ArticleCardDto & { authorName, areas: LocationDto[], blocks: GuideBlockDto[] }
+GuideBlockDto = { type: "html", html } | { type: "listing", listing: ListingCardDto } | { type: "area", area: LocationDto, listings: ListingCardDto[] }
+ArticleSummaryDto { id, title, slug, status: "Draft" | "Published", tags, publishedAt, updatedAt, createdAt }
+AdminArticleDto = ArticleSummaryDto & { summary, body, coverImageId, coverUrl, areaSlugs, authorName, publicUrl }
+ArticleImageDto { id, status, url, cardUrl, width, height, error }
+```

@@ -9,7 +9,8 @@ namespace Saas.Application.Property;
 
 // Enquiries
 
-public sealed record EnquiryRequest(string Name, string Phone, string? Email, string? Message);
+/// <summary><c>PartnerOffers</c>: the partner categories the seeker ticked (an unticked box sends none). Signed-in seekers only.</summary>
+public sealed record EnquiryRequest(string Name, string Phone, string? Email, string? Message, IReadOnlyList<PartnerCategory>? PartnerOffers = null);
 /// <summary>A lead in the studio inbox. <c>ListingId</c> or <c>ProjectId</c> says what it is about; <c>ListingTitle</c> is that item's title.</summary>
 public sealed record EnquiryDto(Guid Id, Guid? ListingId, string ListingTitle, string Name, string Phone, string? Email, string Message,
     EnquiryStatus Status, DateTimeOffset CreatedAt, Guid? ProjectId = null);
@@ -29,10 +30,28 @@ public sealed class EnquiryRequestValidator : AbstractValidator<EnquiryRequest>
 }
 
 /// <summary>Messages from seekers to the listing's agent.</summary>
-public sealed class LeadService(IAppDbContext db, ICurrentUser user, PropertyCore core, NotificationQueue notifications, TimeProvider clock)
+public sealed class LeadService(IAppDbContext db, ICurrentUser user, PropertyCore core, NotificationQueue notifications, TimeProvider clock,
+    PartnerLeadService partners, LocationTree locations)
 {
+    /// <summary>The partner categories ticked on an enquiry; only a signed-in seeker can tick them (their consents are listed and withdrawn in their account).</summary>
+    private List<PartnerCategory> PartnerOffers(EnquiryRequest r)
+    {
+        var chosen = PartnerRules.Clean(r.PartnerOffers, "partnerOffers");
+        if (chosen.Count > 0 && user.UserId is null) throw BadRequestException.Field("partnerOffers", "Sign in to get offers from our partners.");
+        return chosen;
+    }
+
+    private async Task<string> AreaNameAsync(Guid locationId, CancellationToken ct)
+    {
+        var tree = await locations.GetAsync(ct);
+        var area = tree.Find(locationId);
+        var city = area?.ParentId is { } p ? tree.Find(p) : null;
+        return string.Join(", ", new[] { area?.Name, city?.Name }.Where(n => !string.IsNullOrEmpty(n)));
+    }
+
     public async Task SendAsync(Guid listingId, EnquiryRequest r, CancellationToken ct)
     {
+        var offers = PartnerOffers(r);
         var listing = await db.Listings.IgnoreQueryFilters().AsNoTracking().FirstOrDefaultAsync(l => l.Id == listingId && l.Status == ListingStatus.Active && db.Tenants.Any(t => t.Id == l.TenantId && t.Status == TenantStatus.Active), ct)
             ?? throw new NotFoundException("Listing");
         core.UseTenantOf(listing.TenantId);
@@ -50,6 +69,17 @@ public sealed class LeadService(IAppDbContext db, ICurrentUser user, PropertyCor
                 ["listing"] = listing.Title, ["name"] = enquiry.Name, ["phone"] = enquiry.Phone, ["email"] = enquiry.Email ?? "",
                 ["message"] = enquiry.Message, ["link"] = $"{core.Web}/studio/enquiries",
             }, listing.TenantId);
+        if (offers.Count > 0)
+        {
+            var agencySlug = await db.AgencyProfiles.Where(a => a.TenantId == listing.TenantId).Select(a => a.Slug).FirstAsync(ct);
+            var price = Money.Format(listing.PriceMinor, listing.Currency) + listing.PricePeriod switch
+            {
+                PricePeriod.Year => " a year", PricePeriod.Month => " a month", PricePeriod.Night => " a night", _ => "",
+            };
+            await partners.ConsentAsync(user.UserId!.Value, offers, ConsentSource.Enquiry, enquiry.Id,
+                new SharedDetailsDto(enquiry.Name, enquiry.Phone, enquiry.Email, listing.Title, core.ListingUrl(agencySlug, listing.Slug),
+                    await AreaNameAsync(listing.LocationId, ct), price), listing.Id, ct);
+        }
         await db.SaveChangesAsync(ct);
         await db.AddListingStatAsync(listing.TenantId, listing.Id, StayService.Today(clock.GetUtcNow()), "enquiries", ct); // Lagos day
     }
@@ -57,6 +87,7 @@ public sealed class LeadService(IAppDbContext db, ICurrentUser user, PropertyCor
     /// <summary>A lead about a developer's live project, to the project's agent. Shown in the same inbox as listing enquiries.</summary>
     public async Task SendProjectAsync(Guid projectId, EnquiryRequest r, CancellationToken ct)
     {
+        var offers = PartnerOffers(r);
         var project = await db.DevelopmentProjects.IgnoreQueryFilters().AsNoTracking().FirstOrDefaultAsync(p => p.Id == projectId && p.Status == ProjectStatus.Active && db.Tenants.Any(t => t.Id == p.TenantId && t.Status == TenantStatus.Active), ct)
             ?? throw new NotFoundException("Project");
         core.UseTenantOf(project.TenantId);
@@ -74,6 +105,13 @@ public sealed class LeadService(IAppDbContext db, ICurrentUser user, PropertyCor
                 ["listing"] = project.Name, ["name"] = enquiry.Name, ["phone"] = enquiry.Phone, ["email"] = enquiry.Email ?? "",
                 ["message"] = enquiry.Message, ["link"] = $"{core.Web}/studio/enquiries",
             }, project.TenantId);
+        if (offers.Count > 0)
+        {
+            var agencySlug = await db.AgencyProfiles.Where(a => a.TenantId == project.TenantId).Select(a => a.Slug).FirstAsync(ct);
+            await partners.ConsentAsync(user.UserId!.Value, offers, ConsentSource.Enquiry, enquiry.Id,
+                new SharedDetailsDto(enquiry.Name, enquiry.Phone, enquiry.Email, project.Name, core.ProjectUrl(agencySlug, project.Slug),
+                    await AreaNameAsync(project.LocationId, ct), null), null, ct);
+        }
         await db.SaveChangesAsync(ct);
     }
 

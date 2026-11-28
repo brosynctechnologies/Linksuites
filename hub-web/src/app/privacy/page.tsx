@@ -76,6 +76,11 @@ export default function PrivacyPage() {
             Service providers who help us run LinkSuite: our hosting and storage providers, our email provider, and Paystack or OPay
             for payments. They may only use the data to provide their service to us.
           </li>
+          <li>
+            PropertyLink partners (mortgage lenders, movers and interior designers we have approved), only if you tick a box asking
+            for their offers, and only the details shown next to that box. You can see what you shared and withdraw it in your
+            PropertyLink account; we then ask those partners to delete it.
+          </li>
           <li>Authorities, when Nigerian law requires us to share it.</li>
         </ul>
       </LegalSection>

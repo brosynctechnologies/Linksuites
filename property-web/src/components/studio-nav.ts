@@ -37,6 +37,7 @@ export const secondaryNav: NavItem[] = [
   { href: "/studio/stays", label: "Short-lets", icon: KeyIcon },
   { href: "/studio/earnings", label: "Earnings", icon: WalletIcon },
   { href: "/studio/boosts", label: "Boosts", icon: BoltIcon },
+  { href: "/studio/banners", label: "Banner ads", icon: ChartIcon, requires: "money.manage" },
   { href: "/studio/stats", label: "Stats", icon: ChartIcon },
   { href: "/studio/verification", label: "Verification", icon: ShieldIcon },
   { href: "/studio/profile", label: "Profile", icon: UserIcon },

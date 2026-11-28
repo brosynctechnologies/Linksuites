@@ -6,7 +6,8 @@ import { formatCount } from "@/lib/format";
 import { formatMoney } from "@/lib/money";
 import { serverGet } from "@/lib/server-api";
 import { shareMetadata } from "@/lib/site";
-import type { AreaGuideDto } from "@/lib/types";
+import type { AreaGuideDto, ArticleCardDto, Paged } from "@/lib/types";
+import { AdBanners } from "@/components/ad-banner";
 import { ListingGrid } from "@/components/listing-card";
 import { LoadProblem, SitePage } from "@/components/site-chrome";
 import { buttonClass, chipClass } from "@/components/styles";
@@ -33,7 +34,10 @@ export default function AreaPage({ params }: PageProps<"/areas/[slug]">) {
 }
 
 async function Area({ slug }: { slug: string }) {
-  const res = await serverGet<AreaGuideDto>(`/api/areas/${encodeURIComponent(slug)}`);
+  const [res, guides] = await Promise.all([
+    serverGet<AreaGuideDto>(`/api/areas/${encodeURIComponent(slug)}`),
+    serverGet<Paged<ArticleCardDto>>(`/api/guides?area=${encodeURIComponent(slug)}&pageSize=6`),
+  ]);
   if (!res.ok && res.status === 404) notFound();
   if (!res.ok) {
     return (
@@ -80,6 +84,8 @@ async function Area({ slug }: { slug: string }) {
         </Link>
       </div>
 
+      <AdBanners page="city" location={loc.slug} className="mt-6" />
+
       <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <section aria-labelledby="rent-h" className="rounded-panel border border-line bg-surface p-5">
           <h2 id="rent-h" className="font-semibold text-asphalt">
@@ -125,6 +131,24 @@ async function Area({ slug }: { slug: string }) {
             Latest in {loc.name}
           </h2>
           <ListingGrid listings={g.latest} className="mt-4" />
+        </section>
+      )}
+
+      {guides.ok && guides.data.items.length > 0 && (
+        <section aria-labelledby="guides-h" className="mt-10">
+          <h2 id="guides-h" className="display-wide text-xl font-bold text-asphalt">
+            Guides to {loc.name}
+          </h2>
+          <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {guides.data.items.map((a) => (
+              <li key={a.id}>
+                <Link href={`/guides/${a.slug}`} className="block h-full rounded-panel border border-line bg-surface p-4 hover:border-adire-line">
+                  <span className="block font-semibold text-asphalt">{a.title}</span>
+                  {a.summary && <span className="mt-1 line-clamp-2 block text-sm text-slate-600">{a.summary}</span>}
+                </Link>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
 

@@ -8,8 +8,9 @@ import { useAuth } from "@/lib/auth";
 import { APP_NAME, SITE_URL } from "@/lib/config";
 import { formatShortDay, formatTime, lagosDay, phoneDigits } from "@/lib/format";
 import { trackEvent } from "@/lib/track";
-import type { AgencyCardDto, AgentCardDto, InspectionDto } from "@/lib/types";
+import type { AgencyCardDto, AgentCardDto, InspectionDto, PartnerCategory } from "@/lib/types";
 import { Avatar, Rating, VerifiedSeal } from "@/components/badges";
+import { PartnerOffersField } from "@/components/partner-offers";
 import { PhoneIcon, WhatsAppIcon } from "@/components/icons";
 import { Button, ErrorBox, Input, Modal, Notice, Tabs, Textarea, buttonClass, cx, linkClass, useFocusFirstInvalid } from "@/components/ui";
 
@@ -129,6 +130,7 @@ export function EnquiryForm({ listing, endpoint, greeting }: { listing: ContactL
     email: null as string | null,
     message: greeting ?? `Hello, is "${listing.title}" still available? I'd like to know more.`,
   });
+  const [offers, setOffers] = useState<PartnerCategory[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const [sent, setSent] = useState(false);
@@ -144,7 +146,14 @@ export function EnquiryForm({ listing, endpoint, greeting }: { listing: ContactL
     try {
       await api(endpoint ?? `/api/listings/${listing.id}/enquiries`, {
         method: "POST",
-        body: { name: name.trim(), phone: form.phone.trim(), email: email.trim() || null, message: form.message.trim() || null },
+        body: {
+          name: name.trim(),
+          phone: form.phone.trim(),
+          email: email.trim() || null,
+          message: form.message.trim() || null,
+          // Only a signed-in seeker sees the boxes; nothing goes to partners unless one is ticked.
+          partnerOffers: auth ? offers : [],
+        },
       });
       setSent(true);
     } catch (err) {
@@ -173,6 +182,7 @@ export function EnquiryForm({ listing, endpoint, greeting }: { listing: ContactL
       <Input label="Phone" type="tel" autoComplete="tel" required value={form.phone} onChange={set("phone")} placeholder="0803 123 4567" error={error?.field("phone")} />
       <Input label="Email (optional)" type="email" autoComplete="email" value={email} onChange={set("email")} error={error?.field("email")} />
       <Textarea label="Message" rows={3} value={form.message} onChange={set("message")} error={error?.field("message")} />
+      {auth && <PartnerOffersField value={offers} onChange={setOffers} shares={`your name, phone, email and "${listing.title}"`} />}
       <ErrorBox error={error} />
       <Button type="submit" loading={busy} className="w-full">
         Send enquiry
