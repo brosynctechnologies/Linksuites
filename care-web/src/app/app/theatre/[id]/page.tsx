@@ -8,10 +8,12 @@ import { useCare } from "@/lib/care-me";
 import { formatDay, money } from "@/lib/format";
 import { useAction } from "@/lib/mutate";
 import { canSeeTheatre, canWriteOperationNote } from "@/lib/roles";
-import { PROCEDURE_STATUS, type ChecklistPhaseDto, type OperationNoteDto, type ProcedureDto } from "@/lib/types/theatre";
+import { useApi } from "@/lib/use-api";
+import type { PriceItemDto } from "@/lib/types";
+import { PROCEDURE_STATUS, type ChecklistPhaseDto, type OperationNoteDto, type ProcedureChargeDto, type ProcedureDto } from "@/lib/types/theatre";
 import { lagosTime } from "@/components/check-in";
 import { EmergencyReason, useClinicalRead } from "@/components/emergency-reason";
-import { ApiErrorView, Badge, Button, Card, ErrorBox, Input, NoAccess, Notice, PageHeader, PageLoader, SectionTitle, Textarea, Wristband } from "@/components/ui";
+import { ApiErrorView, Badge, Button, Card, Checkbox, ErrorBox, Input, NoAccess, Notice, PageHeader, PageLoader, SectionTitle, Textarea, Wristband } from "@/components/ui";
 
 const lagosDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos" });
 
@@ -30,6 +32,7 @@ export default function ProcedurePage() {
   const cancel = useAction();
   const [cancelReason, setCancelReason] = useState("");
   const [cancelling, setCancelling] = useState(false);
+  const [skipped, setSkipped] = useState<ProcedureChargeDto[]>([]);
   const { gate } = read;
 
   if (!allowed) return <NoAccess text="Theatre is for doctors, nurses and the medical director." />;
@@ -103,12 +106,26 @@ export default function ProcedurePage() {
         <OperationNote note={p.operationNote} editable={writable && canWriteOperationNote(access) && isSurgeon} send={send} />
       )}
 
+      {skipped.length > 0 && (
+        <Notice tone="warning">
+          Not charged (no longer on the active price list): {skipped.map((c) => c.name || "a removed item").join(", ")}. Add them to the bill by hand if they apply.
+        </Notice>
+      )}
+
+      {writable && (p.status === "Booked" || p.status === "InProgress") && <Charges key={`${p.admissionId}-${p.visitId}-${p.charges.map((c) => c.priceItemId).join()}`} p={p} send={send} />}
+
       {writable && p.status === "InProgress" && (
         <Card className="space-y-2">
           <SectionTitle>Complete</SectionTitle>
           <p className="text-sm text-slate-700">Once the sign out is ticked and the operation note is signed, completing the procedure charges it to the bill.</p>
           <ErrorBox error={complete.error} />
-          <Button loading={complete.busy} onClick={() => complete.run(() => send("/complete", "POST"))}>
+          <Button
+            loading={complete.busy}
+            onClick={async () => {
+              const res = await complete.run(() => send("/complete", "POST"));
+              if (res.ok) setSkipped(res.data.skippedCharges ?? []);
+            }}
+          >
             Complete the procedure
           </Button>
         </Card>
@@ -144,6 +161,61 @@ export default function ProcedurePage() {
         </Card>
       )}
     </div>
+  );
+}
+
+/**
+ * Wave 4 review: the charges and the bill link change while the procedure is booked or in progress, so a final bill or an item taken off
+ * the price list never leaves completion stuck. Without a link, completion uses the current admission, else the open visit on the
+ * procedure's day.
+ */
+function Charges({ p, send }: { p: ProcedureDto; send: Send }) {
+  const prices = useApi<PriceItemDto[]>("/api/care/price-list");
+  const [charges, setCharges] = useState<string[]>(p.charges.map((c) => c.priceItemId));
+  const [keepLink, setKeepLink] = useState(true);
+  const save = useAction();
+  const linked = p.admissionId !== null || p.visitId !== null;
+  if (prices.error) return <ApiErrorView error={prices.error} onRetry={prices.reload} />;
+  if (!prices.data) return null;
+  const items = prices.data.filter((i) => i.category === "Procedure" && (i.active || charges.includes(i.id)));
+  return (
+    <Card className="space-y-3">
+      <SectionTitle>Charges and bill</SectionTitle>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {items.map((i) => (
+          <Checkbox
+            key={i.id}
+            label={`${i.name} (${money(i.priceMinor)})${i.active ? "" : ", no longer on the price list"}`}
+            checked={charges.includes(i.id)}
+            onChange={(on) => setCharges(on ? [...charges, i.id] : charges.filter((x) => x !== i.id))}
+          />
+        ))}
+      </div>
+      {save.error?.field("priceItemIds") && <p className="text-xs text-arterial">{save.error.field("priceItemIds")}</p>}
+      {linked && (
+        <Checkbox
+          label={`Charge the linked ${p.admissionId ? "admission" : "visit"} (untick to use the current admission, else the open visit on the procedure's day)`}
+          checked={keepLink}
+          onChange={setKeepLink}
+        />
+      )}
+      <ErrorBox error={save.error && !save.error.field("priceItemIds") ? save.error : null} />
+      <Button
+        variant="secondary"
+        loading={save.busy}
+        onClick={() =>
+          save.run(() =>
+            send("/charges", "PUT", {
+              admissionId: keepLink ? p.admissionId : null,
+              visitId: keepLink ? p.visitId : null,
+              priceItemIds: charges.filter((id) => prices.data!.some((i) => i.id === id && i.active)),
+            }),
+          )
+        }
+      >
+        Save charges
+      </Button>
+    </Card>
   );
 }
 
