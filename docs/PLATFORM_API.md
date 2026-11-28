@@ -569,7 +569,8 @@ by `paid_at`). Measures (amounts NGN only, in kobo):
   suspended now drops out of past periods too). Its total is the level at the end of the range, not a sum.
 - `payments_count`, `payments_amount`, `refunds`, `plan_revenue`: the Payments page's sources and rule (course sales, stays, boosts, plan
   payments), dated by when the payment was made: count of payments that received money; collected less refunds; refunded; plan
-  payments collected.
+  payments collected. A plan payment refunded in part counts what was kept (amount − `refundedMinor`) as collected and plan revenue,
+  and only `refundedMinor` as refunded, matching the Payments page row.
 - `sms_credit_sold`: paid SMS credit purchases, dated by when they were paid.
 
 ### Admins (SuperAdmin)

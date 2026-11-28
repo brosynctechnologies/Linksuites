@@ -37,12 +37,14 @@ public sealed class ReportBuilderTests(ApiFixture api)
             return t.Id;
         });
 
-    private Task PaymentAsync(Guid tenantId, long amount, PaymentStatus status, DateTimeOffset createdAt, string currency = "NGN") => api.WithDbAsync(async db =>
+    // A Refunded payment is refunded in full unless refunded says how much went back.
+    private Task PaymentAsync(Guid tenantId, long amount, PaymentStatus status, DateTimeOffset createdAt, string currency = "NGN", long? refunded = null) =>
+        api.WithDbAsync(async db =>
     {
         db.Payments.Add(new Payment
         {
             TenantId = tenantId, AmountMinor = amount, Currency = currency, Provider = "paystack", ProviderRef = "rb_" + Guid.NewGuid().ToString("N"),
-            Status = status, Purpose = "subscription", CreatedAt = createdAt, PaidAt = status is PaymentStatus.Succeeded or PaymentStatus.Refunded ? createdAt : null,
+            Status = status, RefundedMinor = refunded ?? (status == PaymentStatus.Refunded ? amount : 0), Purpose = "subscription", CreatedAt = createdAt, PaidAt = status is PaymentStatus.Succeeded or PaymentStatus.Refunded ? createdAt : null,
         });
         return await db.SaveChangesAsync(Ct);
     });
@@ -110,6 +112,26 @@ public sealed class ReportBuilderTests(ApiFixture api)
         var daily = await Json(await finance.PostAsJsonAsync("/api/platform/reports/run",
             Definition("day", "2019-03-04", "2019-03-06", measures: ["signups"]), Ct));
         Assert.Equal([1L, 1, 1], daily.GetProperty("rows").EnumerateArray().Select(r => V(r, "signups")));
+    }
+
+    [Fact]
+    public async Task A_partial_plan_refund_counts_like_the_payments_page()
+    {
+        // April 2019: a month no other test writes to. 300,000 paid, 100,000 of it refunded: 200,000 collected, 100,000 refunded.
+        var inv = await TenantAsync("invoices", At(2019, 4, 2), TenantStatus.Closed);
+        await PaymentAsync(inv, 300_000, PaymentStatus.Refunded, At(2019, 4, 3), refunded: 100_000);
+        var (finance, _, _) = await PlatformAuthTests.PanelAdminAsync(api, PlatformRole.Finance);
+
+        var report = await Json(await finance.PostAsJsonAsync("/api/platform/reports/run",
+            Definition("month", "2019-04-01", "2019-04-30", measures: ["payments_count", "payments_amount", "plan_revenue", "refunds"]), Ct));
+        var april = Assert.Single(report.GetProperty("rows").EnumerateArray().ToList());
+        Assert.Equal((1L, 200_000L, 200_000L, 100_000L),
+            (V(april, "payments_count"), V(april, "payments_amount"), V(april, "plan_revenue"), V(april, "refunds")));
+
+        // The Payments page says the same for this payment.
+        var page = await Json(await finance.GetAsync("/api/platform/payments?from=2019-04-01T00:00:00Z&to=2019-04-30T23:59:59Z&pageSize=100", Ct));
+        var row = Assert.Single(page.GetProperty("items").EnumerateArray().Where(r => r.GetProperty("businessId").GetGuid() == inv).ToList());
+        Assert.Equal((200_000L, 100_000L), (row.GetProperty("collectedMinor").GetInt64(), row.GetProperty("refundedMinor").GetInt64()));
     }
 
     [Fact]
