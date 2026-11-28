@@ -63,6 +63,29 @@ namespace Saas.Infrastructure.Persistence.Migrations
                 nullable: false,
                 defaultValue: 0L);
 
+            migrationBuilder.CreateTable(
+                name: "feature_flags",
+                columns: table => new
+                {
+                    key = table.Column<string>(type: "character varying(60)", maxLength: 60, nullable: false),
+                    description = table.Column<string>(type: "character varying(300)", maxLength: 300, nullable: false),
+                    state = table.Column<string>(type: "character varying(30)", maxLength: 30, nullable: false),
+                    percentage = table.Column<int>(type: "integer", nullable: false),
+                    business_ids = table.Column<string>(type: "jsonb", nullable: false),
+                    created_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                    updated_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                    updated_by_user_id = table.Column<Guid>(type: "uuid", nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("pk_feature_flags", x => x.key);
+                });
+
+            migrationBuilder.InsertData(
+                table: "feature_flags",
+                columns: new[] { "key", "business_ids", "created_at", "description", "percentage", "state", "updated_at", "updated_by_user_id" },
+                values: new object[] { "demo", "[]", new DateTimeOffset(new DateTime(2026, 11, 28, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)), "Demo flag: shows that GET /api/me/flags and the apps' flag helpers work. No feature reads it.", 0, "Off", new DateTimeOffset(new DateTime(2026, 11, 28, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)), null });
+
             migrationBuilder.CreateIndex(
                 name: "ix_payments_refund_pending_since",
                 table: "payments",
@@ -76,6 +99,9 @@ namespace Saas.Infrastructure.Persistence.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.DropTable(
+                name: "feature_flags");
+
             migrationBuilder.DropIndex(
                 name: "ix_payments_refund_pending_since",
                 table: "payments");

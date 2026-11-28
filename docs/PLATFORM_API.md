@@ -388,7 +388,7 @@ AuditRowDto { id, tenantId, businessName, product /* null when the row has no bu
   entityId, beforeJson, afterJson /* JSON strings or null */, ip, createdAt }
 ```
 Admin actions: `admin.login`, `admin.add`, `admin.role`, `admin.remove`, `business.suspend`, `business.reactivate`, `business.comp`,
-`support.view_as.start`, `plan.create`, `plan.update`, `user.unlock`, `user.send_login_code`, `user.send_password_reset`,
+`support.view_as.start`, `plan.create`, `plan.update`, `plan.refund`, `flag.create`, `flag.update`, `flag.delete`, `user.unlock`, `user.send_login_code`, `user.send_password_reset`,
 `user.sign_out_everywhere`, `admin.grant_cli` (the [recovery command](#recovery); no actor). Users' own actions: `user.password_reset`, `user.password_change`. Customer data changes are also logged
 (`added`/`modified`/`deleted` on audited entities). Ending a session (sign-out, end view) is not audited; a support view's end time
 is on the session and shows in Account activity.
@@ -416,6 +416,31 @@ Secrets are taken out before an error is stored or emailed (message, path and st
 `rk_…` keys, and the values of `password=`, `pwd=`, `secret=`, `client_secret=`, `token=`, `access_token=`, `api_key=`, `key=`,
 `signature=` (query strings, connection strings, form bodies) and of the same names as JSON string fields. Each becomes `[redacted]`.
 Other values (`page=2`, `Username=app`) stay.
+
+### Feature flags (SuperAdmin edits, Support reads; Wave 4)
+A flag turns a feature on without a deploy. `state`: `Off`; `All` (every business); `Percentage` (`percentage` 0-100 of businesses:
+a business is in when the first four bytes of SHA-256(`"{key}:{tenantId}"`) mod 100 are below it, so the same businesses stay in as
+the percentage rises, and each flag picks its own share); `Named` (`businessIds`, 1-500 existing businesses). An unknown flag is off.
+
+| Method | Path | Role | Returns |
+|---|---|---|---|
+| GET | `/api/platform/flags` | Support | `FeatureFlagDto[]` by key |
+| POST | `/api/platform/flags` `{ key, description, state, percentage?, businessIds? }` | SuperAdmin | `FeatureFlagDto`. `key`: 2-60 of `a-z 0-9 . -`, starting with a letter or digit, never changes (409 when taken). `description` 1-300. 400 for a percentage outside 0-100 or a Named flag with no or unknown businesses. Audit `flag.create`. |
+| PUT | `/api/platform/flags/{key}` `{ description, state, percentage?, businessIds? }` | SuperAdmin | `FeatureFlagDto`; 404 unknown key. Audit `flag.update` with before and after. |
+| DELETE | `/api/platform/flags/{key}` | SuperAdmin | 204; 404 unknown key. Audit `flag.delete` with what it was. Code still checking it reads it as off. |
+| GET | `/api/me/flags` | any signed-in user (a support view too) | `{ flags: string[] }`: only the keys **on** for the current business, sorted; empty without a business. |
+
+```ts
+FeatureFlagDto { key, description, state: "Off" | "All" | "Percentage" | "Named", percentage, businesses: [{ id, name, product }],
+  createdAt, updatedAt, updatedByName }
+```
+
+In the API, features check `IFeatureFlags.IsEnabledAsync(key, tenantId)` (or `EnabledForAsync(tenantId)`). Every flag is cached per
+server for 30 seconds; a save drops this server's cache at once, so another server sees it within 30 seconds. In the product apps
+(`web`, `invoice-web`, `booking-web`, `course-web`, `property-web`, `school-web`, `care-web`), `src/lib/flags.ts` has
+`useFlags()` → `{ has(key), loaded }`; every flag reads as off while loading, on an error or signed out. Nothing is wired to a flag
+yet. **Demo flag:** `demo` ships in the migration, off; turn it on (for everyone, or name your own test business) and
+`GET /api/me/flags` lists `demo`, and `useFlags().has(DEMO_FLAG)` is true in the apps, which shows the whole path works. No feature reads it.
 
 ### SMS (Finance; Wave 4)
 The admin console's SMS page. All four routes: Finance or SuperAdmin.

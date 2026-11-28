@@ -263,6 +263,10 @@ public static class DependencyInjection
         services.AddScoped<Platform.PlatformErrorsService>();
         services.AddScoped<Platform.PlatformTransfersService>();
         services.AddScoped<Platform.PlatformRefundsService>();
+        services.AddSingleton<Platform.FeatureFlagCache>();
+        services.AddScoped<Platform.IFeatureFlags, Platform.FeatureFlags>();
+        services.AddScoped<Platform.MyFlagsService>();
+        services.AddScoped<Platform.PlatformFlagsService>();
         services.AddScoped<Platform.PlatformOverviewService>();
         services.AddScoped<Platform.PlatformAuditService>();
         services.AddScoped<Platform.PlatformAdminsService>();

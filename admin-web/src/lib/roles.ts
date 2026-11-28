@@ -14,6 +14,8 @@ export type Area =
   | "payment.settings" // change the online payment switch, plan provider and company bank details
   | "audit"
   | "errors" // crashes in the API and the web apps
+  | "flags" // read feature flags
+  | "flags.edit" // turn features on and off for businesses
   | "admins"
   | "account";
 
@@ -30,6 +32,8 @@ export const AREA_ROLES: Record<Area, PlatformRole[] | "any"> = {
   "payment.settings": ["SuperAdmin"],
   audit: ["Support"],
   errors: ["Support"],
+  flags: ["Support"],
+  "flags.edit": ["SuperAdmin"],
   admins: ["SuperAdmin"],
   account: "any",
 };

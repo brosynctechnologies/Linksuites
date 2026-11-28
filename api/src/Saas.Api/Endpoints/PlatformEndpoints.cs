@@ -113,6 +113,21 @@ public static class PlatformEndpoints
         platform.MapPut("/payment-settings", (SavePaymentSettingsRequest r, PlatformPaymentSettingsService s, CancellationToken ct) => s.UpdateAsync(r, ct))
             .RequireAuthorization(Policies.PlatformSuper);
 
+        // Wave 4: feature flags. Support reads them; only a super admin changes who gets a feature.
+        var flags = platform.MapGroup("/flags");
+        flags.MapGet("/", (PlatformFlagsService s, CancellationToken ct) => s.ListAsync(ct)).RequireAuthorization(Policies.PlatformSupport);
+        flags.MapPost("/", (SaveFeatureFlagRequest r, PlatformFlagsService s, CancellationToken ct) => s.CreateAsync(r, ct))
+            .RequireAuthorization(Policies.PlatformSuper);
+        flags.MapPut("/{key}", (string key, SaveFeatureFlagRequest r, PlatformFlagsService s, CancellationToken ct) => s.UpdateAsync(key, r, ct))
+            .RequireAuthorization(Policies.PlatformSuper);
+        flags.MapDelete("/{key}", async (string key, PlatformFlagsService s, CancellationToken ct) =>
+        {
+            await s.DeleteAsync(key, ct);
+            return Results.NoContent();
+        }).RequireAuthorization(Policies.PlatformSuper);
+        // The flags on for the signed-in business, for the product apps (no admin role needed).
+        app.MapGet("/api/me/flags", (MyFlagsService s, CancellationToken ct) => s.GetAsync(ct)).RequireAuthorization().WithTags("Account");
+
         // Errors seen in production (API crashes and web app crash reports), grouped by kind. Support reads them and marks them fixed.
         var errors = platform.MapGroup("/errors").RequireAuthorization(Policies.PlatformSupport);
         errors.MapGet("/", (string? status, PlatformErrorsService s, CancellationToken ct) => s.ListAsync(status, ct));

@@ -64,6 +64,10 @@ public sealed partial class NextReleaseRoleTableTests(ApiFixture api)
         ["GET /api/platform/sms/businesses"] = [Fin],
         ["GET /api/platform/sms/businesses/{id:guid}/ledger"] = [Fin],
         ["POST /api/platform/sms/businesses/{id:guid}/adjust"] = [Fin],
+        ["GET /api/platform/flags/"] = [Sup],
+        ["POST /api/platform/flags/"] = [], // who gets a feature: super admin only
+        ["PUT /api/platform/flags/{key}"] = [],
+        ["DELETE /api/platform/flags/{key}"] = [],
         ["GET /api/platform/errors/"] = [Sup],
         ["POST /api/platform/errors/{id:guid}/resolve"] = [Sup],
 

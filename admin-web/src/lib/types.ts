@@ -243,6 +243,30 @@ export interface PaymentRow {
   refundPending: boolean;
 }
 
+/** Feature flags (GET /api/platform/flags; Wave 4). */
+export type FlagState = "Off" | "All" | "Percentage" | "Named";
+
+export interface FeatureFlagDto {
+  key: string;
+  description: string;
+  state: FlagState;
+  /** 0-100, used when state is Percentage. */
+  percentage: number;
+  /** Used when state is Named. */
+  businesses: { id: string; name: string; product: string }[];
+  createdAt: string;
+  updatedAt: string;
+  updatedByName: string | null;
+}
+
+export interface SaveFeatureFlagRequest {
+  key?: string;
+  description: string;
+  state: FlagState;
+  percentage?: number;
+  businessIds?: string[];
+}
+
 /** POST /api/platform/payments/{id}/refund: what happened to the payment and the plan. */
 export interface PlanRefundResult {
   paymentId: string;

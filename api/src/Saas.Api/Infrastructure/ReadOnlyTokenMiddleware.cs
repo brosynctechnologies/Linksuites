@@ -26,9 +26,10 @@ public sealed class ReadOnlyTokenMiddleware(RequestDelegate next)
         // A support view shows the business, not the owner's own life as a learner, home-seeker or parent.
         if (context.User.FindFirstValue(AppClaims.ViewAs) is not null
             && (context.Request.Path.StartsWithSegments("/api/learn") || context.Request.Path.StartsWithSegments("/api/parent")
-                // The bell is part of the business's screens, so a support view may read it (writes are already refused above).
+                // The bell and the business's feature flags are part of the business's screens, so a support view may read them
+                // (writes are already refused above).
                 || context.Request.Path.StartsWithSegments("/api/me", out var rest) && rest.HasValue && rest.Value != "/"
-                    && !context.Request.Path.StartsWithSegments("/api/me/notifications")))
+                    && !context.Request.Path.StartsWithSegments("/api/me/notifications") && !context.Request.Path.StartsWithSegments("/api/me/flags")))
         {
             context.Response.StatusCode = StatusCodes.Status403Forbidden;
             await problems.WriteAsync(new ProblemDetailsContext
