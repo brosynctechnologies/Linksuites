@@ -321,12 +321,17 @@ public sealed class TheatreService(
     {
         var caller = await access.CallerAsync(ct);
         CareOrders.EnsureDoctor(access, caller, SurgeonOnly);
-        var procedure = await OpenAsync(id, reason, ct);
+        var procedure = await OpenAsync(id, reason, ct, tracked: true);
+        if (r.BloodLossMl is { } loss && (loss < 0 || loss > 20_000)) throw BadRequestException.Field("bloodLossMl", "Blood loss is 0 to 20,000 ml.");
+        // Wave 4 review: under the procedure's lock, re-read, so two first saves make one note and a save can't land after the signature.
+        await using var tx = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
+        await db.LockAsync(ProcedureLockKey(id), ct);
+        await db.Entry(procedure).ReloadAsync(ct);
         EnsureSurgeon(caller, procedure);
         if (procedure.Status is not (ProcedureStatus.InProgress or ProcedureStatus.Done))
             throw new ConflictException("Write the operation note once the operation has started (the time out).", "procedure_not_started");
-        if (r.BloodLossMl is { } loss && (loss < 0 || loss > 20_000)) throw BadRequestException.Field("bloodLossMl", "Blood loss is 0 to 20,000 ml.");
         var note = await db.OperationNotes.FirstOrDefaultAsync(n => n.ProcedureId == id, ct);
+        if (note is not null) await db.Entry(note).ReloadAsync(ct);
         if (note is { Status: NoteStatus.Signed }) throw new ConflictException("The operation note is signed. Add corrections as a new note in the record.", "note_signed");
         if (note is null)
         {
@@ -342,6 +347,7 @@ public sealed class TheatreService(
         note.WrittenBy = caller.UserId;
         note.WrittenAt = clock.GetUtcNow();
         await db.SaveChangesAsync(ct);
+        if (tx is not null) await tx.CommitAsync(ct);
         return await ReadAsync(id, ct);
     }
 
@@ -350,18 +356,24 @@ public sealed class TheatreService(
     {
         var caller = await access.CallerAsync(ct);
         CareOrders.EnsureDoctor(access, caller, SurgeonOnly);
-        var procedure = await OpenAsync(id, reason, ct);
+        var procedure = await OpenAsync(id, reason, ct, tracked: true);
+        // Wave 4 review: the same lock as the save, so the note signed is the note as last saved, and stays as signed.
+        await using var tx = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
+        await db.LockAsync(ProcedureLockKey(id), ct);
+        await db.Entry(procedure).ReloadAsync(ct);
         EnsureSurgeon(caller, procedure);
         var note = await db.OperationNotes.FirstOrDefaultAsync(n => n.ProcedureId == id, ct)
             ?? throw new ConflictException("Write the operation note first.", "no_operation_note");
-        if (text.Read(note.ProcedureDone) is null && text.Read(note.Findings) is null)
-            throw new ConflictException("Write the findings or the procedure done before signing.", "note_empty");
+        await db.Entry(note).ReloadAsync(ct);
         if (note.Status != NoteStatus.Signed)
         {
+            if (text.Read(note.ProcedureDone) is null && text.Read(note.Findings) is null)
+                throw new ConflictException("Write the findings or the procedure done before signing.", "note_empty");
             note.Status = NoteStatus.Signed;
             note.SignedAt = clock.GetUtcNow();
             await db.SaveChangesAsync(ct);
         }
+        if (tx is not null) await tx.CommitAsync(ct);
         return await ReadAsync(id, ct);
     }
 

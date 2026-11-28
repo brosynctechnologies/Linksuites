@@ -440,6 +440,30 @@ public sealed class CareTheatreTests(ApiFixture api)
     }
 
     [Fact]
+    public async Task Operation_note_saves_and_signs_never_race()
+    {
+        var w = await WorldAsync("Theatre Note Race Clinic");
+        var id = Id(await BookAsync(w, At(Tomorrow, 9)));
+        var path = $"/api/care/theatre/procedures/{id}";
+        foreach (var item in TheatreChecklist.Items.Where(i => i.Phase == "SignIn").Select(i => i.Key).Append("team-introduced"))
+            await Json(await w.Surgeon.PostAsJsonAsync($"{path}/checklist", new { item }, Ct));
+        // Two first saves at once: both answered, one note.
+        var saves = await Task.WhenAll(Enumerable.Range(0, 4).Select(i =>
+            w.Surgeon.PutAsJsonAsync($"{path}/operation-note", new { findings = $"Findings {i}", procedureDone = "Appendicectomy" }, Ct)));
+        foreach (var s in saves) await Json(s);
+        Assert.Equal(1, await api.WithDbAsync(db => db.OperationNotes.IgnoreQueryFilters().CountAsync(n => n.ProcedureId == id, Ct)));
+        // A save racing the signature: either lands before it or is refused; the signed note is what was signed.
+        var race = await Task.WhenAll(
+            w.Surgeon.PostAsync($"{path}/operation-note/sign", null, Ct),
+            w.Surgeon.PutAsJsonAsync($"{path}/operation-note", new { findings = "Late change", procedureDone = "Appendicectomy" }, Ct));
+        await Json(race[0]);
+        if (!race[1].IsSuccessStatusCode) await AssertProblemAsync(race[1], HttpStatusCode.Conflict, "note_signed");
+        var signed = await Json(await w.Surgeon.GetAsync(path, Ct));
+        Assert.Equal("Signed", signed.GetProperty("operationNote").GetProperty("status").GetString());
+        await AssertProblemAsync(await w.Surgeon.PutAsJsonAsync($"{path}/operation-note", new { findings = "After" }, Ct), HttpStatusCode.Conflict, "note_signed");
+    }
+
+    [Fact]
     public async Task Completion_without_a_link_uses_only_an_open_visit_from_the_procedures_day()
     {
         var w = await WorldAsync("Theatre Same Day Clinic");
