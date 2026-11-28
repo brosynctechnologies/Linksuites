@@ -15,6 +15,8 @@ public sealed record BookProcedureRequest(
     Guid? ScrubNurseUserId, IReadOnlyList<Guid>? AssistantUserIds, Guid? AdmissionId, Guid? VisitId, IReadOnlyList<Guid>? PriceItemIds);
 
 public sealed record CancelProcedureRequest(string? Reason);
+/// <summary>Wave 4 review: a procedure's bill links and charges, changeable while it is booked or in progress.</summary>
+public sealed record ProcedureChargesRequest(Guid? AdmissionId, Guid? VisitId, IReadOnlyList<Guid>? PriceItemIds);
 public sealed record ChecklistTickRequest(string? Item);
 public sealed record OperationNoteRequest(string? Findings, string? ProcedureDone, string? Complications, int? BloodLossMl, string? PostOpInstructions);
 
@@ -27,13 +29,16 @@ public sealed record OperationNoteDto(
     Guid SurgeonUserId, string SurgeonName, string? Findings, string? ProcedureDone, string? Complications, int? BloodLossMl, string? PostOpInstructions,
     NoteStatus Status, string WrittenByName, DateTimeOffset WrittenAt, DateTimeOffset? SignedAt);
 
-/// <summary>One procedure with its team, charges, checklist and operation note (clinical staff only; a logged open).</summary>
+/// <summary>
+/// One procedure with its team, charges, checklist and operation note (clinical staff only; a logged open). <see cref="SkippedCharges"/> is
+/// set only on the completion's answer: the procedure's price items that were off the active price list then, so not charged.
+/// </summary>
 public sealed record ProcedureDto(
     Guid Id, Guid PatientId, string PatientNumber, string PatientName, Guid RoomId, string RoomName, string ProcedureName, DateTimeOffset Start,
     DateTimeOffset End, ProcedureStatus Status, TeamMemberDto Surgeon, TeamMemberDto? Anaesthetist, TeamMemberDto? ScrubNurse,
     IReadOnlyList<TeamMemberDto> Assistants, Guid? AdmissionId, Guid? VisitId, IReadOnlyList<ProcedureChargeDto> Charges, string BookedByName,
     DateTimeOffset BookedAt, string? CancelReason, DateTimeOffset? CompletedAt, Guid? BillId, IReadOnlyList<ChecklistPhaseDto> Checklist,
-    OperationNoteDto? OperationNote);
+    OperationNoteDto? OperationNote, IReadOnlyList<ProcedureChargeDto>? SkippedCharges = null);
 
 /// <summary>A row of the theatre list or of a patient's procedures.</summary>
 public sealed record ProcedureListItemDto(
@@ -215,6 +220,7 @@ public sealed class TheatreService(
         await EnsureNoSelfAddAsync(await access.CallerAsync(ct), current.PatientId, plan, TeamOf(current), ct);
         await using var tx = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         await LockAsync(plan.RoomId, plan.SurgeonId, (current.RoomId, current.SurgeonUserId), ct);
+        await db.LockAsync(ProcedureLockKey(id), ct); // after the room and surgeon locks; the tick, charges and completion take only this one
         var procedure = await db.TheatreProcedures.FirstAsync(p => p.Id == id, ct);
         await db.Entry(procedure).ReloadAsync(ct);
         EnsureBooked(procedure);
@@ -243,6 +249,29 @@ public sealed class TheatreService(
         foreach (var a in await db.CareAssignments.Where(a => a.PatientId == procedure.PatientId && a.Kind == CareAssignmentKind.TheatreTeam
                      && a.ProcedureId == procedure.Id).ToListAsync(ct))
             a.EndedAt = now;
+        await db.SaveChangesAsync(ct);
+        if (tx is not null) await tx.CommitAsync(ct);
+        return await ReadAsync(id, ct);
+    }
+
+    /// <summary>
+    /// Wave 4 review: changes the procedure's bill links (admission, visit) and charges while it is booked or in progress (the rest of the
+    /// booking is fixed once the time out starts it), so a final bill or a price item taken off the list never leaves completion stuck.
+    /// The same checks as booking (the patient's own admission or visit, active price items, at most 10). 409 <c>procedure_closed</c> once
+    /// completed or cancelled. Under the procedure's lock, so it can't cross the completion.
+    /// </summary>
+    public async Task<ProcedureDto> SetChargesAsync(Guid id, ProcedureChargesRequest r, string? reason, CancellationToken ct)
+    {
+        var current = await OpenAsync(id, reason, ct);
+        var (admissionId, visitId, items) = await ValidateLinksAsync(current.PatientId, r.AdmissionId, r.VisitId, r.PriceItemIds, ct);
+        await using var tx = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
+        await db.LockAsync(ProcedureLockKey(id), ct);
+        var procedure = await db.TheatreProcedures.FirstAsync(p => p.Id == id, ct);
+        await db.Entry(procedure).ReloadAsync(ct);
+        EnsureOpen(procedure);
+        procedure.AdmissionId = admissionId;
+        procedure.VisitId = visitId;
+        procedure.PriceItemIds = items;
         await db.SaveChangesAsync(ct);
         if (tx is not null) await tx.CommitAsync(ct);
         return await ReadAsync(id, ct);
@@ -357,26 +386,55 @@ public sealed class TheatreService(
             throw new ConflictException("The surgeon signs the operation note before the procedure is completed.", "operation_note_unsigned");
 
         var bill = await BillAsync(procedure, ct);
-        foreach (var itemId in procedure.PriceItemIds) await billing.AddLineAsync(bill.Id, itemId, 1, $"theatre:{id}", ct);
+        // Wave 4 review: a price item taken off the list since booking is skipped (and reported), not a dead end.
+        var items = await db.PriceItems.AsNoTracking().Where(i => procedure.PriceItemIds.Contains(i.Id)).ToDictionaryAsync(i => i.Id, ct);
+        var skipped = new List<ProcedureChargeDto>();
+        foreach (var itemId in procedure.PriceItemIds)
+        {
+            if (items.GetValueOrDefault(itemId) is { Active: true }) await billing.AddLineAsync(bill.Id, itemId, 1, $"theatre:{id}", ct);
+            else skipped.Add(new ProcedureChargeDto(itemId, items.GetValueOrDefault(itemId)?.Name ?? "", items.GetValueOrDefault(itemId)?.PriceMinor ?? 0));
+        }
         procedure.Status = ProcedureStatus.Done;
         procedure.CompletedAt = clock.GetUtcNow();
         procedure.BillId = bill.Id;
         await db.SaveChangesAsync(ct);
         if (tx is not null) await tx.CommitAsync(ct);
-        return await ReadAsync(id, ct);
+        return await ReadAsync(id, ct) with { SkippedCharges = skipped };
     }
 
+    public const string LinkedBillFinal =
+        "The bill this procedure is linked to is final (the patient was discharged). Change the procedure's admission or visit link to an open one, then complete it.";
+
+    /// <summary>
+    /// The bill the procedure's charges go on: the linked admission's, else the linked visit's, else the patient's current admission's, else
+    /// the patient's open visit from the procedure's own (Lagos) day. A final bill is passed over; when a linked bill was final and nothing
+    /// else fits, 409 <c>linked_bill_final</c> says to change the link; with no bill at all, 409 <c>no_bill</c>.
+    /// </summary>
     private async Task<PatientBill> BillAsync(TheatreProcedure p, CancellationToken ct)
     {
-        if (p.AdmissionId is { } admissionId) return await billing.OpenBillForAdmissionAsync(p.PatientId, admissionId, ct);
-        if (p.VisitId is { } visitId) return await billing.OpenBillForVisitAsync(p.PatientId, visitId, ct);
+        var linkedFinal = false;
+        if (p.AdmissionId is { } admissionId)
+        {
+            var bill = await billing.OpenBillForAdmissionAsync(p.PatientId, admissionId, ct);
+            if (bill.FinalisedAt is null) return bill;
+            linkedFinal = true;
+        }
+        if (p.VisitId is { } visitId)
+        {
+            var bill = await billing.OpenBillForVisitAsync(p.PatientId, visitId, ct);
+            if (bill.FinalisedAt is null) return bill;
+            linkedFinal = true;
+        }
         var admission = await db.Admissions.AsNoTracking().Where(a => a.PatientId == p.PatientId && a.Status == AdmissionStatus.Admitted)
             .OrderByDescending(a => a.AdmittedAt).Select(a => (Guid?)a.Id).FirstOrDefaultAsync(ct);
-        if (admission is { } a2) return await billing.OpenBillForAdmissionAsync(p.PatientId, a2, ct);
-        var visit = await db.Visits.AsNoTracking().Where(v => v.PatientId == p.PatientId && v.Stage != VisitStage.Done)
+        if (admission is { } a2 && await billing.OpenBillForAdmissionAsync(p.PatientId, a2, ct) is { FinalisedAt: null } admissionBill) return admissionBill;
+        var from = new DateTimeOffset(CareCalendar.Today(p.Start).ToDateTime(TimeOnly.MinValue), CareCalendar.LagosOffset).ToUniversalTime();
+        var to = from.AddDays(1);
+        var visit = await db.Visits.AsNoTracking().Where(v => v.PatientId == p.PatientId && v.Stage != VisitStage.Done && v.ArrivedAt >= from && v.ArrivedAt < to)
             .OrderByDescending(v => v.ArrivedAt).Select(v => (Guid?)v.Id).FirstOrDefaultAsync(ct);
-        if (visit is { } v2) return await billing.OpenBillForVisitAsync(p.PatientId, v2, ct);
-        throw new ConflictException("Link this procedure to an admission or a visit (or check the patient in) so its charges have a bill.", "no_bill");
+        if (visit is { } v2 && await billing.OpenBillForVisitAsync(p.PatientId, v2, ct) is { FinalisedAt: null } visitBill) return visitBill;
+        if (linkedFinal) throw new ConflictException(LinkedBillFinal, "linked_bill_final");
+        throw new ConflictException("Link this procedure to an admission or a visit (or check the patient in on the day of the procedure) so its charges have a bill.", "no_bill");
     }
 
     // ---------- Reads ----------
@@ -460,15 +518,23 @@ public sealed class TheatreService(
         if (assistants.Count > 6) throw BadRequestException.Field("assistantUserIds", "At most 6 assistants.");
         if (assistants.Any(a => !Clinical(a))) throw BadRequestException.Field("assistantUserIds", "Assistants are the clinic's doctors and nurses.");
 
-        if (r.AdmissionId is { } admissionId && !await db.Admissions.AnyAsync(a => a.Id == admissionId && a.PatientId == patientId, ct))
+        var (admissionId, visitId, items) = await ValidateLinksAsync(patientId, r.AdmissionId, r.VisitId, r.PriceItemIds, ct);
+        return new Plan(roomId, name, start, end, surgeonId, r.AnaesthetistUserId, r.ScrubNurseUserId, assistants, admissionId, visitId, items);
+    }
+
+    /// <summary>The bill links (the patient's own admission or visit) and the charges (at most 10, on the active price list). 400 otherwise.</summary>
+    private async Task<(Guid? AdmissionId, Guid? VisitId, List<Guid> Items)> ValidateLinksAsync(
+        Guid patientId, Guid? admissionId, Guid? visitId, IReadOnlyList<Guid>? priceItemIds, CancellationToken ct)
+    {
+        if (admissionId is { } aid && !await db.Admissions.AnyAsync(a => a.Id == aid && a.PatientId == patientId, ct))
             throw BadRequestException.Field("admissionId", "That admission isn't this patient's.");
-        if (r.VisitId is { } visitId && !await db.Visits.AnyAsync(v => v.Id == visitId && v.PatientId == patientId, ct))
+        if (visitId is { } vid && !await db.Visits.AnyAsync(v => v.Id == vid && v.PatientId == patientId, ct))
             throw BadRequestException.Field("visitId", "That visit isn't this patient's.");
-        var items = (r.PriceItemIds ?? []).Distinct().ToList();
+        var items = (priceItemIds ?? []).Distinct().ToList();
         if (items.Count > 10) throw BadRequestException.Field("priceItemIds", "At most 10 charges.");
         if (items.Count > 0 && await db.PriceItems.CountAsync(i => items.Contains(i.Id) && i.Active, ct) != items.Count)
             throw BadRequestException.Field("priceItemIds", "Choose items on the active price list.");
-        return new Plan(roomId, name, start, end, surgeonId, r.AnaesthetistUserId, r.ScrubNurseUserId, assistants, r.AdmissionId, r.VisitId, items);
+        return (admissionId, visitId, items);
     }
 
     /// <summary>The clinic's active members with a clinical role, by user id.</summary>
@@ -562,6 +628,12 @@ public sealed class TheatreService(
         var procedure = await query.FirstOrDefaultAsync(p => p.Id == id, ct) ?? throw new NotFoundException("Procedure");
         await guard.OpenAsync(procedure.PatientId, RecordGuard.Areas.Theatre, reason, ct);
         return procedure;
+    }
+
+    private static void EnsureOpen(TheatreProcedure p)
+    {
+        if (p.Status is ProcedureStatus.Cancelled or ProcedureStatus.Done)
+            throw new ConflictException("This procedure is closed: it was completed or cancelled.", "procedure_closed");
     }
 
     private static void EnsureBooked(TheatreProcedure p)

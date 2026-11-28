@@ -345,6 +345,7 @@ public sealed partial class CarePlatformTests(ApiFixture api)
         ["POST /api/care/theatre/procedures"] = Clinical,
         ["GET /api/care/theatre/procedures/{id:guid}"] = Clinical,
         ["PUT /api/care/theatre/procedures/{id:guid}"] = Clinical,
+        ["PUT /api/care/theatre/procedures/{id:guid}/charges"] = Clinical,
         ["POST /api/care/theatre/procedures/{id:guid}/cancel"] = Clinical,
         ["POST /api/care/theatre/procedures/{id:guid}/checklist"] = Clinical,
         ["PUT /api/care/theatre/procedures/{id:guid}/operation-note"] = DoctorsS,
