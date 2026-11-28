@@ -258,6 +258,7 @@ public sealed class PropertyAdminRecheckFixTests(ApiFixture api)
             {
                 TenantId = agency.TenantId, AmountMinor = 1_000_000, Currency = "NGN", Provider = "paystack", ProviderRef = reference, Purpose = "subscription",
                 Status = status, PaidAt = status == PaymentStatus.Pending ? null : DateTimeOffset.UtcNow,
+                RefundedMinor = status == PaymentStatus.Refunded ? 1_000_000 : 0, // a full refund records what went back
             };
             db.Payments.AddRange(P(paidRef, PaymentStatus.Succeeded), P(pendingRef, PaymentStatus.Pending), P(refundedRef, PaymentStatus.Refunded));
             return db.SaveChangesAsync(Ct);
