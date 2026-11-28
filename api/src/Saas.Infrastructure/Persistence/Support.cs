@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 using Saas.Application.Billing;
+using Saas.Application.Branches;
 using Saas.Application.Common;
 using Saas.Domain.Core;
 
@@ -83,6 +84,8 @@ public static class DataSeeder
         {
             [LimitKeys.Students] = students, [LimitKeys.TeamSeats] = seats, [LimitKeys.RemoveBranding] = paid ? 1 : 0,
             [LimitKeys.OnlineFees] = onlineFees ? 1 : 0,
+            // Multi-branch is the top (Premium) plan's: the only school plan that removes the branding.
+            [LimitKeys.Branches] = paid ? BranchPlanFeatures.MaxBranches : 0,
         },
     };
 
@@ -94,6 +97,8 @@ public static class DataSeeder
         {
             [LimitKeys.TeamSeats] = seats, [LimitKeys.Beds] = beds, [LimitKeys.OnlinePayments] = onlinePayments ? 1 : 0,
             [LimitKeys.RemoveBranding] = removeBranding ? 1 : 0,
+            // Multi-branch is the top (Hospital) plan's: the only care plan that removes the branding.
+            [LimitKeys.Branches] = removeBranding ? BranchPlanFeatures.MaxBranches : 0,
         },
     };
 
@@ -196,13 +201,13 @@ public static class DataSeeder
             SchoolPlan("standard", "Standard", 6_000_000, 1, students: 300, seats: 15, paid: false, onlineFees: true,
                 ["Up to 300 students", "15 staff logins", "Online fee payments to your Paystack", "Fee reminders to parents"]),
             SchoolPlan("premium", "Premium", 15_000_000, 2, students: 1_000, seats: 50, paid: true, onlineFees: true,
-                ["Up to 1,000 students", "50 staff logins", "Everything in Standard", "Remove SchoolLink branding"]),
+                ["Up to 1,000 students", "50 staff logins", "Everything in Standard", "Remove SchoolLink branding", BranchPlanFeatures.TenBranches]),
             CarePlan("free", "Free", 0, 0, seats: 3, beds: 0, onlinePayments: false, removeBranding: false,
                 ["3 staff logins", "Patient records, visits and bills", "Outpatient clinic"]),
             CarePlan("clinic", "Clinic", 2_500_000, 1, seats: 15, beds: 20, onlinePayments: true, removeBranding: false,
                 ["15 staff logins", "Up to 20 beds", "Online payments to your Paystack", "Patient portal"]),
             CarePlan("hospital", "Hospital", 7_500_000, 2, seats: 60, beds: 150, onlinePayments: true, removeBranding: true,
-                ["60 staff logins", "Up to 150 beds", "Everything in Clinic", "Remove CareLink branding"]),
+                ["60 staff logins", "Up to 150 beds", "Everything in Clinic", "Remove CareLink branding", BranchPlanFeatures.TenBranches]),
             BookingPlan("free", "Free", 0, 0, staff: 1, bookings: 50, paid: false, seats: 1,
                 ["1 staff member", "50 bookings a month", "Online booking page", "Calendar and customer list"]),
             BookingPlan("solo", "Solo", 500_000, 1, staff: 1, bookings: -1, paid: true, seats: 2,

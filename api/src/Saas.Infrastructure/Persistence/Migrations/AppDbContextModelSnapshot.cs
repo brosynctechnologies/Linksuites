@@ -4969,6 +4969,92 @@ namespace Saas.Infrastructure.Persistence.Migrations
                     b.ToTable("auth_sessions", (string)null);
                 });
 
+            modelBuilder.Entity("Saas.Domain.Core.BranchGroup", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("HeadTenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("head_tenant_id");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
+                    b.Property<Guid>("OwnerUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("owner_user_id");
+
+                    b.Property<string>("Product")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("product");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_branch_groups");
+
+                    b.HasIndex("HeadTenantId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_branch_groups_head_tenant_id");
+
+                    b.HasIndex("OwnerUserId")
+                        .HasDatabaseName("ix_branch_groups_owner_user_id");
+
+                    b.ToTable("branch_groups", (string)null);
+                });
+
+            modelBuilder.Entity("Saas.Domain.Core.BranchGroupMember", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AddedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("added_by_user_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("GroupId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("group_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_branch_group_members");
+
+                    b.HasIndex("GroupId")
+                        .HasDatabaseName("ix_branch_group_members_group_id");
+
+                    b.HasIndex("TenantId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_branch_group_members_tenant_id");
+
+                    b.ToTable("branch_group_members", (string)null);
+                });
+
             modelBuilder.Entity("Saas.Domain.Core.ErrorEvent", b =>
                 {
                     b.Property<Guid>("Id")
@@ -17436,6 +17522,40 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_ward_rounds_tenants_tenant_id");
+                });
+
+            modelBuilder.Entity("Saas.Domain.Core.BranchGroup", b =>
+                {
+                    b.HasOne("Saas.Domain.Core.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("HeadTenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_branch_groups_tenants_head_tenant_id");
+
+                    b.HasOne("Saas.Domain.Core.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerUserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_branch_groups_users_owner_user_id");
+                });
+
+            modelBuilder.Entity("Saas.Domain.Core.BranchGroupMember", b =>
+                {
+                    b.HasOne("Saas.Domain.Core.BranchGroup", null)
+                        .WithMany()
+                        .HasForeignKey("GroupId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_branch_group_members_branch_groups_group_id");
+
+                    b.HasOne("Saas.Domain.Core.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_branch_group_members_tenants_tenant_id");
                 });
 
             modelBuilder.Entity("Saas.Domain.Core.Invitation", b =>

@@ -26,6 +26,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
     // Shared core
     public DbSet<Tenant> Tenants => Set<Tenant>();
     public DbSet<Membership> Memberships => Set<Membership>();
+    public DbSet<BranchGroup> BranchGroups => Set<BranchGroup>();
+    public DbSet<BranchGroupMember> BranchGroupMembers => Set<BranchGroupMember>();
     public DbSet<RolePermission> RolePermissions => Set<RolePermission>();
     public DbSet<Plan> Plans => Set<Plan>();
     public DbSet<Subscription> Subscriptions => Set<Subscription>();
@@ -303,6 +305,23 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
             e.HasIndex(m => m.UserId);
             e.HasOne(m => m.User).WithMany().HasForeignKey(m => m.UserId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(m => m.Tenant).WithMany().HasForeignKey(m => m.TenantId).OnDelete(DeleteBehavior.Cascade);
+        });
+        // Wave 4 multi-branch: a group spans tenants (no tenant filter). Deleting the head office removes its group; deleting a branch, its row.
+        b.Entity<BranchGroup>(e =>
+        {
+            e.Property(g => g.Name).HasMaxLength(100);
+            e.Property(g => g.Product).HasMaxLength(40);
+            e.HasIndex(g => g.OwnerUserId);
+            e.HasIndex(g => g.HeadTenantId).IsUnique();
+            e.HasOne<Tenant>().WithMany().HasForeignKey(g => g.HeadTenantId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<AppUser>().WithMany().HasForeignKey(g => g.OwnerUserId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<BranchGroupMember>(e =>
+        {
+            e.HasIndex(m => m.TenantId).IsUnique();
+            e.HasIndex(m => m.GroupId);
+            e.HasOne<BranchGroup>().WithMany().HasForeignKey(m => m.GroupId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Tenant>().WithMany().HasForeignKey(m => m.TenantId).OnDelete(DeleteBehavior.Cascade);
         });
         b.Entity<RolePermission>().HasIndex(r => new { r.TenantId, r.Role, r.PermissionKey }).IsUnique();
         b.Entity<PlatformAdmin>().HasIndex(x => x.UserId).IsUnique();

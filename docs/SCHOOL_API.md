@@ -37,8 +37,29 @@ school member. Teachers only read the classes they teach, except where a row say
 | Standard | ₦60,000 | 300 | 15 | ✓ | SchoolLink mark |
 | Premium | ₦150,000 | 1,000 | 50 | ✓ | school's own |
 
-Limit keys: `students`, `team_seats`, `online_fees`, `remove_branding`. Hitting a limit is **402** `code: "plan_limit"`; existing
-records are never blocked. School fee payments go to the **school's own** Paystack account, not the platform's.
+Limit keys: `students`, `team_seats`, `online_fees`, `remove_branding`, `branches` (Premium 10, others 0). Hitting a limit is **402**
+`code: "plan_limit"`; existing records are never blocked. School fee payments go to the **school's own** Paystack account, not the platform's.
+
+## Branches (wave 4 multi-branch)
+
+A proprietor with several campuses runs each as its own school (own students, staff, fees, plan) and groups them under `/api/group` (shared
+contract: `API.md` "Branch groups"). Groups need the head office on **Premium**. Who: the **Proprietor** only; Principal, Bursar and
+Teacher get **403** on every `/api/group` route and never reach another campus.
+
+| Route | Who |
+|---|---|
+| `GET /api/group`, `GET /api/group/dashboard` | the group's proprietor, or a Proprietor of every campus (signed in to one of them) |
+| `POST /api/group` | the Proprietor of the school (Premium) |
+| `PATCH`/`DELETE /api/group`, `POST /api/group/branches`, `DELETE /api/group/branches/{tenantId}` | the group's proprietor, at the head office |
+
+`copySetup: true` on a new campus copies levels, subjects and the current session's classes with their subjects.
+
+Dashboard `figures` (and `totals`) per campus: `{ students, staff, classes, registersTaken, present, absent, late, excused,
+attendancePercent, term, feesBilled, feesCollected, feesOutstanding }`. Students are active students; staff are active staff logins.
+Attendance is today's class registers, as `GET /api/school/attendance/summary` (`attendancePercent` = present and late over marked, one
+decimal, null when nothing was marked; the total is worked out from the summed marks). Fees are the campus's current term, as
+`GET /api/school/finance/summary` (`expected`, `collected`, `outstanding`), in kobo; `term` is that term's name (null and 0s when there
+is none; the totals' `term` is null since campuses' terms may differ).
 
 ## Public (no sign-in)
 

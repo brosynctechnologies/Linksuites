@@ -44,6 +44,45 @@ provisioning (OrderLink needs `whatsappNumber`; only SchoolLink may pick `slug`,
 belong to each business. The answer is a session for the new business. At most 10 owned businesses per product per account (400).
 The apps show it as "Add another store" (OrderLink, More) and "Add another business" (InvoiceLink, BookLink, LearnLink, PropertyLink,
 More); another product is reached through the hub with the same email and password.
+
+### Branch groups (Wave 4 multi-branch: SchoolLink and CareLink)
+
+One proprietor runs several campuses or clinics under one sign-in. Every branch is a business of its own (its own students or patients,
+staff, fees, plan and data; tenant isolation is unchanged); a **group** links the proprietor's businesses of one product and adds a combined
+dashboard. The app's business switcher (`/api/me/businesses` + `/api/auth/switch`) moves between branches.
+
+| Method | Path | Who | Body | Returns |
+|---|---|---|---|---|
+| GET | `/api/group` | viewers | — | `GroupDto`; 404 when the current business is in no group |
+| POST | `/api/group` | Owner | `{ name }` (2–100) | `GroupDto`: a group with the current business as its **head office**. 400 outside school/care; 402 `plan_limit` unless the plan has `branches`; 409 `already_grouped` |
+| PATCH | `/api/group` | manager | `{ name }` | `GroupDto` |
+| DELETE | `/api/group` | manager | — | 204. Every branch stays a business of its own |
+| GET | `/api/group/dashboard` | viewers | — | the product's dashboard (below) |
+| POST | `/api/group/branches` | manager | `{ tenantId }` to join a business you own, or `{ name, slug?, country?, copySetup? }` to start one | `GroupDto` |
+| DELETE | `/api/group/branches/{tenantId}` | manager | — | 204; 400 for the head office (delete the group instead); 404 when not a branch |
+
+`GroupDto = { id, name, product, headTenantId, canManage, branchLimit, branches: [{ tenantId, name, slug, head, current, status }] }`
+
+- **Viewers** (`Owner` token): the group's owner, or an Owner of every active branch, signed in to one of its branches as its Owner (by the
+  database, not only the token). Everyone else gets **403** "Only the group's proprietor, or an owner of every branch, can see the group.":
+  a branch's Admin, bursar, cashier, teachers and clinical staff never see the group or another branch. Support's view-as never does.
+- **Manager**: the group's owner, signed in to the head office. Elsewhere **403** "Only the group's proprietor can change the group, from the
+  head office."
+- **Joining** (`tenantId`): the caller must be that business's active Owner (403 "You can only add a business you own." otherwise, also for an
+  unknown or suspended business), of the group's product (400), and in no group (409 `already_grouped`).
+- **Starting** (`name`): set up exactly like `POST /api/me/businesses` (same provisioning, the welcome email, the 10-per-product cap, the
+  free plan), but no session is issued: the app stays in the head office. With `copySetup: true` the head office's setup is copied:
+  SchoolLink levels, subjects, the current session's classes and their subjects (no teachers, students, fees or scores); CareLink the price
+  list, wards (no beds: beds count against the branch's own plan; no ward nurses), the registration and consultation items and the deposit
+  settings. Joining, the limit check and the copy are one transaction with the new business.
+- **Plan**: the head office's plan key `branches` caps the group, head office included (**402** `plan_limit` past it; checked under a
+  per-group lock, so branches added at once never pass it). SchoolLink Premium and CareLink Hospital: 10; every other plan 0. Each branch
+  keeps its own plan and limits. A group made earlier stays readable after a downgrade; only adding branches is refused.
+
+Dashboard: `{ groupId, name, product, date, hiddenBranches, totals, branches: [{ tenantId, name, head, figures }] }`. Figures are read
+as each branch (its own tenant scope, the same services as its own screens) for the active branches the caller owns; others (suspended, or
+not the caller's) are left out and counted in `hiddenBranches`. `totals` adds the branches up. SchoolLink and CareLink figures are in
+`SCHOOL_API.md` and `CARE_API.md`.
 One email can own a business in several products; `product` picks which one a token is for. Tokens only work on their own product's routes (`403` otherwise).
 Access tokens last 15 minutes; refresh tokens 30 days and rotate on every refresh.
 

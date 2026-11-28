@@ -37,6 +37,8 @@ public interface IAppDbContext
     DbSet<Tenant> Tenants { get; }
     DbSet<AppUser> Users { get; }
     DbSet<Membership> Memberships { get; }
+    DbSet<BranchGroup> BranchGroups { get; }
+    DbSet<BranchGroupMember> BranchGroupMembers { get; }
     DbSet<RefreshToken> RefreshTokens { get; }
     DbSet<Plan> Plans { get; }
     DbSet<Subscription> Subscriptions { get; }

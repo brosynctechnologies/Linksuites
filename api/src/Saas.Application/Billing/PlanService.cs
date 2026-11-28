@@ -81,6 +81,10 @@ public static class LimitKeys
     // CareLink
     public const string Beds = "beds";
     public const string OnlinePayments = "online_payments";
+
+    // SchoolLink and CareLink (wave 4 multi-branch)
+    /// <summary>How many branches (the head office included) a group may have; 0 = no groups. Read from the head office's plan.</summary>
+    public const string Branches = "branches";
 }
 
 /// <summary>
