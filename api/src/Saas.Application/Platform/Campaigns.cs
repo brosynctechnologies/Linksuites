@@ -401,7 +401,7 @@ internal static class CampaignStarter
 /// <summary>
 /// The campaign sender, run every minute by a background job: starts scheduled campaigns that are due, then moves waiting recipients into
 /// the email outbox within the hourly and daily caps (counted across all campaigns, by the time each was queued). Anyone who opted out,
-/// or whose business was suspended, since the recipients were fixed is skipped and doesn't use up the cap.
+/// or who no longer has any active business matching the campaign, since the recipients were fixed is skipped and doesn't use up the cap.
 /// </summary>
 public sealed class CampaignJobs(IAppDbContext db, CampaignOptions options, UnsubscribeTokens tokens, AppUrls urls)
 {
