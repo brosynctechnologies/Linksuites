@@ -253,7 +253,8 @@ public sealed class CareTelemedicineTests(ApiFixture api)
     {
         var handler = new RecordingDailyHandler();
         var options = new DailyOptions { Enabled = true, ApiKey = "daily-secret", Domain = "clinic-test" };
-        var client = new Saas.Infrastructure.Care.DailyClient(new HttpClient(handler), options);
+        var log = new ListLogger();
+        var client = new Saas.Infrastructure.Care.DailyClient(new HttpClient(handler), options, log);
         var expires = DateTimeOffset.FromUnixTimeSeconds(1_900_000_000);
         var room = await client.CreateRoomAsync("ls-room", expires, Ct);
         Assert.Equal(("ls-room", "https://clinic-test.daily.co/ls-room"), (room.Name, room.Url));
@@ -276,6 +277,22 @@ public sealed class CareTelemedicineTests(ApiFixture api)
         handler.Fail = true;
         var failure = await Assert.ThrowsAsync<Saas.Application.Common.ServiceUnavailableException>(() => client.CreateRoomAsync("ls-x", expires, Ct));
         Assert.DoesNotContain("daily-secret", failure.Message);
+        // Daily's own error text is logged on the server, never handed to the caller.
+        Assert.DoesNotContain("bad-info-text", failure.Message);
+        Assert.DoesNotContain("400", failure.Message);
+        Assert.Contains(log.Lines, l => l.Contains("bad-info-text") && l.Contains("400"));
+    }
+
+    private sealed class ListLogger : Microsoft.Extensions.Logging.ILogger<Saas.Infrastructure.Care.DailyClient>
+    {
+        public List<string> Lines { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            lock (Lines) Lines.Add(formatter(state, exception));
+        }
     }
 
     private sealed class RecordingDailyHandler : HttpMessageHandler
@@ -287,7 +304,7 @@ public sealed class CareTelemedicineTests(ApiFixture api)
         {
             var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct)).RootElement.Clone();
             Requests.Add((request.RequestUri!.ToString(), request.Headers.Authorization!.ToString(), body));
-            if (Fail) return new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = JsonContent.Create(new { error = "invalid-request-error", info = "bad" }) };
+            if (Fail) return new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = JsonContent.Create(new { error = "invalid-request-error", info = "bad-info-text" }) };
             return request.RequestUri.AbsolutePath.EndsWith("/rooms", StringComparison.Ordinal)
                 ? new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new { id = "r1", name = body.GetProperty("name").GetString(), privacy = "private" }) }
                 : new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new { token = "tok-1" }) };
