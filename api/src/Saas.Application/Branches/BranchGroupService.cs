@@ -248,28 +248,64 @@ public sealed class BranchGroupService(
             await copier.CopyAsync(group.HeadTenantId, ct);
     }
 
-    /// <summary>Takes a branch out of the group; it stays a business of its own. The head office can't leave (delete the group instead).</summary>
+    /// <summary>
+    /// Takes a branch out of the group; it stays a business of its own. The group's owner does it from the head office; a branch's own
+    /// active Owner (say, after it changed hands) may take that branch out, signed in to it. The head office can't leave (delete the group
+    /// instead).
+    /// </summary>
     public async Task RemoveBranchAsync(Guid tenantId, CancellationToken ct)
     {
-        var viewer = await ManagerAsync(ct);
-        if (tenantId == viewer.Group.HeadTenantId) throw new BadRequestException(HeadStays);
-        var member = await db.BranchGroupMembers.FirstOrDefaultAsync(m => m.GroupId == viewer.Group.Id && m.TenantId == tenantId, ct)
+        Guid groupId;
+        if (await OwnBranchGroupAsync(tenantId, ct) is { } own) groupId = own;
+        else
+        {
+            var viewer = await ManagerAsync(ct);
+            if (tenantId == viewer.Group.HeadTenantId) throw new BadRequestException(HeadStays);
+            groupId = viewer.Group.Id;
+        }
+        var member = await db.BranchGroupMembers.FirstOrDefaultAsync(m => m.GroupId == groupId && m.TenantId == tenantId, ct)
             ?? throw new NotFoundException("Branch");
         db.BranchGroupMembers.Remove(member);
         await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// The group of <paramref name="tenantId"/> when the caller is signed in to that very branch, is its active Owner (by the database),
+    /// and it isn't the head office; null otherwise (the manager rules apply then).
+    /// </summary>
+    private async Task<Guid?> OwnBranchGroupAsync(Guid tenantId, CancellationToken ct)
+    {
+        if (user.IsSupportView || tenantId != TenantId) return null;
+        var group = await (from m in db.BranchGroupMembers.AsNoTracking()
+                           join g in db.BranchGroups.AsNoTracking() on m.GroupId equals g.Id
+                           where m.TenantId == tenantId
+                           select new { g.Id, g.HeadTenantId }).FirstOrDefaultAsync(ct);
+        if (group is null || group.HeadTenantId == tenantId) return null;
+        return (await OwnedAsync([tenantId], ct)).Contains(tenantId) ? group.Id : null;
     }
 
     // ---------- Dashboard ----------
 
     /// <summary>
     /// The combined dashboard: each active branch the caller owns is read as that branch (its own scope and tenant filter, the same
-    /// services its own screens use), then the totals add them up. Branches the caller doesn't own, or that are suspended, are left out and
-    /// counted in <c>hiddenBranches</c>.
+    /// services its own screens use), then the totals add them up. Branches the caller doesn't own, that the group's owner no longer owns,
+    /// or that are suspended, are left out and counted in <c>hiddenBranches</c>.
     /// </summary>
     public async Task<object> DashboardAsync(CancellationToken ct)
     {
         var viewer = await ViewerAsync(ct);
-        var visible = viewer.Branches.Where(b => b.Status == TenantStatus.Active && viewer.Owned.Contains(b.TenantId)).ToList();
+        // The dashboard is the plan's feature: a head office whose plan no longer includes branches gets 402 (the group can still be
+        // read, renamed, emptied or deleted).
+        var plan = await HeadPlanAsync(viewer.Group, ct);
+        if (plan.Limit(LimitKeys.Branches) == 0) EnsureRoom(plan.Name, 0, 0);
+        // A branch whose Owner is no longer the group's owner (it changed hands) is left out, whoever looks.
+        var ids = viewer.Branches.Select(b => b.TenantId).ToList();
+        var ownerId = viewer.Group.OwnerUserId;
+        var groupOwned = (await db.Memberships.IgnoreQueryFilters().AsNoTracking()
+            .Where(m => m.UserId == ownerId && ids.Contains(m.TenantId) && m.Role == MemberRole.Owner && m.Status == MembershipStatus.Active)
+            .Select(m => m.TenantId).ToListAsync(ct)).ToHashSet();
+        var visible = viewer.Branches.Where(b => b.Status == TenantStatus.Active && viewer.Owned.Contains(b.TenantId) && groupOwned.Contains(b.TenantId))
+            .ToList();
         var hidden = viewer.Branches.Count - visible.Count;
         return viewer.Group.Product switch
         {

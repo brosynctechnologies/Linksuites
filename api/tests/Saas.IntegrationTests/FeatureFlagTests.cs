@@ -133,6 +133,13 @@ public sealed class FeatureFlagTests(ApiFixture api)
         Assert.Equal(HttpStatusCode.BadRequest, (await super.PostAsJsonAsync("/api/platform/flags",
             new { key = NewKey(), description = "x", state = "Named", businessIds = new[] { Guid.NewGuid() } }, Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await super.PutAsJsonAsync($"/api/platform/flags/{NewKey()}", new { description = "x", state = "All" }, Ct)).StatusCode);
+
+        // The key in the path is read as create stores it: trimmed and lowercased.
+        var loud = Uri.EscapeDataString($" {key.ToUpperInvariant()} ");
+        var changed = await Json(await super.PutAsJsonAsync($"/api/platform/flags/{loud}", new { description = "Shouted.", state = "All" }, Ct));
+        Assert.Equal((key, "Shouted."), (changed.GetProperty("key").GetString(), changed.GetProperty("description").GetString()));
+        Assert.Equal(HttpStatusCode.NoContent, (await super.DeleteAsync($"/api/platform/flags/{loud}", Ct)).StatusCode);
+        Assert.False(await api.WithDbAsync(db => db.FeatureFlags.AnyAsync(f => f.Key == key, Ct)));
     }
 
     [Fact]

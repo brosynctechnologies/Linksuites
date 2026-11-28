@@ -234,12 +234,24 @@ public sealed class PlatformCampaignService(IAppDbContext db, PlatformAudit audi
         return await GetAsync(c.Id, ct);
     }
 
+    /// <summary>
+    /// Edits a Draft or Scheduled campaign. The write is conditional (still Draft or Scheduled), so an edit that races the start of sending
+    /// is refused (409) rather than changing what is going out.
+    /// </summary>
     public async Task<CampaignDto> UpdateAsync(Guid id, SaveCampaignRequest r, CancellationToken ct)
     {
-        var c = await db.EmailCampaigns.FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new NotFoundException("Campaign");
-        if (c.Status is not (CampaignStatus.Draft or CampaignStatus.Scheduled)) throw new ConflictException("This campaign has already been sent, so it can't be changed.");
+        const string AlreadySent = "This campaign has already been sent, so it can't be changed.";
+        var c = await db.EmailCampaigns.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new NotFoundException("Campaign");
+        if (c.Status is not (CampaignStatus.Draft or CampaignStatus.Scheduled)) throw new ConflictException(AlreadySent);
         var before = Snapshot(c);
         Apply(c, r);
+        var changed = await db.EmailCampaigns
+            .Where(x => x.Id == id && (x.Status == CampaignStatus.Draft || x.Status == CampaignStatus.Scheduled))
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.Subject, c.Subject).SetProperty(x => x.Body, c.Body)
+                .SetProperty(x => x.Products, c.Products).SetProperty(x => x.PlanCodes, c.PlanCodes)
+                .SetProperty(x => x.ActiveWithinDays, c.ActiveWithinDays).SetProperty(x => x.AllMembers, c.AllMembers)
+                .SetProperty(x => x.UpdatedAt, clock.GetUtcNow()), ct);
+        if (changed == 0) throw new ConflictException(AlreadySent);
         audit.Log("campaign.update", nameof(EmailCampaign), c.Id.ToString(), before: before, after: Snapshot(c));
         await db.SaveChangesAsync(ct);
         return await GetAsync(c.Id, ct);
@@ -389,7 +401,7 @@ internal static class CampaignStarter
 /// <summary>
 /// The campaign sender, run every minute by a background job: starts scheduled campaigns that are due, then moves waiting recipients into
 /// the email outbox within the hourly and daily caps (counted across all campaigns, by the time each was queued). Anyone who opted out,
-/// or whose business was suspended, since the recipients were fixed is skipped and doesn't use up the cap.
+/// or who no longer has any active business matching the campaign, since the recipients were fixed is skipped and doesn't use up the cap.
 /// </summary>
 public sealed class CampaignJobs(IAppDbContext db, CampaignOptions options, UnsubscribeTokens tokens, AppUrls urls)
 {
@@ -419,9 +431,33 @@ public sealed class CampaignJobs(IAppDbContext db, CampaignOptions options, Unsu
             var tenants = await db.Tenants.IgnoreQueryFilters().AsNoTracking().Where(t => tenantIds.Contains(t.Id))
                 .ToDictionaryAsync(t => t.Id, t => new { t.Status, t.Product }, ct);
             var campaigns = await db.EmailCampaigns.AsNoTracking().Where(c => campaignIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, ct);
+            // When the business a recipient was fixed with is no longer active, they may still match through another of their businesses:
+            // the campaign's audience rules (product, plan, role, an active business and membership; not the sign-in window, which was
+            // checked when the recipients were fixed), now.
+            var fallback = new Dictionary<(Guid Campaign, Guid User), (Guid TenantId, string Product)>();
+            var lost = batch.Where(r => tenants.GetValueOrDefault(r.TenantId)?.Status != TenantStatus.Active && !optedOut.Contains(r.UserId)).ToList();
+            foreach (var group in lost.GroupBy(r => r.CampaignId))
+            {
+                var rules = campaigns[group.Key];
+                var audience = new EmailCampaign
+                {
+                    Subject = rules.Subject, Body = rules.Body, Products = rules.Products, PlanCodes = rules.PlanCodes, AllMembers = rules.AllMembers,
+                };
+                var users = group.Select(r => r.UserId).Distinct().ToList();
+                var matches = await CampaignAudience.Query(db, audience, now).AsNoTracking().Where(x => users.Contains(x.UserId))
+                    .Join(db.Tenants.IgnoreQueryFilters(), x => x.TenantId, t => t.Id, (x, t) => new { x.UserId, x.TenantId, t.Product })
+                    .ToListAsync(ct);
+                foreach (var m in matches.GroupBy(m => m.UserId).Select(g => g.OrderBy(m => m.TenantId).First()))
+                    fallback[(group.Key, m.UserId)] = (m.TenantId, m.Product);
+            }
             foreach (var r in batch)
             {
                 var tenant = tenants.GetValueOrDefault(r.TenantId);
+                if (!optedOut.Contains(r.UserId) && tenant?.Status != TenantStatus.Active && fallback.TryGetValue((r.CampaignId, r.UserId), out var instead))
+                {
+                    r.TenantId = instead.TenantId;
+                    tenant = new { Status = TenantStatus.Active, instead.Product };
+                }
                 if (optedOut.Contains(r.UserId) || tenant is null || tenant.Status != TenantStatus.Active)
                 {
                     r.Status = CampaignRecipientStatus.Skipped;
@@ -453,6 +489,10 @@ public sealed class CampaignJobs(IAppDbContext db, CampaignOptions options, Unsu
 /// <summary>The one-click unsubscribe link in every campaign email. No sign-in: the signed token names the person.</summary>
 public sealed class UnsubscribeService(IAppDbContext db, UnsubscribeTokens tokens, TimeProvider clock)
 {
+    /// <summary>Whether the token is one we made for an account that still exists. Reads only: opening the link changes nothing.</summary>
+    public async Task<bool> IsValidAsync(string? token, CancellationToken ct) =>
+        tokens.TryRead(token, out var userId, out _) && await db.Users.AnyAsync(u => u.Id == userId, ct);
+
     /// <summary>False when the token isn't one we made (or the account is gone); nothing changes then.</summary>
     public async Task<bool> UnsubscribeAsync(string? token, CancellationToken ct)
     {

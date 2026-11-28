@@ -151,7 +151,9 @@ function Payments() {
           onDone={(result) => {
             setRefunding(null);
             toast(
-              result.refundPending
+              result.planOutcome === "failed"
+                ? "Refunded, but the plan change didn't save. Finance has been emailed: change the plan by hand and tell the owner."
+                : result.refundPending
                 ? `Refund sent. ${PROVIDER_LABEL[refunding.provider] ?? refunding.provider} hasn't confirmed it yet; it is being checked.`
                 : result.planOutcome === "ended"
                   ? "Refunded, plan ended"

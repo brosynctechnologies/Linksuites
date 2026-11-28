@@ -364,6 +364,73 @@ public sealed class BranchGroupTests(ApiFixture api)
         Assert.True(await api.WithDbAsync(db => db.Tenants.AnyAsync(t => t.Id == annexId, Ct)));
     }
 
+    [Fact]
+    public async Task A_head_office_whose_plan_lost_branches_gets_no_dashboard_but_can_still_tidy_the_group()
+    {
+        var (main, _) = await SchoolGroupAsync("Lapsed Schools");
+        var group = await Json(await main.Owner.PostAsJsonAsync("/api/group/branches", new { name = "Lapsed Annex" }, Ct));
+        var annexId = BranchId(group, "Lapsed Annex");
+        await Json(await main.Owner.GetAsync("/api/group/dashboard", Ct));
+
+        // The head office drops to a plan without branches.
+        await api.WithDbAsync(db => db.Subscriptions.IgnoreQueryFilters().Where(s => s.TenantId == main.TenantId)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.Limits, new Dictionary<string, long> { ["branches"] = 0, ["students"] = 1000, ["team_seats"] = 50 }), Ct));
+        Assert.Contains("plan_limit", await Status(await main.Owner.GetAsync("/api/group/dashboard", Ct), HttpStatusCode.PaymentRequired));
+        var annex = await SwitchAsync(main.Owner, annexId);
+        await Status(await annex.GetAsync("/api/group/dashboard", Ct), HttpStatusCode.PaymentRequired);
+        // The group itself still reads (branchLimit 0: the plan-required state), and can be tidied up.
+        Assert.Equal(0, (await Json(await main.Owner.GetAsync("/api/group", Ct))).GetProperty("branchLimit").GetInt64());
+        await Status(await main.Owner.DeleteAsync($"/api/group/branches/{annexId}", Ct), HttpStatusCode.NoContent);
+        await Status(await main.Owner.DeleteAsync("/api/group", Ct), HttpStatusCode.NoContent);
+    }
+
+    [Fact]
+    public async Task A_branch_that_changed_hands_can_leave_and_drops_out_of_the_dashboard()
+    {
+        var (main, _) = await SchoolGroupAsync("Sold Schools");
+        var group = await Json(await main.Owner.PostAsJsonAsync("/api/group/branches", new { name = "Sold Annex" }, Ct));
+        var annexId = BranchId(group, "Sold Annex");
+        group = await Json(await main.Owner.PostAsJsonAsync("/api/group/branches", new { name = "Sold Second" }, Ct));
+        var secondId = BranchId(group, "Sold Second");
+        var proprietorId = await schools.OwnerIdAsync(main);
+
+        // A co-proprietor: Owner of every branch, not the group's owner.
+        var (partner, _) = await schools.StaffAsync(main, MemberRole.Admin, "SoldPartner");
+        var partnerId = await api.WithDbAsync(db => db.Memberships.IgnoreQueryFilters()
+            .Where(m => m.TenantId == main.TenantId && m.Role == MemberRole.Admin).Select(m => m.UserId).FirstAsync(Ct));
+        await api.WithDbAsync(async db =>
+        {
+            await db.Memberships.IgnoreQueryFilters().Where(m => m.TenantId == main.TenantId && m.UserId == partnerId)
+                .ExecuteUpdateAsync(s => s.SetProperty(m => m.Role, MemberRole.Owner), Ct);
+            db.Memberships.Add(new Membership { TenantId = annexId, UserId = partnerId, Role = MemberRole.Owner });
+            db.Memberships.Add(new Membership { TenantId = secondId, UserId = partnerId, Role = MemberRole.Owner });
+            return await db.SaveChangesAsync(Ct);
+        });
+        var partnerOwner = await SwitchAsync(partner, main.TenantId);
+        Assert.Equal(0, (await Json(await partnerOwner.GetAsync("/api/group/dashboard", Ct))).GetProperty("hiddenBranches").GetInt32());
+
+        // The annex changes hands: the proprietor is no longer its Owner. The co-proprietor's dashboard leaves it out.
+        await api.WithDbAsync(db => db.Memberships.IgnoreQueryFilters().Where(m => m.TenantId == annexId && m.UserId == proprietorId)
+            .ExecuteUpdateAsync(s => s.SetProperty(m => m.Role, MemberRole.Admin), Ct));
+        var seen = await Json(await partnerOwner.GetAsync("/api/group/dashboard", Ct));
+        Assert.Equal(1, seen.GetProperty("hiddenBranches").GetInt32());
+        Assert.DoesNotContain(seen.GetProperty("branches").EnumerateArray(), b => b.GetProperty("tenantId").GetGuid() == annexId);
+        Assert.Equal(1, (await Json(await main.Owner.GetAsync("/api/group/dashboard", Ct))).GetProperty("hiddenBranches").GetInt32());
+
+        // Its Owner takes it out of the group, from the annex itself; not someone else's branch, nor the head office.
+        var annexOwner = await SwitchAsync(partner, annexId);
+        await Status(await annexOwner.DeleteAsync($"/api/group/branches/{secondId}", Ct), HttpStatusCode.Forbidden);
+        await Status(await annexOwner.DeleteAsync($"/api/group/branches/{main.TenantId}", Ct), HttpStatusCode.Forbidden);
+        await Status(await annexOwner.DeleteAsync($"/api/group/branches/{annexId}", Ct), HttpStatusCode.NoContent);
+        Assert.False(await api.WithDbAsync(db => db.BranchGroupMembers.AnyAsync(m => m.TenantId == annexId, Ct)));
+        Assert.True(await api.WithDbAsync(db => db.BranchGroupMembers.AnyAsync(m => m.TenantId == secondId, Ct)));
+
+        // A branch staff member (not an Owner) can't take their branch out.
+        var second = new SchoolKit.School(await SwitchAsync(main.Owner, secondId), secondId, "");
+        var (bursar, _) = await schools.StaffAsync(second, MemberRole.Admin, "SoldBursar");
+        await Status(await bursar.DeleteAsync($"/api/group/branches/{secondId}", Ct), HttpStatusCode.Forbidden);
+    }
+
     // ---------- CareLink ----------
 
     [Fact]

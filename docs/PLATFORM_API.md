@@ -190,7 +190,7 @@ Users routes are Support only, so they show emails and phones and search by them
 |---|---|---|
 | GET | `/api/platform/payments?product=&status=&from=&to=&page=&pageSize=` | `Paged<{ id, kind: Subscription\|Course\|Stay\|Boost, product, businessId, businessName, amountMinor, refundedMinor, collectedMinor, currency, status, reference, createdAt, paidAt, provider: paystack\|opay\|transfer, refundPending }>` |
 | GET | `/api/platform/payments.csv?product=&status=&from=&to=` | CSV file (fetch with the token, save as a blob) |
-| POST | `/api/platform/payments/{id}/refund` `{ amountMinor?, reason, plan: end\|prorate, note? }` | `{ paymentId, status, amountMinor, refundedMinor, currency, refundPending, planOutcome: ended\|shortened\|unchanged, planEndsAt }` (Wave 4 plan refunds, below) |
+| POST | `/api/platform/payments/{id}/refund` `{ amountMinor?, reason, plan: end\|prorate, note? }` | `{ paymentId, status, amountMinor, refundedMinor, currency, refundPending, planOutcome: ended\|shortened\|unchanged\|failed, planEndsAt }` (Wave 4 plan refunds, below) |
 
 Payments come from one SQL `UNION ALL` of four sources: course orders (amount > 0), paid stays, paid boosts and subscription payments
 (every status). Filters, newest-first ordering, the total count and paging all run in the database, so the list and the CSV are
@@ -221,6 +221,10 @@ of 10-300 characters (how and when; 400 `note` without it).
   takes a third of a month off the end); a period that would end in the past ends now. When this payment paid the current period, the
   subscription's price snapshot becomes what was kept (payment less refund), so MRR counts it. `unchanged` when that plan had already
   ended or changed. The "plan ends soon" emails follow the new date.
+- **Plan step failed.** If the plan change (or saving it) fails after the provider took the refund, the refund still stands: the answer is
+  200 with `planOutcome: "failed"` (not a 500), the plan is left as it was, `plan.refund` is still audited (outcome `failed`), the owner
+  isn't emailed, and Finance (and super admins) get `plan.refund_plan_failed` with the business, payment reference, provider, amount and
+  the plan change that was meant, to make by hand.
 - **Records.** The payment keeps `refundedMinor`, `refundedAt`, `refundedByUserId`, `refundReason`, `refundNote`; the payments list shows
   `refundedMinor` and `collectedMinor` = amount − refunded (a partial refund still collects the rest). Audit `plan.refund` (before/after:
   status, period end, amount, reason, note, plan choice, pending). The business's owner gets `plan.refunded` (amount, reason, and whether
@@ -426,7 +430,7 @@ the percentage rises, and each flag picks its own share); `Named` (`businessIds`
 |---|---|---|---|
 | GET | `/api/platform/flags` | Support | `FeatureFlagDto[]` by key |
 | POST | `/api/platform/flags` `{ key, description, state, percentage?, businessIds? }` | SuperAdmin | `FeatureFlagDto`. `key`: 2-60 of `a-z 0-9 . -`, starting with a letter or digit, never changes (409 when taken). `description` 1-300. 400 for a percentage outside 0-100 or a Named flag with no or unknown businesses. Audit `flag.create`. |
-| PUT | `/api/platform/flags/{key}` `{ description, state, percentage?, businessIds? }` | SuperAdmin | `FeatureFlagDto`; 404 unknown key. Audit `flag.update` with before and after. |
+| PUT | `/api/platform/flags/{key}` `{ description, state, percentage?, businessIds? }` | SuperAdmin | `FeatureFlagDto`; 404 unknown key. The path `{key}` is trimmed and lowercased as create stores it (here and on DELETE). Audit `flag.update` with before and after. |
 | DELETE | `/api/platform/flags/{key}` | SuperAdmin | 204; 404 unknown key. Audit `flag.delete` with what it was. Code still checking it reads it as off. |
 | GET | `/api/me/flags` | any signed-in user (a support view too) | `{ flags: string[] }`: only the keys **on** for the current business, sorted; empty without a business. |
 
@@ -523,7 +527,7 @@ Announcements from the platform to the people who run businesses. Admin console 
 | POST | `/api/platform/campaigns` | `SaveCampaignRequest` | `CampaignDto` (Draft); 400 per field |
 | POST | `/api/platform/campaigns/audience` | `{ products, planCodes, activeWithinDays, allMembers }` | `{ count }`: people the audience reaches right now |
 | GET | `/api/platform/campaigns/{id}` | | `CampaignDto` |
-| PUT | `/api/platform/campaigns/{id}` | `SaveCampaignRequest` | `CampaignDto`; 409 once it is sending, sent or cancelled |
+| PUT | `/api/platform/campaigns/{id}` | `SaveCampaignRequest` | `CampaignDto`; 409 once it is sending, sent or cancelled. The write is conditional (still Draft or Scheduled), so an edit racing the start of sending gets 409 and changes nothing |
 | POST | `/api/platform/campaigns/{id}/test` | | 204: the campaign as it stands, subject prefixed "[Test] ", to the signed-in admin only (not counted against the cap) |
 | POST | `/api/platform/campaigns/{id}/send` | `{ scheduledFor? }` | `CampaignDto`. No time (or a past one) starts now: Sending; 400 `audience` "No one matches this audience." A future time (within 90 days) schedules it: Scheduled. 409 unless Draft or Scheduled. |
 | POST | `/api/platform/campaigns/{id}/cancel` | | `CampaignDto` (Cancelled): queued emails still go, everyone still waiting is dropped; 409 once Sent or Cancelled |
@@ -536,13 +540,18 @@ Announcements from the platform to the people who run businesses. Admin console 
   many of their businesses match. The recipients are fixed when sending starts (send now, or the scheduled time).
 - **Sending**: a job (every minute, one instance) moves waiting recipients into the email outbox (the normal sender, retries and all)
   within `Campaigns:DailyCap` per UTC day (default 200, counted across every campaign, so leave room in the provider's plan for sign-in and
-  business email) and `Campaigns:HourlyCap` per clock hour (default: the daily cap / 24, rounded up). Anyone who opted out, or whose
-  business was suspended, since the recipients were fixed is skipped and doesn't use up the cap. A campaign is Sent when no one is waiting.
+  business email) and `Campaigns:HourlyCap` per clock hour (default: the daily cap / 24, rounded up). Anyone who opted out since the recipients were
+  fixed is skipped and doesn't use up the cap. When the business a recipient was fixed with is no longer active, their other businesses
+  are checked against the campaign's rules again (product, plan, role, active business and membership; not the sign-in window): the
+  email goes through the first that still matches (and names its product), and only someone with none left is skipped. A campaign is Sent when no one is waiting.
 - **Email**: template `campaign`; the body's markdown (`#`/`##` headings, `**bold**`, `_italics_`, `[text](https://…)`, `- ` bullets) is
   rendered HTML-encoded into the branded layout, named after the person's product (OrderLink, SchoolLink…), with a footer link to
   unsubscribe; the same URL goes in the `List-Unsubscribe` header with `List-Unsubscribe-Post: List-Unsubscribe=One-Click`.
-- **Unsubscribe** (no sign-in): `GET /api/email/unsubscribe?token=` answers a small HTML page (400 page for a bad token);
-  `POST /api/email/unsubscribe?token=` (mail clients' one-click) answers 204 or 400. The token is `{userId}.{campaignId}.{HMAC}` keyed
+- **Unsubscribe** (no sign-in): `GET /api/email/unsubscribe?token=` changes **nothing** (mail scanners prefetch links): it answers a
+  confirmation page with an **Unsubscribe** button (400 page for a bad token). The button POSTs the same URL with form field
+  `confirm=page` and gets the "You're unsubscribed" page (400 page for a bad token). `POST /api/email/unsubscribe?token=` without that
+  field (mail clients' RFC 8058 one-click, body `List-Unsubscribe=One-Click`) answers 204 or 400. Both senders (Brevo and SMTP) put
+  `List-Unsubscribe: <url>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` on every campaign email. The token is `{userId}.{campaignId}.{HMAC}` keyed
   with the server secret, so it can't be forged or moved to another person or campaign. It sets `users.marketing_opt_out_at` (campaigns
   only: sign-in, account, billing and business emails are transactional and still go) and counts on the campaign's `unsubscribed`.
 - Audited: `campaign.create`, `campaign.update`, `campaign.test`, `campaign.schedule`, `campaign.send`, `campaign.cancel`.
@@ -569,7 +578,8 @@ by `paid_at`). Measures (amounts NGN only, in kobo):
   suspended now drops out of past periods too). Its total is the level at the end of the range, not a sum.
 - `payments_count`, `payments_amount`, `refunds`, `plan_revenue`: the Payments page's sources and rule (course sales, stays, boosts, plan
   payments), dated by when the payment was made: count of payments that received money; collected less refunds; refunded; plan
-  payments collected.
+  payments collected. A plan payment refunded in part counts what was kept (amount − `refundedMinor`) as collected and plan revenue,
+  and only `refundedMinor` as refunded, matching the Payments page row.
 - `sms_credit_sold`: paid SMS credit purchases, dated by when they were paid.
 
 ### Admins (SuperAdmin)

@@ -142,7 +142,7 @@ public sealed class PlatformFlagsService(IAppDbContext db, FeatureFlagCache cach
 
     public async Task<FeatureFlagDto> CreateAsync(SaveFeatureFlagRequest r, CancellationToken ct)
     {
-        var key = r.Key?.Trim().ToLowerInvariant() ?? "";
+        var key = NormalKey(r.Key);
         if (!FeatureFlagRules.KeyPattern().IsMatch(key))
             throw BadRequestException.Field("key", "Use 2-60 lowercase letters, digits, dots and dashes, starting with a letter or digit.");
         if (await db.FeatureFlags.AnyAsync(f => f.Key == key, ct)) throw new ConflictException("A flag with that key already exists.");
@@ -156,8 +156,12 @@ public sealed class PlatformFlagsService(IAppDbContext db, FeatureFlagCache cach
         return (await ToDtosAsync([flag], ct))[0];
     }
 
+    /// <summary>Keys are stored trimmed and lowercased; the key in a PUT or DELETE path is read the same way.</summary>
+    private static string NormalKey(string? key) => key?.Trim().ToLowerInvariant() ?? "";
+
     public async Task<FeatureFlagDto> UpdateAsync(string key, SaveFeatureFlagRequest r, CancellationToken ct)
     {
+        key = NormalKey(key);
         var flag = await db.FeatureFlags.FirstOrDefaultAsync(f => f.Key == key, ct) ?? throw new NotFoundException("Flag");
         var before = Snapshot(flag);
         await ApplyAsync(flag, r, clock.GetUtcNow(), ct);
@@ -169,6 +173,7 @@ public sealed class PlatformFlagsService(IAppDbContext db, FeatureFlagCache cach
 
     public async Task DeleteAsync(string key, CancellationToken ct)
     {
+        key = NormalKey(key);
         var flag = await db.FeatureFlags.FirstOrDefaultAsync(f => f.Key == key, ct) ?? throw new NotFoundException("Flag");
         db.FeatureFlags.Remove(flag);
         audit.Log("flag.delete", nameof(FeatureFlag), key, before: Snapshot(flag));

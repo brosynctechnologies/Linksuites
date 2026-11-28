@@ -275,7 +275,8 @@ export interface PlanRefundResult {
   refundedMinor: number;
   currency: string;
   refundPending: boolean;
-  planOutcome: "ended" | "shortened" | "unchanged";
+  /** failed: the refund went through but the plan change did not save; Finance was emailed to change the plan by hand. */
+  planOutcome: "ended" | "shortened" | "unchanged" | "failed";
   planEndsAt: string | null;
 }
 

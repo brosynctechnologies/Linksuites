@@ -151,10 +151,18 @@ public sealed class CampaignTests(ApiFixture api)
         Assert.Equal(link, message.ListUnsubscribe);
         Assert.Contains("Unsubscribe from announcements", message.Html);
 
-        // One click, no sign-in.
-        var page = await api.CreateClient().GetAsync(new Uri(link).PathAndQuery, Ct);
+        // Opening the link (or a mail scanner fetching it) only shows a confirmation page; nothing changes yet.
+        var anonymous = api.CreateClient();
+        var page = await anonymous.GetAsync(new Uri(link).PathAndQuery, Ct);
         Assert.Equal(HttpStatusCode.OK, page.StatusCode);
-        Assert.Contains("unsubscribed", await page.Content.ReadAsStringAsync(Ct));
+        var html = await page.Content.ReadAsStringAsync(Ct);
+        Assert.Contains("<form method=\"post\"", html);
+        Assert.Contains(">Unsubscribe</button>", html);
+        Assert.Null(await api.WithDbAsync(db => db.Users.Where(u => u.Id == a.UserId).Select(u => u.MarketingOptOutAt).SingleAsync(Ct)));
+        // The button posts the token, no sign-in.
+        var confirmed = await anonymous.PostAsync(new Uri(link).PathAndQuery, new FormUrlEncodedContent([new("confirm", "page")]), Ct);
+        Assert.Equal(HttpStatusCode.OK, confirmed.StatusCode);
+        Assert.Contains("unsubscribed", await confirmed.Content.ReadAsStringAsync(Ct));
         Assert.NotNull(await api.WithDbAsync(db => db.Users.Where(u => u.Id == a.UserId).Select(u => u.MarketingOptOutAt).SingleAsync(Ct)));
 
         await api.WithDbAsync(db => db.Notifications.Where(n => n.Id == mail.Id).ExecuteUpdateAsync(s => s.SetProperty(n => n.Status, NotificationStatus.Sent), Ct));
@@ -209,15 +217,87 @@ public sealed class CampaignTests(ApiFixture api)
             .Select(u => u.MarketingOptOutAt).ToListAsync(Ct));
         Assert.All(optOuts, Assert.Null);
 
+        async Task<HttpStatusCode> Post(string token) =>
+            (await client.PostAsync($"/api/email/unsubscribe?token={Uri.EscapeDataString(token)}", null, Ct)).StatusCode;
+        Assert.Equal(HttpStatusCode.BadRequest, await Post($"{b.UserId:N}.{parts[1]}.{parts[2]}")); // forged one-click POST
+        Assert.Equal(HttpStatusCode.BadRequest, await Post(new UnsubscribeTokens(otherKey).Create(b.UserId, campaign)));
+
+        // GET (a mail scanner prefetching the link) changes nothing, however often.
         Assert.Equal(HttpStatusCode.OK, await Get(good));
-        Assert.Equal(HttpStatusCode.OK, await Get(good)); // a second click is fine
+        Assert.Equal(HttpStatusCode.OK, await Get(good));
+        Assert.Null(await api.WithDbAsync(db => db.Users.Where(u => u.Id == a.UserId).Select(u => u.MarketingOptOutAt).SingleAsync(Ct)));
+        Assert.Equal(HttpStatusCode.NoContent, await Post(good));
+        Assert.Equal(HttpStatusCode.NoContent, await Post(good)); // a second click is fine
         Assert.Equal(HttpStatusCode.NoContent,
-            (await client.PostAsync($"/api/email/unsubscribe?token={tokens.Create(c.UserId, campaign)}", null, Ct)).StatusCode); // one-click POST
+            (await client.PostAsync($"/api/email/unsubscribe?token={tokens.Create(c.UserId, campaign)}",
+                new FormUrlEncodedContent([new("List-Unsubscribe", "One-Click")]), Ct)).StatusCode); // RFC 8058 one-click POST
         var after = await api.WithDbAsync(db => db.Users.Where(u => u.Id == a.UserId || u.Id == b.UserId || u.Id == c.UserId)
             .ToDictionaryAsync(u => u.Id, u => u.MarketingOptOutAt, Ct));
         Assert.NotNull(after[a.UserId]);
         Assert.Null(after[b.UserId]);
         Assert.NotNull(after[c.UserId]);
+    }
+
+    [Fact]
+    public async Task An_edit_that_races_the_start_of_sending_is_refused()
+    {
+        var plan = await PlanAsync();
+        await OwnerOnPlanAsync("CampRace", plan);
+        var (super, _, _) = await PlatformAuthTests.PanelAdminAsync(api, PlatformRole.SuperAdmin);
+        var id = await CreateAsync(super, Campaign(plan, "Before the race"));
+
+        // Sending starts in another transaction while the edit is in flight: the edit read Draft, but must not overwrite a Sending campaign.
+        using var scope = api.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<Saas.Infrastructure.Persistence.AppDbContext>();
+        await using (var tx = await db.Database.BeginTransactionAsync(Ct))
+        {
+            await db.EmailCampaigns.Where(c => c.Id == id).ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, CampaignStatus.Sending), Ct);
+            var edit = super.PutAsJsonAsync($"/api/platform/campaigns/{id}", Campaign(plan, "Changed mid-send"), Ct);
+            await Task.Delay(1500, Ct); // the edit has read the campaign and is waiting on the row
+            await tx.CommitAsync(Ct);
+            Assert.Equal(HttpStatusCode.Conflict, (await edit).StatusCode);
+        }
+        var stored = await api.WithDbAsync(db2 => db2.EmailCampaigns.AsNoTracking().SingleAsync(c => c.Id == id, Ct));
+        Assert.Equal(("Before the race", CampaignStatus.Sending), (stored.Subject, stored.Status));
+        await api.WithDbAsync(db2 => db2.EmailCampaigns.Where(c => c.Id == id)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, CampaignStatus.Cancelled), Ct));
+    }
+
+    [Fact]
+    public async Task A_recipient_whose_first_business_was_suspended_still_gets_it_through_another_matching_business()
+    {
+        await using var host = api.WithWebHostBuilder(b => b.UseSetting("Campaigns:DailyCap", "100000").UseSetting("Campaigns:HourlyCap", "100000"));
+        _ = host.Server;
+        var plan = await PlanAsync();
+        var owner = await OwnerOnPlanAsync("CampTwo", plan);
+        var single = await OwnerOnPlanAsync("CampOne", plan);
+        // The owner's second business, also on the plan.
+        var second = await api.WithDbAsync(async db =>
+        {
+            var slug = "camp2-" + Guid.NewGuid().ToString("N")[..10];
+            var t = new Tenant { Name = slug, Slug = slug, Product = Orders, Status = TenantStatus.Active };
+            db.Tenants.Add(t);
+            db.Memberships.Add(new Membership { TenantId = t.Id, UserId = owner.UserId, Role = MemberRole.Owner, Status = MembershipStatus.Active });
+            await db.SaveChangesAsync(Ct);
+            return t.Id;
+        });
+        await api.MakeProAsync(second, Orders, plan);
+        var (super, _, _) = await PlatformAuthTests.PanelAdminAsync(api, PlatformRole.SuperAdmin);
+        var id = await CreateAsync(super, Campaign(plan, "Two businesses"));
+        await Json(await super.PostAsJsonAsync($"/api/platform/campaigns/{id}/send", new { }, Ct));
+        var pinned = (await RecipientsAsync(id)).Single(r => r.UserId == owner.UserId).TenantId;
+        var other = pinned == owner.TenantId ? second : owner.TenantId;
+
+        // The business the recipient was fixed with is suspended, and so is the only business of the other owner.
+        await api.WithDbAsync(db => db.Tenants.Where(t => t.Id == pinned || t.Id == single.TenantId)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.Status, TenantStatus.Suspended), Ct));
+        await RunJobsAsync(host, DateTimeOffset.UtcNow);
+
+        var recipients = await RecipientsAsync(id);
+        var two = recipients.Single(r => r.UserId == owner.UserId);
+        Assert.Equal((CampaignRecipientStatus.Queued, other), (two.Status, two.TenantId));
+        Assert.Equal(CampaignRecipientStatus.Skipped, recipients.Single(r => r.UserId == single.UserId).Status);
+        Assert.True(await api.WithDbAsync(db => db.Notifications.AnyAsync(n => n.Recipient == owner.Email && n.TemplateKey == "campaign", Ct)));
     }
 
     [Fact]

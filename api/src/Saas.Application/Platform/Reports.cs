@@ -207,6 +207,7 @@ public sealed class PlatformReportService(IAppDbContext db, PlatformAudit audit)
     /// <summary>
     /// Platform payments per day and product, NGN only, the same sources and "collected" rule as the Payments page (PlatformMoneyService):
     /// course sales, short-let stays, boosts and plan payments. Counted: payments that received money (later refunds included).
+    /// A plan payment refunded in part keeps what wasn't sent back as collected (and plan revenue); only refunded_minor counts as refunded.
     /// </summary>
     private Task<List<PaymentDay>> PaymentDaysAsync(DateTimeOffset start, DateTimeOffset end, CancellationToken ct) =>
         db.SqlQuery<PaymentDay>($"""
@@ -228,9 +229,9 @@ public sealed class PlatformReportService(IAppDbContext db, PlatformAudit audit)
                 WHERE b.paid_at IS NOT NULL AND b.currency = 'NGN' AND b.created_at >= {start} AND b.created_at < {end}
                 UNION ALL
                 SELECT p.created_at, COALESCE(t.product, ''),
-                       CASE WHEN p.status = 'Succeeded' THEN p.amount_minor ELSE 0 END::bigint,
-                       CASE WHEN p.status = 'Refunded' THEN p.amount_minor ELSE 0 END::bigint,
-                       CASE WHEN p.status = 'Succeeded' THEN p.amount_minor ELSE 0 END::bigint
+                       CASE WHEN p.status IN ('Succeeded', 'Refunded') THEN GREATEST(p.amount_minor - p.refunded_minor, 0) ELSE 0 END::bigint,
+                       CASE WHEN p.status = 'Refunded' THEN p.refunded_minor ELSE 0 END::bigint,
+                       CASE WHEN p.status IN ('Succeeded', 'Refunded') THEN GREATEST(p.amount_minor - p.refunded_minor, 0) ELSE 0 END::bigint
                 FROM payments p LEFT JOIN tenants t ON t.id = p.tenant_id
                 WHERE p.status IN ('Succeeded', 'Refunded') AND p.currency = 'NGN' AND p.created_at >= {start} AND p.created_at < {end}
             ) x

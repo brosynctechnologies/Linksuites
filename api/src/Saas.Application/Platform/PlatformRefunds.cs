@@ -1,7 +1,9 @@
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Saas.Application.Billing;
 using Saas.Application.Common;
+using Saas.Application.Payouts;
 using Saas.Domain.Core;
 
 namespace Saas.Application.Platform;
@@ -25,7 +27,7 @@ public sealed record PlanRefundDto(Guid PaymentId, string Status, long AmountMin
 /// then ends now or is shortened pro-rata, under the business's plan lock; the owner is emailed and the refund is audited.
 /// </summary>
 public sealed class PlatformRefundsService(IAppDbContext db, SalesGateways gateways, PlatformAudit audit, NotificationQueue notifications, AppUrls urls,
-    TimeProvider clock)
+    FinanceAlerts finance, ILogger<PlatformRefundsService> logger, TimeProvider clock)
 {
     public const string End = "end";
     public const string Prorate = "prorate";
@@ -82,23 +84,53 @@ public sealed class PlatformRefundsService(IAppDbContext db, SalesGateways gatew
         // From here the refund stands (sent, or maybe sent): nothing below may be skipped because the caller went away.
         ct = CancellationToken.None;
 
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await db.LockAsync(BillingService.PlanLockKey(row.TenantId), ct);
-        var payment = await db.Payments.IgnoreQueryFilters().FirstAsync(p => p.Id == paymentId, ct);
-        if (!sent) payment.RefundPendingSince = now;
-        var (outcome, endsAt, before) = await AdjustPlanAsync(payment, amount, mode, now, ct);
+        try
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            await db.LockAsync(BillingService.PlanLockKey(row.TenantId), ct);
+            var payment = await db.Payments.IgnoreQueryFilters().FirstAsync(p => p.Id == paymentId, ct);
+            if (!sent) payment.RefundPendingSince = now;
+            var (outcome, endsAt, before) = await AdjustPlanAsync(payment, amount, mode, now, ct);
+            Audit(payment, amount, reason, note, mode, outcome, before, endsAt, !sent);
+            await EmailOwnerAsync(payment, amount, reason, outcome, endsAt, ct);
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+            return new PlanRefundDto(payment.Id, payment.Status.ToString(), payment.AmountMinor, amount, payment.Currency, !sent, outcome, endsAt);
+        }
+        catch (Exception ex)
+        {
+            // The money went back (or may have), but the plan change didn't save: the refund stands and is audited, the plan is left as it
+            // was, and Finance is told to change it by hand. No 500: the answer says the plan step failed.
+            logger.LogError(ex, "Plan change after the refund of payment {PaymentId} ({Reference}) failed; Finance alerted", paymentId, row.ProviderRef);
+            db.ChangeTracker.Clear();
+            if (!sent)
+                await db.Payments.IgnoreQueryFilters().Where(p => p.Id == paymentId)
+                    .ExecuteUpdateAsync(s => s.SetProperty(p => p.RefundPendingSince, (DateTimeOffset?)now), ct);
+            Audit(row, amount, reason, note, mode, PlanFailed, null, null, !sent);
+            var business = await db.Tenants.IgnoreQueryFilters().Where(t => t.Id == row.TenantId).Select(t => t.Name).FirstOrDefaultAsync(ct) ?? "";
+            await finance.QueueAsync("plan.refund_plan_failed", new()
+            {
+                ["business"] = business, ["reference"] = row.ProviderRef, ["provider"] = row.Provider, ["amount"] = Money.Format(amount, row.Currency),
+                ["plan"] = mode == End ? "end the plan now" : "shorten the plan to match the refund",
+                ["link"] = $"{urls.Web("admin")}/businesses/{row.TenantId}",
+            }, ct);
+            await db.SaveChangesAsync(ct);
+            return new PlanRefundDto(row.Id, nameof(PaymentStatus.Refunded), row.AmountMinor, amount, row.Currency, !sent, PlanFailed, null);
+        }
+    }
+
+    /// <summary>The plan outcome when the refund went through but the plan change didn't save (Finance is alerted to do it by hand).</summary>
+    public const string PlanFailed = "failed";
+
+    private void Audit(Payment payment, long amount, string reason, string? note, string mode, string outcome, DateTimeOffset? before,
+        DateTimeOffset? endsAt, bool pending) =>
         audit.Log("plan.refund", nameof(Payment), payment.Id.ToString(), payment.TenantId,
             before: new { status = nameof(PaymentStatus.Succeeded), periodEnd = before },
             after: new
             {
                 status = nameof(PaymentStatus.Refunded), refundedMinor = amount, amountMinor = payment.AmountMinor, payment.Currency, payment.Provider,
-                reference = payment.ProviderRef, reason, note, plan = mode, outcome, periodEnd = endsAt, pending = !sent,
+                reference = payment.ProviderRef, reason, note, plan = mode, outcome, periodEnd = endsAt, pending,
             });
-        await EmailOwnerAsync(payment, amount, reason, outcome, endsAt, ct);
-        await db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
-        return new PlanRefundDto(payment.Id, payment.Status.ToString(), payment.AmountMinor, amount, payment.Currency, !sent, outcome, endsAt);
-    }
 
     /// <summary>
     /// Ends or shortens the paid subscription this payment bought (the business's active, non-comp subscription of the payment's plan).

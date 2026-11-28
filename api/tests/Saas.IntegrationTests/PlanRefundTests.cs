@@ -158,6 +158,41 @@ public sealed class PlanRefundTests(ApiFixture api)
     }
 
     [Fact]
+    public async Task A_plan_change_that_fails_after_the_money_went_back_is_audited_and_finance_is_told()
+    {
+        var (owner, tenantId, paymentId, reference) = await PaystackProAsync("RefundPlanFails");
+        var finance = await FinanceAsync();
+        var subscriptionId = (await SubscriptionAsync(tenantId)).Id;
+        // The plan change fails (here: the database refuses to touch this subscription) after the provider took the refund.
+        var trigger = "t_" + Guid.NewGuid().ToString("N")[..12];
+        await api.WithDbAsync(db => db.Database.ExecuteSqlRawAsync(
+            $"CREATE FUNCTION {trigger}() RETURNS trigger AS $$ BEGIN IF OLD.id = '{subscriptionId}' THEN RAISE EXCEPTION 'plan store down'; END IF; " +
+            $"RETURN NEW; END $$ LANGUAGE plpgsql; CREATE TRIGGER {trigger} BEFORE UPDATE ON subscriptions FOR EACH ROW EXECUTE FUNCTION {trigger}();", Ct));
+        try
+        {
+            var response = await RefundAsync(finance, paymentId, new { reason = Reason, plan = "end" });
+
+            var result = await Json(response); // not a 500: the refund stands
+            Assert.Equal(("Refunded", ProPrice, "failed"), (result.GetProperty("status").GetString(), result.GetProperty("refundedMinor").GetInt64(),
+                result.GetProperty("planOutcome").GetString()));
+            Assert.Contains((reference, ProPrice), api.Gateway.Refunds);
+            Assert.Equal(PaymentStatus.Refunded, (await PaymentAsync(paymentId)).Status);
+            Assert.Equal(SubscriptionStatus.Active, (await SubscriptionAsync(tenantId)).Status); // unchanged: Finance does it by hand
+            var audit = await api.WithDbAsync(db => db.AuditLogs.AsNoTracking()
+                .SingleAsync(a => a.Action == "plan.refund" && a.EntityId == paymentId.ToString(), Ct));
+            Assert.Equal(tenantId, audit.TenantId);
+            Assert.Equal("failed", JsonDocument.Parse(audit.AfterJson!).RootElement.GetProperty("outcome").GetString());
+            var alerts = await api.WithDbAsync(db => db.Notifications.AsNoTracking().Where(n => n.TemplateKey == "plan.refund_plan_failed").ToListAsync(Ct));
+            Assert.Contains(alerts, n => n.Payload["reference"] == reference);
+        }
+        finally
+        {
+            await api.WithDbAsync(db => db.Database.ExecuteSqlRawAsync($"DROP TRIGGER {trigger} ON subscriptions; DROP FUNCTION {trigger}();", Ct));
+        }
+        Assert.Equal("pro", await PlanAsync(owner));
+    }
+
+    [Fact]
     public async Task A_refused_refund_changes_nothing_and_can_be_tried_again()
     {
         var (owner, tenantId, paymentId, reference) = await PaystackProAsync("RefundRefused");

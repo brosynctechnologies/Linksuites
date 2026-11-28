@@ -59,7 +59,7 @@ dashboard. The app's business switcher (`/api/me/businesses` + `/api/auth/switch
 | DELETE | `/api/group` | manager | — | 204. Every branch stays a business of its own |
 | GET | `/api/group/dashboard` | viewers | — | the product's dashboard (below) |
 | POST | `/api/group/branches` | manager | `{ tenantId }` to join a business you own, or `{ name, slug?, country?, copySetup? }` to start one | `GroupDto` |
-| DELETE | `/api/group/branches/{tenantId}` | manager | — | 204; 400 for the head office (delete the group instead); 404 when not a branch |
+| DELETE | `/api/group/branches/{tenantId}` | manager, or that branch's own Owner signed in to it | — | 204; 400 for the head office (delete the group instead); 404 when not a branch. A branch that changed hands can leave on its own Owner's say |
 
 `GroupDto = { id, name, product, headTenantId, canManage, branchLimit, branches: [{ tenantId, name, slug, head, current, status }] }`
 
@@ -77,11 +77,13 @@ dashboard. The app's business switcher (`/api/me/businesses` + `/api/auth/switch
   settings. Joining, the limit check and the copy are one transaction with the new business.
 - **Plan**: the head office's plan key `branches` caps the group, head office included (**402** `plan_limit` past it; checked under a
   per-group lock, so branches added at once never pass it). SchoolLink Premium and CareLink Hospital: 10; every other plan 0. Each branch
-  keeps its own plan and limits. A group made earlier stays readable after a downgrade; only adding branches is refused.
+  keeps its own plan and limits. A group made earlier stays readable after a downgrade (`branchLimit: 0` is the plan-required state), and can
+  still be renamed, emptied or deleted; adding branches and `GET /api/group/dashboard` answer **402** `plan_limit` until the head office
+  is on a plan with branches again.
 
 Dashboard: `{ groupId, name, product, date, hiddenBranches, totals, branches: [{ tenantId, name, head, figures }] }`. Figures are read
-as each branch (its own tenant scope, the same services as its own screens) for the active branches the caller owns; others (suspended, or
-not the caller's) are left out and counted in `hiddenBranches`. `totals` adds the branches up. SchoolLink and CareLink figures are in
+as each branch (its own tenant scope, the same services as its own screens) for the active branches the caller owns; others (suspended, not
+the caller's, or no longer owned by the group's owner, i.e. changed hands) are left out and counted in `hiddenBranches`. `totals` adds the branches up. SchoolLink and CareLink figures are in
 `SCHOOL_API.md` and `CARE_API.md`.
 One email can own a business in several products; `product` picks which one a token is for. Tokens only work on their own product's routes (`403` otherwise).
 Access tokens last 15 minutes; refresh tokens 30 days and rotate on every refresh.
