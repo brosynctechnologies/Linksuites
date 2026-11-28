@@ -465,16 +465,29 @@ public sealed class TheatreService(
         return (await ListItemsAsync(db.TheatreProcedures.AsNoTracking().Where(p => p.PatientId == patientId), ct)).OrderByDescending(p => p.Start).ToList();
     }
 
-    /// <summary>The day's theatre list (default today, Lagos). Clinical only; logs a theatre read for each patient on it.</summary>
+    /// <summary>Wave 4 review: the days around today whose whole theatre list any clinical member reads.</summary>
+    public const int ListDaysBack = 7, ListDaysAhead = 30;
+
+    /// <summary>
+    /// The day's theatre list (default today, Lagos). Clinical only; logs a theatre read for each patient on it. From
+    /// <see cref="ListDaysBack"/> days back to <see cref="ListDaysAhead"/> ahead every clinical member sees the whole list; outside that,
+    /// the director still does, and everyone else sees only the procedures whose team they are on (Wave 4 review).
+    /// </summary>
     public async Task<TheatreListDto> ListAsync(DateOnly? date, CancellationToken ct)
     {
         var caller = await access.CallerAsync(ct);
         access.EnsureClinical(caller);
-        var day = date ?? CareCalendar.Today(clock.GetUtcNow());
+        var today = CareCalendar.Today(clock.GetUtcNow());
+        var day = date ?? today;
         var from = new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue), CareCalendar.LagosOffset).ToUniversalTime();
         var to = from.AddDays(1);
-        var items = await ListItemsAsync(db.TheatreProcedures.AsNoTracking()
-            .Where(p => p.Start >= from && p.Start < to && p.Status != ProcedureStatus.Cancelled), ct);
+        var query = db.TheatreProcedures.AsNoTracking().Where(p => p.Start >= from && p.Start < to && p.Status != ProcedureStatus.Cancelled);
+        if (caller.MemberRole != MemberRole.Owner && (day < today.AddDays(-ListDaysBack) || day > today.AddDays(ListDaysAhead)))
+        {
+            var me = caller.UserId;
+            query = query.Where(p => p.SurgeonUserId == me || p.AnaesthetistUserId == me || p.ScrubNurseUserId == me || p.AssistantUserIds.Contains(me));
+        }
+        var items = await ListItemsAsync(query, ct);
         await guard.LogReadAsync(caller, items.Select(i => i.PatientId), RecordGuard.Areas.Theatre, ct);
         var rooms = await db.TheatreRooms.AsNoTracking().OrderBy(r => r.Name).Select(r => new TheatreRoomDto(r.Id, r.Name, r.Active)).ToListAsync(ct);
         return new TheatreListDto(day, rooms, items.OrderBy(i => i.RoomName).ThenBy(i => i.Start).ToList());

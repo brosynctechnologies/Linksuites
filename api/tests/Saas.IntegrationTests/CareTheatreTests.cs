@@ -440,6 +440,25 @@ public sealed class CareTheatreTests(ApiFixture api)
     }
 
     [Fact]
+    public async Task Theatre_list_outside_a_week_back_and_30_days_ahead_shows_only_the_callers_own_procedures()
+    {
+        var w = await WorldAsync("Theatre List Window Clinic");
+        var today = CareCalendar.Today(DateTimeOffset.UtcNow);
+        await BookAsync(w, At(today.AddDays(20), 9));
+        await BookAsync(w, At(today.AddDays(40), 9));
+        var (outsider, _) = await kit.StaffAsync(w.Clinic, "Nurse");
+        string List(int days) => $"/api/care/theatre/list?date={today.AddDays(days):yyyy-MM-dd}";
+        Assert.Single((await Json(await outsider.GetAsync(List(20), Ct))).GetProperty("procedures").EnumerateArray());
+        var before = await api.WithDbAsync(db => db.RecordAccesses.IgnoreQueryFilters().CountAsync(a => a.PatientId == w.PatientId && a.Area == "theatre", Ct));
+        Assert.Empty((await Json(await outsider.GetAsync(List(40), Ct))).GetProperty("procedures").EnumerateArray());
+        Assert.Equal(before, await api.WithDbAsync(db => db.RecordAccesses.IgnoreQueryFilters().CountAsync(a => a.PatientId == w.PatientId && a.Area == "theatre", Ct)));
+        // A week back is still open to all; further back only to the team and the director.
+        Assert.Empty((await Json(await outsider.GetAsync(List(-7), Ct))).GetProperty("procedures").EnumerateArray());
+        Assert.Single((await Json(await w.Nurse.GetAsync(List(40), Ct))).GetProperty("procedures").EnumerateArray());
+        Assert.Single((await Json(await w.Clinic.Owner.GetAsync(List(40), Ct))).GetProperty("procedures").EnumerateArray());
+    }
+
+    [Fact]
     public async Task Operation_note_saves_and_signs_never_race()
     {
         var w = await WorldAsync("Theatre Note Race Clinic");
