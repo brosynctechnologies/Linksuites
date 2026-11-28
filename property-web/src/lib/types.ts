@@ -858,3 +858,117 @@ export interface StudioProjectSummaryDto {
   listingCount: number;
   updatedAt: string;
 }
+
+// ---- Wave 4 (4d): partner offers, banner ads and guides ----
+export type PartnerCategory = "Mortgage" | "Movers" | "Interior";
+export type ConsentSource = "Enquiry" | "SavedSearch" | "Profile";
+export interface SharedDetailsDto {
+  name: string;
+  phone: string | null;
+  email: string | null;
+  listingTitle: string | null;
+  listingUrl: string | null;
+  area: string | null;
+  budget: string | null;
+}
+export interface PartnerConsentDto {
+  id: string;
+  source: ConsentSource;
+  categories: PartnerCategory[];
+  shared: SharedDetailsDto;
+  sharedWith: { partnerName: string; categories: PartnerCategory[]; sentAt: string }[];
+  createdAt: string;
+  withdrawnAt: string | null;
+}
+export interface PartnerOffersDto {
+  categories: { category: PartnerCategory; name: string; description: string }[];
+  consents: PartnerConsentDto[];
+}
+
+/** "Expired": an unpaid booking whose hold ran out (shown only; stored as Pending). */
+export type BannerStatus = "Pending" | "Expired" | "InReview" | "Approved" | "Rejected" | "Cancelled";
+export interface BannerSlotDto {
+  code: string;
+  name: string;
+  description: string;
+  width: number;
+  height: number;
+  capacity: number;
+  weeklyPriceMinor: number;
+  currency: string;
+  needsCity: boolean;
+}
+export interface BannerWeekDto {
+  startsOn: string;
+  remaining: number;
+}
+export interface BannerImageDto {
+  id: string;
+  slotCode: string;
+  status: MediaStatus;
+  url: string | null;
+  width: number;
+  height: number;
+  error: string | null;
+}
+export interface BannerBookingDto {
+  id: string;
+  slotCode: string;
+  slotName: string;
+  citySlug: string | null;
+  cityName: string | null;
+  startsOn: string;
+  endsOn: string;
+  weeks: number;
+  imageId: string;
+  imageUrl: string;
+  linkUrl: string;
+  altText: string;
+  amountMinor: number;
+  currency: string;
+  status: BannerStatus;
+  moderationNote: string | null;
+  holdExpiresAt: string;
+  paidAt: string | null;
+  refundMinor: number;
+  refundPending: boolean;
+  impressions: number;
+  clicks: number;
+  createdAt: string;
+}
+export interface BannerPurchaseDto {
+  bannerId: string;
+  authorizationUrl: string;
+  amountMinor: number;
+  holdExpiresAt: string;
+}
+export interface AdDto {
+  id: string;
+  slotCode: string;
+  width: number;
+  height: number;
+  imageUrl: string;
+  linkUrl: string;
+  altText: string;
+  advertiser: string;
+}
+
+export interface ArticleCardDto {
+  id: string;
+  title: string;
+  slug: string;
+  summary: string;
+  coverUrl: string | null;
+  tags: string[];
+  publishedAt: string | null;
+  updatedAt: string | null;
+}
+export type GuideBlock =
+  | { type: "html"; html: string }
+  | { type: "listing"; listing: ListingCardDto }
+  | { type: "area"; area: LocationDto; listings: ListingCardDto[] };
+export interface ArticleDto extends ArticleCardDto {
+  authorName: string;
+  areas: LocationDto[];
+  blocks: GuideBlock[];
+}

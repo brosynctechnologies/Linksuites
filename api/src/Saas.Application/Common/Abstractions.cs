@@ -222,6 +222,14 @@ public interface IAppDbContext
     DbSet<Stay> Stays { get; }
     DbSet<DevelopmentProject> DevelopmentProjects { get; }
     DbSet<ProjectMedia> ProjectMedia { get; }
+    DbSet<Partner> Partners { get; }
+    DbSet<PartnerConsent> PartnerConsents { get; }
+    DbSet<PartnerLead> PartnerLeads { get; }
+    DbSet<BannerImage> BannerImages { get; }
+    DbSet<BannerBooking> BannerBookings { get; }
+    DbSet<BannerStatDay> BannerStats { get; }
+    DbSet<Article> Articles { get; }
+    DbSet<ArticleImage> ArticleImages { get; }
 
     // CareLink
     DbSet<Saas.Domain.Care.ClinicProfile> ClinicProfiles { get; }
@@ -296,6 +304,8 @@ public interface IAppDbContext
 
     /// <summary>Atomically adds one to a listing's daily counter: views, whats_app_clicks, call_clicks or enquiries.</summary>
     Task AddListingStatAsync(Guid tenantId, Guid listingId, DateOnly day, string column, CancellationToken ct = default);
+    /// <summary>Adds one to a banner's impressions or clicks for the day (an upsert; counts only, nothing about the visitor).</summary>
+    Task AddBannerStatAsync(Guid tenantId, Guid bookingId, DateOnly day, bool click, CancellationToken ct = default);
 
     /// <summary>Atomically reserves the store's next order number.</summary>
     Task<long> NextOrderNumberAsync(Guid storeId, CancellationToken ct = default);

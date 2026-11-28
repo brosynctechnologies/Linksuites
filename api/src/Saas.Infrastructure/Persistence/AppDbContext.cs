@@ -216,6 +216,14 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
     public DbSet<Stay> Stays => Set<Stay>();
     public DbSet<DevelopmentProject> DevelopmentProjects => Set<DevelopmentProject>();
     public DbSet<ProjectMedia> ProjectMedia => Set<ProjectMedia>();
+    public DbSet<Partner> Partners => Set<Partner>();
+    public DbSet<PartnerConsent> PartnerConsents => Set<PartnerConsent>();
+    public DbSet<PartnerLead> PartnerLeads => Set<PartnerLead>();
+    public DbSet<BannerImage> BannerImages => Set<BannerImage>();
+    public DbSet<BannerBooking> BannerBookings => Set<BannerBooking>();
+    public DbSet<BannerStatDay> BannerStats => Set<BannerStatDay>();
+    public DbSet<Article> Articles => Set<Article>();
+    public DbSet<ArticleImage> ArticleImages => Set<ArticleImage>();
     public DbSet<Saas.Domain.Care.ClinicProfile> ClinicProfiles => Set<Saas.Domain.Care.ClinicProfile>();
     public DbSet<Saas.Domain.Care.CareStaffProfile> CareStaffProfiles => Set<Saas.Domain.Care.CareStaffProfile>();
     public DbSet<Saas.Domain.Care.PriceItem> PriceItems => Set<Saas.Domain.Care.PriceItem>();
@@ -1337,6 +1345,58 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
             e.Property(x => x.Provider).HasMaxLength(20);
         });
         b.Entity<StayBlock>().HasIndex(x => new { x.ListingId, x.Start });
+
+        // Wave 4 (4d): partner leads, banner ads and guides.
+        b.Entity<Partner>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(100);
+            e.Property(x => x.ContactEmail).HasMaxLength(254);
+            e.Property(x => x.Website).HasMaxLength(300);
+            e.Property(x => x.Description).HasMaxLength(500);
+            e.Property(x => x.Categories).HasColumnType("jsonb").HasConversion(JsonConverter<List<PartnerCategory>>(), JsonComparer<List<PartnerCategory>>());
+        });
+        b.Entity<PartnerConsent>(e =>
+        {
+            e.HasIndex(x => new { x.UserId, x.CreatedAt });
+            e.Property(x => x.Categories).HasColumnType("jsonb").HasConversion(JsonConverter<List<PartnerCategory>>(), JsonComparer<List<PartnerCategory>>());
+            e.HasOne<AppUser>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<PartnerLead>(e =>
+        {
+            e.HasIndex(x => x.ConsentId);
+            e.HasIndex(x => new { x.PartnerId, x.UserId, x.CreatedAt });
+            e.Property(x => x.Categories).HasColumnType("jsonb").HasConversion(JsonConverter<List<PartnerCategory>>(), JsonComparer<List<PartnerCategory>>());
+            e.HasOne<PartnerConsent>().WithMany().HasForeignKey(x => x.ConsentId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Partner>().WithMany().HasForeignKey(x => x.PartnerId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<BannerImage>(e =>
+        {
+            e.HasIndex(x => new { x.Status, x.CreatedAt });
+            e.Property(x => x.SlotCode).HasMaxLength(40);
+        });
+        b.Entity<BannerBooking>(e =>
+        {
+            e.HasIndex(x => x.Reference).IsUnique();
+            e.HasIndex(x => new { x.SlotCode, x.Status, x.StartsOn });
+            e.HasIndex(x => x.CreatedAt);
+            e.Property(x => x.SlotCode).HasMaxLength(40);
+            e.Property(x => x.Provider).HasMaxLength(20);
+            e.Property(x => x.Currency).HasMaxLength(3);
+            e.Property(x => x.LinkUrl).HasMaxLength(500);
+            e.Property(x => x.AltText).HasMaxLength(150);
+        });
+        b.Entity<BannerStatDay>().HasIndex(x => new { x.BookingId, x.Day }).IsUnique();
+        b.Entity<Article>(e =>
+        {
+            e.HasIndex(x => x.Slug).IsUnique();
+            e.HasIndex(x => new { x.Status, x.PublishedAt });
+            e.Property(x => x.Title).HasMaxLength(150);
+            e.Property(x => x.Slug).HasMaxLength(160);
+            e.Property(x => x.Summary).HasMaxLength(300);
+            e.Property(x => x.Tags).HasColumnType("jsonb").HasConversion(JsonConverter<List<string>>(), JsonComparer<List<string>>());
+            e.Property(x => x.AreaIds).HasColumnType("jsonb").HasConversion(JsonConverter<List<Guid>>(), JsonComparer<List<Guid>>());
+        });
+        b.Entity<ArticleImage>().HasIndex(x => new { x.Status, x.CreatedAt });
         b.Entity<Stay>(e =>
         {
             e.HasIndex(x => x.Reference).IsUnique();
@@ -2138,6 +2198,19 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
             """, [Guid.CreateVersion7(), listingId, day, DateTimeOffset.UtcNow, tenantId], ct);
 #pragma warning restore EF1002
     }
+
+    public Task AddBannerStatAsync(Guid tenantId, Guid bookingId, DateOnly day, bool click, CancellationToken ct = default) =>
+        click
+            ? Database.ExecuteSqlAsync($"""
+                INSERT INTO banner_stats (id, booking_id, day, impressions, clicks, created_at, tenant_id)
+                VALUES ({Guid.CreateVersion7()}, {bookingId}, {day}, 0, 1, {DateTimeOffset.UtcNow}, {tenantId})
+                ON CONFLICT (booking_id, day) DO UPDATE SET clicks = banner_stats.clicks + 1, updated_at = EXCLUDED.created_at;
+                """, ct)
+            : Database.ExecuteSqlAsync($"""
+                INSERT INTO banner_stats (id, booking_id, day, impressions, clicks, created_at, tenant_id)
+                VALUES ({Guid.CreateVersion7()}, {bookingId}, {day}, 1, 0, {DateTimeOffset.UtcNow}, {tenantId})
+                ON CONFLICT (booking_id, day) DO UPDATE SET impressions = banner_stats.impressions + 1, updated_at = EXCLUDED.created_at;
+                """, ct);
 
     public async Task<long> NextOrderNumberAsync(Guid storeId, CancellationToken ct = default)
     {

@@ -95,6 +95,11 @@ public static class PropertyEndpoints
             return Results.NoContent();
         });
         me.MapGet("/enquiries", (LeadService s, CancellationToken ct) => s.MineAsync(ct));
+        // Wave 4 (4d): partner offers the seeker opted in to, what each shared and with whom; opt in from the profile; withdraw.
+        me.MapGet("/partner-offers", (PartnerLeadService s, CancellationToken ct) => s.MineAsync(ct));
+        me.MapPost("/partner-offers", (PartnerOptInRequest r, PartnerLeadService s, CancellationToken ct) => s.OptInAsync(r, ct))
+            .RequireRateLimiting(RateLimits.PublicWrite);
+        me.MapPost("/partner-offers/{id:guid}/withdraw", (Guid id, PartnerLeadService s, CancellationToken ct) => s.WithdrawAsync(id, ct));
         me.MapGet("/inspections", (InspectionService s, CancellationToken ct) => s.MineAsync(ct));
         me.MapPost("/inspections/{id:guid}/cancel", async (Guid id, InspectionService s, CancellationToken ct) =>
         {
@@ -261,6 +266,10 @@ public static class PropertyEndpoints
             await s.DecideAsync(id, r, ct);
             return Results.NoContent();
         });
+        // Wave 4 (4d): partners who receive seekers' opted-in leads.
+        admin.MapGet("/partners", (PartnerAdminService s, CancellationToken ct) => s.ListAsync(ct));
+        admin.MapPost("/partners", (SavePartnerRequest r, PartnerAdminService s, CancellationToken ct) => s.SaveAsync(null, r, ct));
+        admin.MapPut("/partners/{id:guid}", (Guid id, SavePartnerRequest r, PartnerAdminService s, CancellationToken ct) => s.SaveAsync(id, r, ct));
         admin.MapGet("/locations", (PropertyAdminService s, CancellationToken ct) => s.LocationsAsync(ct));
         admin.MapPost("/locations", (SaveLocationRequest r, PropertyAdminService s, CancellationToken ct) => s.SaveLocationAsync(null, r, ct));
         admin.MapPut("/locations/{id:guid}", (Guid id, SaveLocationRequest r, PropertyAdminService s, CancellationToken ct) => s.SaveLocationAsync(id, r, ct));

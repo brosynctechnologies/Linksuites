@@ -9,7 +9,8 @@ namespace Saas.Application.Property;
 
 // Saved listings and saved searches
 
-public sealed record SaveSearchRequest(string Name, ListingFilter Filter, AlertFrequency Frequency);
+/// <summary><c>PartnerOffers</c>: partner categories ticked on this save (an unticked box sends none); the search's area and budget are shared.</summary>
+public sealed record SaveSearchRequest(string Name, ListingFilter Filter, AlertFrequency Frequency, IReadOnlyList<PartnerCategory>? PartnerOffers = null);
 public sealed record SavedSearchDto(Guid Id, string Name, ListingFilter Filter, AlertFrequency Frequency, DateTimeOffset? LastSentAt, DateTimeOffset CreatedAt);
 
 public sealed class SaveSearchRequestValidator : AbstractValidator<SaveSearchRequest>
@@ -24,7 +25,7 @@ public sealed class SaveSearchRequestValidator : AbstractValidator<SaveSearchReq
 }
 
 /// <summary>A seeker's own lists: saved listings and saved searches with email alerts.</summary>
-public sealed class SeekerService(IAppDbContext db, ICurrentUser user, LocationTree locations, PropertySearchService search)
+public sealed class SeekerService(IAppDbContext db, ICurrentUser user, LocationTree locations, PropertySearchService search, PartnerLeadService partners)
 {
     public const int MaxSearches = 20;
 
@@ -63,6 +64,7 @@ public sealed class SeekerService(IAppDbContext db, ICurrentUser user, LocationT
     {
         var me = Me;
         var filter = await CleanAsync(r.Filter, ct);
+        var offers = PartnerRules.Clean(r.PartnerOffers, "partnerOffers");
         SavedSearch saved;
         if (id is null)
         {
@@ -75,9 +77,31 @@ public sealed class SeekerService(IAppDbContext db, ICurrentUser user, LocationT
         saved.Name = r.Name.Trim();
         saved.Filter = filter;
         saved.Frequency = r.Frequency;
+        if (offers.Count > 0)
+        {
+            var account = await db.Users.Where(u => u.Id == me).Select(u => new { u.FullName, u.Email, u.PhoneNumber }).FirstAsync(ct);
+            await partners.ConsentAsync(me, offers, ConsentSource.SavedSearch, saved.Id,
+                new SharedDetailsDto(account.FullName, account.PhoneNumber, account.Email, null, null, await AreaAsync(filter, ct), Budget(filter)), null, ct);
+        }
         await db.SaveChangesAsync(ct);
         return ToDto(saved);
     }
+
+    private async Task<string?> AreaAsync(ListingFilter f, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(f.Location)) return null;
+        var tree = await locations.GetAsync(ct);
+        return tree.Find(f.Location) is { } node ? string.Join(", ", tree.Breadcrumb(node.Id).Reverse().Take(2).Select(n => n.Name)) : null;
+    }
+
+    /// <summary>The search's price range as words, e.g. "₦2,000,000 to ₦5,000,000" (rent ranges compare yearly).</summary>
+    private static string? Budget(ListingFilter f) => (f.MinPrice, f.MaxPrice) switch
+    {
+        ({ } min, { } max) => $"{Money.Format(min, "NGN")} to {Money.Format(max, "NGN")}",
+        ({ } min, null) => $"from {Money.Format(min, "NGN")}",
+        (null, { } max) => $"up to {Money.Format(max, "NGN")}",
+        _ => null,
+    };
 
     public async Task DeleteSearchAsync(Guid id, CancellationToken ct)
     {

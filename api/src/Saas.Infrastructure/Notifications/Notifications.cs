@@ -318,6 +318,18 @@ public static class EmailTemplates
             "enquiry.new" => ($"New enquiry about {P("listing")} from {P("name")}",
                 $"{P("name")} ({P("phone")}{(P("email").Length > 0 ? ", " + P("email") : "")}) asked about {P("listing")}:\n\n{P("message")}\n\n" +
                 $"Reply from your inbox: {P("link")}"),
+            // Wave 4 (4d): partner leads. Only what the seeker agreed to share, sent because they ticked the box for these offers.
+            "partner.lead" => ($"New {appName} lead: {P("name")} ({P("categories")})",
+                $"Hello {P("partner")},\n\n{P("name")} asked {appName} to pass their details to our partners for {P("categories")} offers.\n\n" +
+                $"Name: {P("name")}\n" + (P("phone").Length > 0 ? $"Phone: {P("phone")}\n" : "") + (P("email").Length > 0 ? $"Email: {P("email")}\n" : "") +
+                (P("listing").Length > 0 ? $"Interested in: {P("listing")}{(P("listingUrl").Length > 0 ? $" ({P("listingUrl")})" : "")}\n" : "") +
+                (P("area").Length > 0 ? $"Area: {P("area")}\n" : "") + (P("budget").Length > 0 ? $"Budget: {P("budget")}\n" : "") +
+                "\nUse these details only to make them an offer in these categories. Don't share them with anyone else. If they withdraw " +
+                "their consent we'll tell you, and you must then delete their details."),
+            "partner.withdrawn" => ($"{P("name")} withdrew consent: delete their details",
+                $"Hello {P("partner")},\n\n{P("name")} withdrew their consent to hear from {appName} partners. Please delete the details we " +
+                $"sent you on {P("sent")} ({P("name")}{(P("phone").Length > 0 ? ", " + P("phone") : "")}{(P("email").Length > 0 ? ", " + P("email") : "")}) " +
+                "and don't contact them again about it."),
             "inspection.requested" => ($"Viewing request: {P("listing")}, {P("when")}",
                 $"{P("name")}{(P("phone").Length > 0 ? $" ({P("phone")})" : "")} wants to view {P("listing")} on {P("when")}.\n\n" +
                 $"Confirm or suggest another time: {P("link")}"),

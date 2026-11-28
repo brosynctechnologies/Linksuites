@@ -5,8 +5,9 @@ import { useState, type FormEvent } from "react";
 import { api, toApiError, type ApiError } from "@/lib/api";
 import { useAuth, useHydrated } from "@/lib/auth";
 import { purposeLabel, searchHref, toListingFilter, type SearchState } from "@/lib/search";
-import type { AlertFrequency, SavedSearchDto } from "@/lib/types";
+import type { AlertFrequency, PartnerCategory, SavedSearchDto } from "@/lib/types";
 import { BellIcon } from "../icons";
+import { PartnerOffersField } from "../partner-offers";
 import { Button, ErrorBox, Input, Modal, Notice, buttonClass, cx } from "../ui";
 
 export const FREQUENCIES: { value: AlertFrequency; label: string; hint: string }[] = [
@@ -61,6 +62,7 @@ function SaveForm({ state, onSaved }: { state: SearchState; onSaved: (s: SavedSe
   const place = state.location ? state.location.replace(/-/g, " ") : state.bbox ? "this map area" : "anywhere";
   const [name, setName] = useState(`Homes ${purposeLabel(state.purpose)} in ${place}`.slice(0, 80));
   const [frequency, setFrequency] = useState<AlertFrequency>("Daily");
+  const [offers, setOffers] = useState<PartnerCategory[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
 
@@ -69,7 +71,11 @@ function SaveForm({ state, onSaved }: { state: SearchState; onSaved: (s: SavedSe
     setBusy(true);
     setError(null);
     try {
-      onSaved(await api<SavedSearchDto>("/api/me/saved-searches", { method: "POST", body: { name: name.trim(), filter: toListingFilter(state), frequency } }));
+      onSaved(await api<SavedSearchDto>("/api/me/saved-searches", {
+          method: "POST",
+          body: { name: name.trim(), filter: toListingFilter(state), frequency, partnerOffers: offers },
+        }),
+      );
     } catch (err) {
       setError(toApiError(err));
       setBusy(false);
@@ -94,6 +100,7 @@ function SaveForm({ state, onSaved }: { state: SearchState; onSaved: (s: SavedSe
           </label>
         ))}
       </fieldset>
+      <PartnerOffersField value={offers} onChange={setOffers} shares="your name, email, phone (if your account has one), and this search's area and price range" />
       {error?.status === 409 || error?.status === 400 ? <Notice tone="warning">{error.message}</Notice> : <ErrorBox error={error} />}
       <Button type="submit" className="w-full" loading={busy}>
         Save search

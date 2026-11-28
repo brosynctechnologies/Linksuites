@@ -381,6 +381,8 @@ not platform payments. The console's business detail never shows clinical facts.
 - Property (`docs/PROPERTY_API.md`, platform admin section): `/api/admin/property/moderation`, `/listings/{id}/decision`, `/verifications`
   (+ `/documents/{index}` as a blob), `/verifications/{id}/decision`, `/reports`, `/reports/{id}/decision`, `/reviews`, `/reviews/{id}/decision`,
   `/locations`. Each moderation item includes `photos` (a URL per photo, full size where there is one) and `publicUrl` (the listing's public page).
+- Property, wave 4 (4d) (`docs/PROPERTY_API.md`, "Wave 4 (4d): partner leads"): `GET/POST /api/admin/property/partners`,
+  `PUT /api/admin/property/partners/{id}`. Every change is audited (`partner.create`, `partner.update`). Console page `/property/partners`.
 - `GET /api/admin/overview` (courses figures) is available to any admin.
 
 ### Audit log (SuperAdmin, Support)

@@ -322,3 +322,39 @@ ProjectModerationItemDto { projectId, name, status, note, agencyName, agencySlug
 Web: `/projects` (index) and `/projects/{agency}/{slug}` (schema.org `Residence` with each house type as an `Accommodation` and its
 `Offer`, plus a breadcrumb) are in the sitemap; studio pages under `/studio/projects`; admin queue at `/moderation/projects`.
 The `projects` limit reached existing plans and subscription snapshots through the `PropertyWave4` migration (Free 0, Pro 1, Agency 10).
+
+## Wave 4 (4d): partner leads
+
+Seekers can ask for offers from approved partners: `PartnerCategory = Mortgage | Movers | Interior`. Every box starts unticked; a lead is
+only ever built from a consent the seeker gave, and only active partners in the ticked categories receive it.
+
+- **Where the box is:** the enquiry form (listing and project), the save-search form and the account page `/me/offers`.
+  `EnquiryRequest` and `SaveSearchRequest` gain `partnerOffers?: PartnerCategory[]` (empty or missing = no consent). On an enquiry it
+  needs a signed-in seeker (signed out: 400 `partnerOffers`), so the consent can be listed and withdrawn.
+- **What is shared** (a snapshot when the box is ticked): enquiry → the name, phone and email typed, the listing or project title and
+  link, its area and price; saved search → the account's name, email and phone (if any), the search's area and price range; profile →
+  the account's name and email plus the optional phone, area and budget typed.
+- **Who gets it:** each active partner with a ticked category is emailed (`partner.lead`), except that a partner hears about the same
+  seeker in a category at most once in 30 days (every tick is still recorded). A `PartnerLead` row records the partner, its name and email
+  at the time, the categories and when.
+- **Withdrawing:** the consent gets `withdrawnAt`; each partner that received it is emailed once (`partner.withdrawn`) to delete the
+  details. Withdrawing twice is harmless; another seeker's consent is 404.
+
+| Method | Path | Result |
+|---|---|---|
+| GET | `/api/me/partner-offers` | `PartnerOffersDto` (newest first, up to 200) |
+| POST | `/api/me/partner-offers` `{ categories, phone?, area? ≤ 100, budget? ≤ 100 }` | `PartnerOffersDto`; 400 `categories` when none |
+| POST | `/api/me/partner-offers/{id}/withdraw` | `PartnerOffersDto` |
+| GET | `/api/admin/property/partners` | `PartnerDto[]` (Moderator) |
+| POST | `/api/admin/property/partners` `SavePartnerRequest` | `PartnerDto`; audited `partner.create` |
+| PUT | `/api/admin/property/partners/{id}` `SavePartnerRequest` | `PartnerDto`; audited `partner.update` with before and after |
+
+```ts
+PartnerOffersDto { categories: [{ category, name, description }], consents: PartnerConsentDto[] }
+PartnerConsentDto { id, source: "Enquiry" | "SavedSearch" | "Profile", categories, shared: { name, phone, email, listingTitle, listingUrl,
+  area, budget }, sharedWith: [{ partnerName, categories, sentAt }], createdAt, withdrawnAt }
+SavePartnerRequest { name 2-100, categories (≥ 1), contactEmail, website? (https), description? ≤ 500, active = true }
+PartnerDto { id, name, categories, contactEmail, website, description, active, leadCount, lastLeadAt, createdAt }
+```
+
+The hub's privacy page says partners see details only when a seeker ticks a box, and how to withdraw.
