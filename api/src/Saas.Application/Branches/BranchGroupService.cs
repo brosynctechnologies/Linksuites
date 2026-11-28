@@ -269,6 +269,10 @@ public sealed class BranchGroupService(
     public async Task<object> DashboardAsync(CancellationToken ct)
     {
         var viewer = await ViewerAsync(ct);
+        // The dashboard is the plan's feature: a head office whose plan no longer includes branches gets 402 (the group can still be
+        // read, renamed, emptied or deleted).
+        var plan = await HeadPlanAsync(viewer.Group, ct);
+        if (plan.Limit(LimitKeys.Branches) == 0) EnsureRoom(plan.Name, 0, 0);
         var visible = viewer.Branches.Where(b => b.Status == TenantStatus.Active && viewer.Owned.Contains(b.TenantId)).ToList();
         var hidden = viewer.Branches.Count - visible.Count;
         return viewer.Group.Product switch

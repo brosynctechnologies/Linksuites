@@ -375,7 +375,7 @@ the **Hospital** plan (plan key `branches`: Hospital 10, Free and Clinic 0).
 
 | Method | Path | Who | Notes |
 |---|---|---|---|
-| GET | `/api/group`, `/api/group/dashboard` | Director (group) | The group's medical director, or a director (Owner) of every branch, signed in to one of them. Admins, cashiers, front desk, clinical staff, lab and pharmacy get 403 and never reach another branch. Never the support view. |
+| GET | `/api/group`, `/api/group/dashboard` | Director (group) | The group's medical director, or a director (Owner) of every branch, signed in to one of them. Admins, cashiers, front desk, clinical staff, lab and pharmacy get 403 and never reach another branch. Never the support view. The dashboard is 402 `plan_limit` once the head office is off Hospital. |
 | POST | `/api/group` | Director | The clinic becomes the head office. 402 below Hospital. |
 | PATCH, DELETE | `/api/group` | Director (group, head office) | Rename; dissolve (every branch stays a clinic of its own). |
 | POST | `/api/group/branches` | Director (group, head office) | `{ tenantId }` (a clinic you direct) or `{ name, copySetup? }`. `copySetup` copies the price list, wards (no beds, no ward nurses), the registration and consultation items and the deposit settings. |

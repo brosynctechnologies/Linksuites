@@ -48,7 +48,7 @@ Teacher get **403** on every `/api/group` route and never reach another campus.
 
 | Route | Who |
 |---|---|
-| `GET /api/group`, `GET /api/group/dashboard` | the group's proprietor, or a Proprietor of every campus (signed in to one of them) |
+| `GET /api/group`, `GET /api/group/dashboard` | the group's proprietor, or a Proprietor of every campus (signed in to one of them). The dashboard is 402 `plan_limit` once the head office is off Premium |
 | `POST /api/group` | the Proprietor of the school (Premium) |
 | `PATCH`/`DELETE /api/group`, `POST /api/group/branches`, `DELETE /api/group/branches/{tenantId}` | the group's proprietor, at the head office |
 

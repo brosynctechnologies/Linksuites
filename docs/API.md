@@ -77,7 +77,9 @@ dashboard. The app's business switcher (`/api/me/businesses` + `/api/auth/switch
   settings. Joining, the limit check and the copy are one transaction with the new business.
 - **Plan**: the head office's plan key `branches` caps the group, head office included (**402** `plan_limit` past it; checked under a
   per-group lock, so branches added at once never pass it). SchoolLink Premium and CareLink Hospital: 10; every other plan 0. Each branch
-  keeps its own plan and limits. A group made earlier stays readable after a downgrade; only adding branches is refused.
+  keeps its own plan and limits. A group made earlier stays readable after a downgrade (`branchLimit: 0` is the plan-required state), and can
+  still be renamed, emptied or deleted; adding branches and `GET /api/group/dashboard` answer **402** `plan_limit` until the head office
+  is on a plan with branches again.
 
 Dashboard: `{ groupId, name, product, date, hiddenBranches, totals, branches: [{ tenantId, name, head, figures }] }`. Figures are read
 as each branch (its own tenant scope, the same services as its own screens) for the active branches the caller owns; others (suspended, or
