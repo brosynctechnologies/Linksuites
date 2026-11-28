@@ -10,6 +10,7 @@ import { windowState } from "./cbt-shared";
 
 function action(paper: StudentCbtPaperDto): { label: string; tone: "neutral" | "blazer" | "pass" | "crest" } {
   const state = windowState(paper);
+  if (paper.status === "Submitted" && paper.awaitingMarking) return { label: "Handed in, being marked", tone: "crest" };
   if (paper.status === "Submitted") return { label: `Handed in${paper.totalMarks !== null ? `, ${score(paper.totalMarks)} marks` : ""}`, tone: "pass" };
   if (paper.status === "InProgress") return { label: "In progress", tone: "crest" };
   if (state === "upcoming") return { label: "Not open yet", tone: "neutral" };

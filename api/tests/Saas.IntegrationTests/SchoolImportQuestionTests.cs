@@ -283,13 +283,13 @@ public sealed class SchoolImportQuestionTests(ApiFixture api)
         var csv = await s.Teacher.GetAsync("/api/school/imports/questions/template.csv", Ct);
         Assert.Equal(HttpStatusCode.OK, csv.StatusCode);
         var text = Encoding.UTF8.GetString(await csv.Content.ReadAsByteArrayAsync(Ct)).TrimStart('﻿');
-        Assert.Equal(Header + "\r\n", text);
+        Assert.Equal(Header + ",type,guide\r\n", text); // Wave 4: the optional type and guide columns (theory questions)
 
         var xlsx = await s.Teacher.GetAsync("/api/school/imports/questions/template.xlsx", Ct);
         Assert.Equal(HttpStatusCode.OK, xlsx.StatusCode);
         using var book = new XLWorkbook(new MemoryStream(await xlsx.Content.ReadAsByteArrayAsync(Ct)));
         Assert.Equal("Questions", book.Worksheet(1).Name);
-        Assert.Equal(Header.Split(','), Enumerable.Range(1, 13).Select(i => book.Worksheet(1).Cell(1, i).GetString()));
+        Assert.Equal((Header + ",type,guide").Split(','), Enumerable.Range(1, 15).Select(i => book.Worksheet(1).Cell(1, i).GetString()));
     }
 
     // ---------- Engine fixes carried from Task 1 ----------

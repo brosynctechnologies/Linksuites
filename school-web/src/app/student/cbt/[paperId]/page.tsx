@@ -1,7 +1,7 @@
 "use client";
 
 import { useParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, toApiError, type ApiError } from "@/lib/api";
 import { formatStamp } from "@/lib/format";
 import { useAction } from "@/lib/mutate";
@@ -82,7 +82,7 @@ function StartPanel({ paper, onStarted }: { paper: StudentCbtPaperDto; onStarted
         Opens {formatStamp(paper.openAt)}, closes {formatStamp(paper.closeAt)}
       </p>
       <p className="text-sm text-slate-800">
-        Each question has one correct option. Your answer is saved as soon as you choose it. When you finish, hand the test in to see your total. If time runs out first, it is handed in for you.
+        Each question with options has one correct option, and your answer is saved as soon as you choose it. A written question has a box to type in; it saves as you type. When you finish, hand the test in to see your total. If time runs out first, it is handed in for you.
       </p>
       <p className="text-sm text-muted">The clock starts when you press Start, and the test ends when time runs out or the test closes.</p>
       <ApiErrorView error={start.error} />
@@ -137,7 +137,22 @@ function OpenAttempt({
 
   const remaining = new Date(attempt.deadlineAt).getTime() - now;
   const over = timeUp || remaining <= 0;
-  const answered = items.filter((i) => i.chosenIndex !== null).length;
+  const answered = items.filter((i) => (i.kind === "Theory" ? !!i.text?.trim() : i.chosenIndex !== null)).length;
+
+  function onWriteError(err: ApiError) {
+    setSaveError(err);
+    if (err.status === 400 && (err.detail === TIME_UP || err.message === TIME_UP)) setTimeUp(true);
+  }
+
+  // Written answers save a moment after typing stops; a hand-in saves what is still unsaved first.
+  const flushers = useRef(new Map<string, () => Promise<void>>());
+  const register = useCallback((itemId: string, flush: (() => Promise<void>) | null) => {
+    if (flush) flushers.current.set(itemId, flush);
+    else flushers.current.delete(itemId);
+  }, []);
+  async function flushWritten() {
+    await Promise.all([...flushers.current.values()].map((f) => f()));
+  }
 
   async function choose(item: CbtOpenItemDto, chosenIndex: number) {
     if (over || item.chosenIndex === chosenIndex) return;
@@ -162,6 +177,7 @@ function OpenAttempt({
     const unanswered = items.length - answered;
     const prompt = unanswered > 0 ? `Hand in now? ${unanswered} question${unanswered === 1 ? " is" : "s are"} not answered.` : "Hand in your test now?";
     if (!window.confirm(prompt)) return;
+    await flushWritten();
     const res = await submit.run(() => api<CbtAttemptViewDto>(`/api/student/cbt/attempts/${attempt.attemptId}/submit`, { method: "POST" }));
     if (res.ok) onSubmitted(res.data);
   }
@@ -215,7 +231,18 @@ function OpenAttempt({
             <fieldset className="min-w-0 space-y-2" disabled={over}>
               <legend className="mb-1 text-sm font-bold break-words whitespace-pre-line text-ink">
                 {n + 1}. {item.stem}
+                {item.kind === "Theory" && <span className="ml-1 font-normal text-muted">({score(item.marks)} marks)</span>}
               </legend>
+              {item.kind === "Theory" && (
+                <WrittenAnswer
+                  attemptId={attempt.attemptId}
+                  item={item}
+                  disabled={over}
+                  onSaved={(text) => setItems((current) => current.map((i) => (i.id === item.id ? { ...i, text } : i)))}
+                  onError={onWriteError}
+                  register={register}
+                />
+              )}
               {item.options.map((option, i) => (
                 <label
                   key={i}
@@ -234,9 +261,11 @@ function OpenAttempt({
                   <span className="min-w-0 break-words">{option}</span>
                 </label>
               ))}
-              <p className="h-4 text-xs text-muted" aria-live="polite">
-                {saving[item.id] ? "Saving…" : item.chosenIndex !== null ? "Saved" : ""}
-              </p>
+              {item.kind !== "Theory" && (
+                <p className="h-4 text-xs text-muted" aria-live="polite">
+                  {saving[item.id] ? "Saving…" : item.chosenIndex !== null ? "Saved" : ""}
+                </p>
+              )}
             </fieldset>
           </li>
         ))}
@@ -253,6 +282,96 @@ function OpenAttempt({
   );
 }
 
+const MAX_ANSWER = 5000;
+
+/**
+ * A written (theory) answer. It saves itself a moment after the student stops typing and when they leave the box, like a chosen
+ * option; the server's deadline still decides when answers stop being taken.
+ */
+function WrittenAnswer({
+  attemptId,
+  item,
+  disabled,
+  onSaved,
+  onError,
+  register,
+}: {
+  attemptId: string;
+  item: CbtOpenItemDto;
+  disabled: boolean;
+  onSaved: (text: string | null) => void;
+  onError: (error: ApiError) => void;
+  register: (itemId: string, flush: (() => Promise<void>) | null) => void;
+}) {
+  const [draft, setDraft] = useState(item.text ?? "");
+  const [state, setState] = useState<"idle" | "saving" | "saved" | "failed">(item.text ? "saved" : "idle");
+  const saved = useRef(item.text ?? "");
+  const timer = useRef<number | null>(null);
+
+  async function save(text: string) {
+    if (timer.current !== null) {
+      window.clearTimeout(timer.current);
+      timer.current = null;
+    }
+    if (text === saved.current) return;
+    setState("saving");
+    try {
+      const body: SaveCbtAnswerRequest = { itemId: item.id, text };
+      await api<CbtAttemptOpenDto>(`/api/student/cbt/attempts/${attemptId}/answers`, { method: "PUT", body });
+      saved.current = text;
+      setState("saved");
+      onSaved(text.trim() ? text : null);
+    } catch (e) {
+      setState("failed");
+      onError(toApiError(e));
+    }
+  }
+
+  // Hand-in waits for this box's unsaved text first.
+  const latest = useRef(draft);
+  const saveRef = useRef(save);
+  useEffect(() => {
+    latest.current = draft;
+    saveRef.current = save;
+  });
+  useEffect(() => {
+    register(item.id, () => saveRef.current(latest.current));
+    return () => {
+      register(item.id, null);
+      if (timer.current !== null) window.clearTimeout(timer.current);
+    };
+  }, [item.id, register]);
+
+  return (
+    <div className="min-w-0 space-y-1">
+      <label className="sr-only" htmlFor={`answer-${item.id}`}>
+        Your answer
+      </label>
+      <textarea
+        id={`answer-${item.id}`}
+        className="min-h-40 w-full min-w-0 rounded-control border border-rule bg-surface px-3 py-2.5 text-sm text-ink"
+        value={draft}
+        maxLength={MAX_ANSWER}
+        disabled={disabled}
+        onChange={(e) => {
+          const text = e.target.value;
+          setDraft(text);
+          setState("idle");
+          if (timer.current !== null) window.clearTimeout(timer.current);
+          timer.current = window.setTimeout(() => void save(text), 1500);
+        }}
+        onBlur={() => void save(draft)}
+      />
+      <p className="flex justify-between gap-2 text-xs text-muted" aria-live="polite">
+        <span>{state === "saving" ? "Saving…" : state === "saved" ? "Saved" : state === "failed" ? "Not saved" : ""}</span>
+        <span className="tnum">
+          {draft.length.toLocaleString()} / {MAX_ANSWER.toLocaleString()}
+        </span>
+      </p>
+    </div>
+  );
+}
+
 function Result({ view }: { view: CbtAttemptViewDto }) {
   const marked = isMarkedAttempt(view) ? view : null;
   const submittedAt = "submittedAt" in view ? view.submittedAt : null;
@@ -264,6 +383,9 @@ function Result({ view }: { view: CbtAttemptViewDto }) {
           {"outOf" in view && <span className="text-lg font-semibold text-muted"> of {score(view.outOf)}</span>}
         </p>
         {submittedAt && <p className="text-xs text-muted">Handed in {formatStamp(submittedAt)}</p>}
+        {"awaitingMarking" in view && view.awaitingMarking && (
+          <Notice>Your teacher is still marking your written answers, so this total will go up.</Notice>
+        )}
         {!marked && <p className="text-sm text-slate-700">Your teacher will show which answers were right after the test closes.</p>}
       </section>
       {marked && (
@@ -274,12 +396,28 @@ function Result({ view }: { view: CbtAttemptViewDto }) {
                 <p className="min-w-0 text-sm font-bold break-words whitespace-pre-line text-ink">
                   {n + 1}. {item.stem}
                 </p>
-                <Badge tone={item.correct ? "pass" : "brick"}>{item.correct ? "Right" : "Not right"}</Badge>
+                {item.kind === "Theory" ? (
+                  <Badge tone={item.pending ? "neutral" : "pass"}>{item.pending ? "Being marked" : "Marked"}</Badge>
+                ) : (
+                  <Badge tone={item.correct ? "pass" : "brick"}>{item.correct ? "Right" : "Not right"}</Badge>
+                )}
               </div>
-              <p className="text-sm break-words text-slate-700">
-                Your answer: {item.chosenIndex !== null ? item.options[item.chosenIndex] : "Not answered"}
-              </p>
-              <p className="tnum text-xs text-muted">Marks {score(item.marksAwarded)}</p>
+              {item.kind === "Theory" ? (
+                <>
+                  <p className="text-sm break-words whitespace-pre-line text-slate-700">{item.text ?? "Not answered"}</p>
+                  {item.comment && <p className="text-sm break-words whitespace-pre-line text-ink">Teacher: {item.comment}</p>}
+                  <p className="tnum text-xs text-muted">
+                    {item.pending ? `Out of ${score(item.marks)}` : `Marks ${score(item.marksAwarded)} of ${score(item.marks)}`}
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p className="text-sm break-words text-slate-700">
+                    Your answer: {item.chosenIndex !== null ? item.options[item.chosenIndex] : "Not answered"}
+                  </p>
+                  <p className="tnum text-xs text-muted">Marks {score(item.marksAwarded)}</p>
+                </>
+              )}
             </li>
           ))}
         </ol>

@@ -43,15 +43,22 @@ export function BankList({
             <p className="min-w-0 flex-1 text-sm font-bold break-words whitespace-pre-line text-ink">
               {n + 1}. {q.stem}
             </p>
+            {q.kind === "Theory" && <Badge tone="blazer">Theory</Badge>}
             {q.archived && <Badge tone="crest">Archived</Badge>}
           </div>
-          <ol className="min-w-0 space-y-1 pl-5 text-sm text-slate-800" style={{ listStyleType: "upper-alpha" }}>
-            {q.options.map((o, i) => (
-              <li key={i} className="break-words">
-                {o} {i === q.correctIndex && <Badge tone="pass">Answer</Badge>}
-              </li>
-            ))}
-          </ol>
+          {q.kind === "Theory" ? (
+            <p className="text-sm break-words whitespace-pre-line text-slate-700">
+              {q.guide ? `Marking guide: ${q.guide}` : "Written answer, marked by the teacher."}
+            </p>
+          ) : (
+            <ol className="min-w-0 space-y-1 pl-5 text-sm text-slate-800" style={{ listStyleType: "upper-alpha" }}>
+              {q.options.map((o, i) => (
+                <li key={i} className="break-words">
+                  {o} {i === q.correctIndex && <Badge tone="pass">Answer</Badge>}
+                </li>
+              ))}
+            </ol>
+          )}
           <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
             <p className="text-xs text-muted">
               {score(q.marks)} {q.marks === 1 ? "mark" : "marks"} · {levels.find((l) => l.id === q.levelId)?.name ?? "Every level"}

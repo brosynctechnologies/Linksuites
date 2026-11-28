@@ -6,7 +6,7 @@ import { useAction } from "@/lib/mutate";
 import { useRole } from "@/lib/roles";
 import { qs, useApi } from "@/lib/use-api";
 import type { LevelDto, SubjectDto } from "@/lib/types";
-import type { BankQuestionDto, SaveBankQuestionRequest } from "@/lib/types/academic";
+import type { BankQuestionDto, QuestionKind, SaveBankQuestionRequest } from "@/lib/types/academic";
 import { ApiErrorView, Button, EmptyState, ErrorBox, Input, PageHeader, PageLoader, Select, Textarea, cx, panelClass } from "@/components/ui";
 import { PlusIcon } from "@/components/icons";
 import { ImportDialog } from "@/components/import-dialog";
@@ -194,12 +194,15 @@ function QuestionForm({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const [kind, setKind] = useState<QuestionKind>("Objective");
   const [stem, setStem] = useState("");
   const [options, setOptions] = useState<string[]>(["", "", "", ""]);
   const [correct, setCorrect] = useState(0);
   const [marks, setMarks] = useState("1");
+  const [guide, setGuide] = useState("");
   const [levelId, setLevelId] = useState(defaultLevelId);
   const save = useAction();
+  const theory = kind === "Theory";
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -207,23 +210,46 @@ function QuestionForm({
       subjectId,
       levelId: levelId || null,
       stem: stem.trim(),
-      options: options.map((o) => o.trim()),
-      correctIndex: correct,
+      options: theory ? [] : options.map((o) => o.trim()),
+      correctIndex: theory ? -1 : correct,
       marks: Number(marks),
+      kind,
+      guide: theory ? guide.trim() || null : null,
     };
     if ((await save.run(() => api<BankQuestionDto>("/api/school/questions", { method: "POST", body }))).ok) {
       onSaved();
       setStem("");
       setOptions(options.map(() => ""));
       setCorrect(0);
+      setGuide("");
     }
   }
 
   return (
     <form className={cx(panelClass, "w-full min-w-0 space-y-3 p-4")} onSubmit={submit}>
       <ErrorBox error={save.error} />
+      <div className="w-full min-w-0 sm:w-72">
+        <Select
+          label="Type"
+          value={kind}
+          onChange={(e) => setKind(e.target.value as QuestionKind)}
+          hint={theory ? "Students type an answer, and you mark it." : "Students choose one option, marked automatically."}
+        >
+          <option value="Objective">Objective (options)</option>
+          <option value="Theory">Theory (written answer)</option>
+        </Select>
+      </div>
       <Textarea label="Question" required maxLength={MAX_STEM} value={stem} onChange={(e) => setStem(e.target.value)} />
-      <fieldset className="min-w-0 space-y-2">
+      {theory && (
+        <Textarea
+          label="Marking guide (optional)"
+          maxLength={MAX_STEM}
+          value={guide}
+          onChange={(e) => setGuide(e.target.value)}
+          hint="What a good answer says. Only staff see it, on the marking screen."
+        />
+      )}
+      {!theory && <fieldset className="min-w-0 space-y-2">
         <legend className="mb-1 text-sm font-medium text-slate-800">Options</legend>
         {options.map((o, i) => (
           <div key={i} className="flex w-full min-w-0 items-end gap-2">
@@ -255,15 +281,17 @@ function QuestionForm({
             Add an option
           </Button>
         )}
-      </fieldset>
+      </fieldset>}
       <div className="grid w-full min-w-0 gap-3 sm:grid-cols-3">
-        <Select label="Correct option" value={String(correct)} onChange={(e) => setCorrect(Number(e.target.value))}>
-          {options.map((_, i) => (
-            <option key={i} value={i}>
-              Option {String.fromCharCode(65 + i)}
-            </option>
-          ))}
-        </Select>
+        {!theory && (
+          <Select label="Correct option" value={String(correct)} onChange={(e) => setCorrect(Number(e.target.value))}>
+            {options.map((_, i) => (
+              <option key={i} value={i}>
+                Option {String.fromCharCode(65 + i)}
+              </option>
+            ))}
+          </Select>
+        )}
         <Input label="Marks" type="number" inputMode="decimal" min="0.1" max="1000" step="0.1" required value={marks} onChange={(e) => setMarks(e.target.value)} />
         <Select label="Level" value={levelId} onChange={(e) => setLevelId(e.target.value)} hint="Every level means any class can draw it.">
           <option value="">Every level</option>

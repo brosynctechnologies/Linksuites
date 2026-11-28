@@ -4,10 +4,15 @@ using Saas.Domain.School;
 
 namespace Saas.Application.School;
 
-public sealed record SaveBankQuestionRequest(Guid SubjectId, Guid? LevelId, string? Stem, IReadOnlyList<string>? Options, int CorrectIndex, decimal Marks);
+/// <param name="Kind">Wave 4: Objective (the default) or Theory. A theory question ignores options and the correct index.</param>
+/// <param name="Guide">Wave 4, theory only: an optional marking guide for staff.</param>
+public sealed record SaveBankQuestionRequest(
+    Guid SubjectId, Guid? LevelId, string? Stem, IReadOnlyList<string>? Options, int CorrectIndex, decimal Marks,
+    QuestionKind Kind = QuestionKind.Objective, string? Guide = null);
 
 public sealed record BankQuestionDto(
-    Guid Id, Guid SubjectId, Guid? LevelId, string Stem, IReadOnlyList<string> Options, int CorrectIndex, decimal Marks, bool Archived, Guid CreatedBy);
+    Guid Id, Guid SubjectId, Guid? LevelId, string Stem, IReadOnlyList<string> Options, int CorrectIndex, decimal Marks, bool Archived, Guid CreatedBy,
+    QuestionKind Kind, string? Guide);
 
 public sealed record CreateCbtPaperRequest(
     Guid ClassSubjectId, Guid TermId, string? Title, int DurationMinutes, Guid? ExamSittingId,
@@ -23,9 +28,10 @@ public enum CbtAttemptStatus { NotStarted, InProgress, Submitted }
 /// <summary>A paper on the student's list, with the student's own current attempt. No key and no questions.</summary>
 public sealed record StudentCbtPaperDto(
     Guid Id, string Title, string Subject, string SubjectCode, int DurationMinutes, DateTimeOffset OpenAt, DateTimeOffset CloseAt,
-    bool Counted, CbtAttemptStatus Status, Guid? AttemptId, DateTimeOffset? DeadlineAt, DateTimeOffset? SubmittedAt, decimal? TotalMarks);
+    bool Counted, CbtAttemptStatus Status, Guid? AttemptId, DateTimeOffset? DeadlineAt, DateTimeOffset? SubmittedAt, decimal? TotalMarks,
+    bool AwaitingMarking = false);
 
-public sealed record CbtStaffItemDto(int Order, string Stem, decimal Marks, decimal? MarksAwarded);
+public sealed record CbtStaffItemDto(int Order, string Stem, decimal Marks, decimal? MarksAwarded, QuestionKind Kind = QuestionKind.Objective);
 public sealed record CbtStaffAttemptDto(
     Guid AttemptId, DateTimeOffset StartedAt, DateTimeOffset DeadlineAt, DateTimeOffset? SubmittedAt, DateTimeOffset? ReopenedAt,
     decimal TotalMarks, decimal PaperMarks, IReadOnlyList<CbtStaffItemDto> Items);
@@ -44,17 +50,37 @@ public sealed record CbtPerformanceDto(
 /// <summary>Every student on the class roster, with their attempts newest first. Marks awarded are null until an attempt is handed in.</summary>
 public sealed record CbtAttemptsDto(Guid PaperId, string Title, DateTimeOffset? ReleasedKeyAt, IReadOnlyList<CbtRosterRowDto> Students, CbtPerformanceDto? Performance = null);
 
-public sealed record CbtStartItemDto(Guid Id, string Stem, IReadOnlyList<string> Options);
+/// <param name="Kind">Wave 4: a theory item has no options; the student types an answer.</param>
+public sealed record CbtStartItemDto(Guid Id, string Stem, IReadOnlyList<string> Options, QuestionKind Kind = QuestionKind.Objective, decimal Marks = 0);
 /// <param name="ServerNow">Wave 2: the server's clock when this was sent. The page counts down from it, never from the device's clock.</param>
 public sealed record CbtStartDto(Guid AttemptId, DateTimeOffset DeadlineAt, IReadOnlyList<CbtStartItemDto> Items, DateTimeOffset ServerNow);
-public sealed record SaveCbtAnswerRequest(Guid ItemId, int ChosenIndex);
-public sealed record CbtOpenItemDto(Guid Id, string Stem, IReadOnlyList<string> Options, int? ChosenIndex);
+/// <param name="ChosenIndex">An objective item's option.</param>
+/// <param name="Text">Wave 4: a theory item's written answer (blank clears it).</param>
+public sealed record SaveCbtAnswerRequest(Guid ItemId, int? ChosenIndex, string? Text = null);
+public sealed record CbtOpenItemDto(
+    Guid Id, string Stem, IReadOnlyList<string> Options, int? ChosenIndex, QuestionKind Kind = QuestionKind.Objective, string? Text = null, decimal Marks = 0);
 public sealed record CbtAttemptOpenDto(Guid AttemptId, DateTimeOffset DeadlineAt, IReadOnlyList<CbtOpenItemDto> Items, DateTimeOffset ServerNow);
 /// <param name="OutOf">Wave 2: what the sitting is marked out of (the marks of its questions).</param>
-public sealed record CbtAttemptTotalDto(Guid AttemptId, DateTimeOffset DeadlineAt, DateTimeOffset? SubmittedAt, decimal TotalMarks, bool AutoMarked, decimal OutOf);
-public sealed record CbtMarkedItemDto(Guid Id, string Stem, IReadOnlyList<string> Options, int? ChosenIndex, bool Correct, decimal MarksAwarded);
+/// <param name="AwaitingMarking">Wave 4: some written answers are not marked yet, so the total is not final.</param>
+public sealed record CbtAttemptTotalDto(
+    Guid AttemptId, DateTimeOffset DeadlineAt, DateTimeOffset? SubmittedAt, decimal TotalMarks, bool AutoMarked, decimal OutOf, bool AwaitingMarking = false);
+/// <param name="Pending">Wave 4: a written answer the teacher has not marked yet (<see cref="MarksAwarded"/> is 0 until then).</param>
+public sealed record CbtMarkedItemDto(
+    Guid Id, string Stem, IReadOnlyList<string> Options, int? ChosenIndex, bool Correct, decimal MarksAwarded,
+    QuestionKind Kind = QuestionKind.Objective, string? Text = null, string? Comment = null, bool Pending = false, decimal Marks = 0);
 public sealed record CbtAttemptMarkedDto(
-    Guid AttemptId, DateTimeOffset DeadlineAt, DateTimeOffset SubmittedAt, decimal TotalMarks, bool AutoMarked, IReadOnlyList<CbtMarkedItemDto> Items, decimal OutOf);
+    Guid AttemptId, DateTimeOffset DeadlineAt, DateTimeOffset SubmittedAt, decimal TotalMarks, bool AutoMarked, IReadOnlyList<CbtMarkedItemDto> Items, decimal OutOf,
+    bool AwaitingMarking = false);
+
+/// <summary>Wave 4: one handed-in written answer on the marking screen. <see cref="MarksAwarded"/> is null until marked.</summary>
+public sealed record CbtTheoryAnswerDto(
+    Guid ItemId, Guid AttemptId, Guid EnrolmentId, string Name, string AdmissionNo, string? Text, decimal? MarksAwarded, string? Comment, DateTimeOffset? MarkedAt);
+/// <summary>Wave 4: one theory question of a paper with every counted answer to it.</summary>
+public sealed record CbtTheoryQuestionDto(Guid QuestionId, string Stem, decimal Marks, string? Guide, int Marked, IReadOnlyList<CbtTheoryAnswerDto> Answers);
+public sealed record CbtTheoryDto(Guid PaperId, string Title, bool Counted, int Pending, IReadOnlyList<CbtTheoryQuestionDto> Questions);
+public sealed record MarkTheoryAnswerRequest(decimal? Marks, string? Comment);
+/// <param name="Complete">True when every written answer of the attempt is marked, so the total is final (and a counted paper's score is written).</param>
+public sealed record CbtTheoryMarkedDto(CbtTheoryAnswerDto Answer, decimal TotalMarks, bool Complete);
 public sealed record CbtReleaseDto(Guid Id, DateTimeOffset ReleasedKeyAt);
 public sealed record CbtReopenDto(Guid Id, DateTimeOffset ReopenedAt);
 
@@ -80,6 +106,13 @@ public sealed class CbtService(
     public const string TimeUp = "Time is up. Your answers were saved.";
     public const string AlreadyStarted = "You have already started this test.";
     public const string HandedIn = "This test has already been handed in.";
+    public const int MaxAnswerLength = 5000;
+    public const string AnswerTooLong = "Use 5,000 characters or fewer.";
+    public const int MaxGuideLength = 2000;
+    public const int MaxCommentLength = 1000;
+    public const string NotWritten = "This question is marked automatically.";
+    public const string NotHandedIn = "This answer can be marked once the test is handed in.";
+    public const string Reopened = "This sitting was reopened. Start the test again.";
 
     private Guid TenantId => tenant.TenantId ?? throw new ForbiddenException();
     private Guid UserId => user.UserId ?? throw new ForbiddenException();
@@ -98,7 +131,7 @@ public sealed class CbtService(
     public async Task<BankQuestionDto> CreateQuestionAsync(SaveBankQuestionRequest r, CancellationToken ct)
     {
         RefuseBursar();
-        var clean = CheckQuestion(r.Stem, r.Options, r.CorrectIndex, r.Marks);
+        var clean = CheckQuestion(r.Stem, r.Options, r.CorrectIndex, r.Marks, r.Kind, r.Guide);
         await OpenSubjectAsync(r.SubjectId, ct);
         if (r.LevelId is { } levelId && !await db.Levels.AnyAsync(l => l.Id == levelId, ct))
             throw BadRequestException.Field("levelId", "Choose a level of this school.");
@@ -106,7 +139,7 @@ public sealed class CbtService(
         var row = new BankQuestion
         {
             TenantId = TenantId, SubjectId = r.SubjectId, LevelId = r.LevelId, Stem = clean.Stem, Options = clean.Options,
-            CorrectIndex = clean.CorrectIndex, Marks = clean.Marks, Archived = false, CreatedBy = UserId,
+            CorrectIndex = clean.CorrectIndex, Marks = clean.Marks, Archived = false, CreatedBy = UserId, Kind = clean.Kind, Guide = clean.Guide,
         };
         db.BankQuestions.Add(row);
         await db.SaveChangesAsync(ct);
@@ -216,7 +249,7 @@ public sealed class CbtService(
             {
                 var shown = items[a.Id].ToList();
                 return new CbtStaffAttemptDto(a.Id, a.StartedAt, a.DeadlineAt, a.SubmittedAt, a.ReopenedAt, a.TotalMarks, shown.Sum(i => i.Marks),
-                    shown.Select(i => new CbtStaffItemDto(i.Order + 1, i.Stem, i.Marks, i.MarksAwarded)).ToList());
+                    shown.Select(i => new CbtStaffItemDto(i.Order + 1, i.Stem, i.Marks, i.MarksAwarded, i.Kind)).ToList());
             }).ToList())).ToList();
         return new CbtAttemptsDto(paper.Id, paper.Title, paper.ReleasedKeyAt, rows, Performance(roster.Count, attempts, items));
     }
@@ -232,7 +265,8 @@ public sealed class CbtService(
         var questions = shown.GroupBy(i => i.BankQuestionId).Select(g =>
         {
             var handedIn = g.Count();
-            var correct = g.Count(i => i.ChosenIndex == i.CorrectShownIndex);
+            // A written answer counts as correct when it earned full marks.
+            var correct = g.Count(i => i.Kind == QuestionKind.Theory ? i.MarksAwarded == i.Marks : i.ChosenIndex == i.CorrectShownIndex);
             return new CbtQuestionPerformanceDto(g.Key, g.First().Stem, g.First().Marks, handedIn, correct,
                 Math.Round((decimal)correct / handedIn, 4), Math.Round(g.Average(i => i.MarksAwarded ?? 0m), 2));
         }).OrderBy(q => q.SuccessRate).ThenBy(q => q.Stem, StringComparer.Ordinal).ToList();
@@ -267,13 +301,17 @@ public sealed class CbtService(
         var attempts = (await db.CbtAttempts.AsNoTracking()
                 .Where(a => ids.Contains(a.PaperId) && a.EnrolmentId == enrolment.Id && a.ReopenedAt == null).ToListAsync(ct))
             .GroupBy(a => a.PaperId).ToDictionary(g => g.Key, g => g.OrderByDescending(a => a.StartedAt).First());
+        var handedIn = attempts.Values.Where(a => a.SubmittedAt is not null).Select(a => a.Id).ToList();
+        var awaiting = (await db.CbtAttemptItems.AsNoTracking()
+            .Where(i => handedIn.Contains(i.AttemptId) && i.Kind == QuestionKind.Theory && i.MarksAwarded == null)
+            .Select(i => i.AttemptId).Distinct().ToListAsync(ct)).ToHashSet();
         return papers.Select(x =>
         {
             var p = x.Paper;
             var a = attempts.GetValueOrDefault(p.Id);
             var status = a is null ? CbtAttemptStatus.NotStarted : a.SubmittedAt is null ? CbtAttemptStatus.InProgress : CbtAttemptStatus.Submitted;
             return new StudentCbtPaperDto(p.Id, p.Title, x.Name, x.Code, p.DurationMinutes, p.OpenAt, p.CloseAt, p.AssessmentComponentId is not null,
-                status, a?.Id, a?.DeadlineAt, a?.SubmittedAt, a?.SubmittedAt is null ? null : a.TotalMarks);
+                status, a?.Id, a?.DeadlineAt, a?.SubmittedAt, a?.SubmittedAt is null ? null : a.TotalMarks, a is not null && awaiting.Contains(a.Id));
         }).ToList();
     }
 
@@ -350,7 +388,8 @@ public sealed class CbtService(
             var item = new CbtAttemptItem
             {
                 TenantId = TenantId, AttemptId = attempt.Id, BankQuestionId = drawn[i].Id, Order = i, Stem = drawn[i].Stem,
-                Options = shown, OptionOrder = order, CorrectShownIndex = correctShown, Marks = drawn[i].Marks,
+                Options = shown, OptionOrder = order, CorrectShownIndex = drawn[i].Kind == QuestionKind.Theory ? -1 : correctShown,
+                Marks = drawn[i].Marks, Kind = drawn[i].Kind,
             };
             items.Add(item);
             db.CbtAttemptItems.Add(item);
@@ -364,7 +403,7 @@ public sealed class CbtService(
             throw new ConflictException(AlreadyStarted);
         }
         await tx.CommitAsync(ct);
-        return new CbtStartDto(attempt.Id, attempt.DeadlineAt, items.Select(i => new CbtStartItemDto(i.Id, i.Stem, i.Options)).ToList(), clock.GetUtcNow());
+        return new CbtStartDto(attempt.Id, attempt.DeadlineAt, items.Select(i => new CbtStartItemDto(i.Id, i.Stem, i.Options, i.Kind, i.Marks)).ToList(), clock.GetUtcNow());
     }
 
     public async Task<object> GetAttemptAsync(Guid id, CancellationToken ct)
@@ -397,7 +436,7 @@ public sealed class CbtService(
             if (!IsTimedOut(attempt)) continue;
             var paper = await db.CbtPapers.AsNoTracking().FirstAsync(p => p.Id == attempt.PaperId, ct);
             var items = await MarkAsync(attempt, attempt.DeadlineAt, ct);
-            if (paper.AssessmentComponentId is not null)
+            if (paper.AssessmentComponentId is not null && !items.Any(IsPending))
             {
                 try
                 {
@@ -418,12 +457,17 @@ public sealed class CbtService(
         db.ChangeTracker.Clear();
     }
 
-    /// <summary>Marks every item from the snapshot and stamps the attempt as handed in. Saved by the caller.</summary>
+    /// <summary>
+    /// Marks every objective item from the snapshot and stamps the attempt as handed in. Saved by the caller. A written answer waits for
+    /// the teacher (its marks stay null); a blank one gets 0 at once, as an unanswered objective item does.
+    /// </summary>
     private async Task<List<CbtAttemptItem>> MarkAsync(CbtAttempt attempt, DateTimeOffset submittedAt, CancellationToken ct)
     {
         var items = await db.CbtAttemptItems.Where(i => i.AttemptId == attempt.Id).ToListAsync(ct);
         foreach (var item in items)
-            item.MarksAwarded = item.ChosenIndex == item.CorrectShownIndex ? item.Marks : 0m;
+            item.MarksAwarded = item.Kind == QuestionKind.Theory
+                ? string.IsNullOrWhiteSpace(item.AnswerText) ? 0m : null
+                : item.ChosenIndex == item.CorrectShownIndex ? item.Marks : 0m;
         attempt.TotalMarks = items.Sum(i => i.MarksAwarded ?? 0m);
         attempt.AutoMarked = true;
         attempt.SubmittedAt = submittedAt;
@@ -439,10 +483,21 @@ public sealed class CbtService(
         if (attempt.ReopenedAt is not null) throw new ConflictException("This sitting was reopened. Start the test again.");
         var item = await db.CbtAttemptItems.FirstOrDefaultAsync(i => i.Id == r.ItemId && i.AttemptId == attempt.Id, ct)
             ?? throw new NotFoundException("This test");
-        if (r.ChosenIndex < 0 || r.ChosenIndex >= item.Options.Count)
-            throw BadRequestException.Field("chosenIndex", "Choose one of the options.");
-        if (clock.GetUtcNow() > attempt.DeadlineAt) throw new BadRequestException(TimeUp);
-        item.ChosenIndex = r.ChosenIndex;
+        if (item.Kind == QuestionKind.Theory)
+        {
+            // Wave 4: a written answer is kept as typed (line breaks and all); only surrounding blank space is dropped.
+            var text = (r.Text ?? "").Trim();
+            if (text.Length > MaxAnswerLength) throw BadRequestException.Field("text", AnswerTooLong);
+            if (clock.GetUtcNow() > attempt.DeadlineAt) throw new BadRequestException(TimeUp);
+            item.AnswerText = text.Length == 0 ? null : text;
+        }
+        else
+        {
+            if (r.ChosenIndex is not { } chosen || chosen < 0 || chosen >= item.Options.Count)
+                throw BadRequestException.Field("chosenIndex", "Choose one of the options.");
+            if (clock.GetUtcNow() > attempt.DeadlineAt) throw new BadRequestException(TimeUp);
+            item.ChosenIndex = chosen;
+        }
         await db.SaveChangesAsync(ct);
         return OpenDto(attempt, await ItemsAsync(attempt.Id, ct));
     }
@@ -463,7 +518,8 @@ public sealed class CbtService(
         // exactly as the timed-out marking would have stamped it; answers after the deadline were already refused.
         var now = clock.GetUtcNow();
         var items = await MarkAsync(attempt, now > attempt.DeadlineAt ? attempt.DeadlineAt : now, ct);
-        if (paper.AssessmentComponentId is not null)
+        // Wave 4: with written answers still to mark, the score waits for the teacher's last mark.
+        if (paper.AssessmentComponentId is not null && !items.Any(IsPending))
         {
             try
             {
@@ -544,17 +600,138 @@ public sealed class CbtService(
         var released = attempt.ReleasedKeyAt is not null || paper.ReleasedKeyAt is not null || clock.GetUtcNow() >= paper.CloseAt;
         var items = await ItemsAsync(attempt.Id, ct);
         var outOf = items.Sum(i => i.Marks);
+        var awaiting = items.Any(IsPending);
         if (!released)
-            return new CbtAttemptTotalDto(attempt.Id, attempt.DeadlineAt, attempt.SubmittedAt, attempt.TotalMarks, attempt.AutoMarked, outOf);
+            return new CbtAttemptTotalDto(attempt.Id, attempt.DeadlineAt, attempt.SubmittedAt, attempt.TotalMarks, attempt.AutoMarked, outOf, awaiting);
+        // Wave 4: a written answer comes back with the teacher's marks and comment, or as pending while unmarked.
         return new CbtAttemptMarkedDto(attempt.Id, attempt.DeadlineAt, attempt.SubmittedAt.Value, attempt.TotalMarks, attempt.AutoMarked,
-            items.Select(i => new CbtMarkedItemDto(i.Id, i.Stem, i.Options, i.ChosenIndex, i.ChosenIndex == i.CorrectShownIndex, i.MarksAwarded ?? 0)).ToList(), outOf);
+            items.Select(i => i.Kind == QuestionKind.Theory
+                ? new CbtMarkedItemDto(i.Id, i.Stem, i.Options, null, i.MarksAwarded is { } m && m == i.Marks, i.MarksAwarded ?? 0, i.Kind,
+                    i.AnswerText, i.MarksAwarded is null ? null : i.TeacherComment, i.MarksAwarded is null, i.Marks)
+                : new CbtMarkedItemDto(i.Id, i.Stem, i.Options, i.ChosenIndex, i.ChosenIndex == i.CorrectShownIndex, i.MarksAwarded ?? 0, i.Kind,
+                    Marks: i.Marks)).ToList(),
+            outOf, awaiting);
     }
+
+    /// <summary>A written answer handed in but not marked yet.</summary>
+    private static bool IsPending(CbtAttemptItem i) => i.Kind == QuestionKind.Theory && i.MarksAwarded is null;
 
     /// <summary>The key is revealed at the close, so no sitting may run past it.</summary>
     private static DateTimeOffset Min(DateTimeOffset a, DateTimeOffset b) => a <= b ? a : b;
 
     private CbtAttemptOpenDto OpenDto(CbtAttempt attempt, IReadOnlyList<CbtAttemptItem> items) => new(
-        attempt.Id, attempt.DeadlineAt, items.Select(i => new CbtOpenItemDto(i.Id, i.Stem, i.Options, i.ChosenIndex)).ToList(), clock.GetUtcNow());
+        attempt.Id, attempt.DeadlineAt,
+        items.Select(i => new CbtOpenItemDto(i.Id, i.Stem, i.Options, i.ChosenIndex, i.Kind, i.AnswerText, i.Marks)).ToList(), clock.GetUtcNow());
+
+    // ---------- Wave 4: marking written (theory) answers ----------
+
+    /// <summary>
+    /// Every theory question of a paper with each counted answer to it (handed in and not reopened), for the marking screen. Timed-out
+    /// sittings are handed in first. Same access as the attempts list: the subject teacher of the class subject or leadership.
+    /// </summary>
+    public async Task<CbtTheoryDto> TheoryAsync(Guid paperId, CancellationToken ct)
+    {
+        RefuseBursar();
+        var paper = await db.CbtPapers.AsNoTracking().FirstOrDefaultAsync(p => p.Id == paperId, ct) ?? throw new NotFoundException("This test");
+        if (!access.IsLeadership && !await access.TeachesClassSubjectAsync(paper.ClassSubjectId, ct))
+            throw new NotFoundException("This test");
+
+        var now = clock.GetUtcNow();
+        var timedOut = await db.CbtAttempts.AsNoTracking()
+            .Where(a => a.PaperId == paper.Id && a.SubmittedAt == null && a.ReopenedAt == null && a.DeadlineAt < now).Select(a => a.Id).ToListAsync(ct);
+        if (timedOut.Count > 0) await FinalizeTimedOutAsync(timedOut, ct);
+
+        var rows = await (from i in db.CbtAttemptItems.AsNoTracking()
+                          join a in db.CbtAttempts.AsNoTracking() on i.AttemptId equals a.Id
+                          join e in db.Enrolments.AsNoTracking() on a.EnrolmentId equals e.Id
+                          join s in db.Students.AsNoTracking() on e.StudentId equals s.Id
+                          where a.PaperId == paper.Id && a.SubmittedAt != null && a.ReopenedAt == null && i.Kind == QuestionKind.Theory
+                          orderby s.LastName, s.FirstName, s.AdmissionNo, a.StartedAt
+                          select new { Item = i, a.EnrolmentId, s.FirstName, s.LastName, s.AdmissionNo }).ToListAsync(ct);
+        var questionIds = rows.Select(r => r.Item.BankQuestionId).Distinct().ToList();
+        // The paper's theory picks show even before anyone hands in.
+        var pickIds = await db.CbtPaperPicks.AsNoTracking().Where(p => p.PaperId == paper.Id).Select(p => p.BankQuestionId).ToListAsync(ct);
+        var bank = await db.BankQuestions.AsNoTracking()
+            .Where(q => (questionIds.Contains(q.Id) || pickIds.Contains(q.Id)) && q.Kind == QuestionKind.Theory)
+            .ToDictionaryAsync(q => q.Id, ct);
+        var pickOrder = pickIds.Select((id, index) => (id, index)).ToDictionary(x => x.id, x => x.index);
+
+        var questions = bank.Values
+            .OrderBy(q => pickOrder.GetValueOrDefault(q.Id, int.MaxValue)).ThenBy(q => q.Stem, StringComparer.Ordinal)
+            .Select(q =>
+            {
+                var answers = rows.Where(r => r.Item.BankQuestionId == q.Id).Select(r => TheoryAnswer(r.Item, r.EnrolmentId, $"{r.FirstName} {r.LastName}", r.AdmissionNo)).ToList();
+                // The snapshot is what the students saw, so its stem and marks win over a later bank edit.
+                var shown = rows.FirstOrDefault(r => r.Item.BankQuestionId == q.Id)?.Item;
+                return new CbtTheoryQuestionDto(q.Id, shown?.Stem ?? q.Stem, shown?.Marks ?? q.Marks, q.Guide, answers.Count(a => a.MarksAwarded is not null), answers);
+            }).ToList();
+        return new CbtTheoryDto(paper.Id, paper.Title, paper.AssessmentComponentId is not null, rows.Count(r => r.Item.MarksAwarded is null), questions);
+    }
+
+    /// <summary>
+    /// Marks one written answer (or changes its marks): 0 to the item's marks, one decimal place, and an optional comment. The attempt's
+    /// total is the automatic marks plus the teacher's. Once its last written answer is marked, a counted paper writes the score
+    /// through the same path as a hand-in. A counted paper is refused while the class's term is locked, so the score sheet stays as
+    /// the principal locked it.
+    /// </summary>
+    public async Task<CbtTheoryMarkedDto> MarkTheoryAsync(Guid itemId, MarkTheoryAnswerRequest r, CancellationToken ct)
+    {
+        RefuseBursar();
+        var found = await db.CbtAttemptItems.AsNoTracking().Where(i => i.Id == itemId)
+            .Select(i => new { i.AttemptId }).FirstOrDefaultAsync(ct) ?? throw new NotFoundException("This answer");
+        var paperId = await db.CbtAttempts.AsNoTracking().Where(a => a.Id == found.AttemptId).Select(a => a.PaperId).FirstAsync(ct);
+        var paper = await db.CbtPapers.AsNoTracking().FirstAsync(p => p.Id == paperId, ct);
+        if (!access.IsLeadership && !await access.TeachesClassSubjectAsync(paper.ClassSubjectId, ct))
+            throw new NotFoundException("This answer");
+
+        var comment = (r.Comment ?? "").Trim();
+        if (comment.Length > MaxCommentLength) throw BadRequestException.Field("comment", $"Use {MaxCommentLength} characters or fewer.");
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // The same lock as a hand-in and the timed-out marking, so the total is summed once.
+        await db.LockAsync(AttemptLockKey(found.AttemptId), ct);
+        var attempt = await db.CbtAttempts.FirstAsync(a => a.Id == found.AttemptId, ct);
+        var item = await db.CbtAttemptItems.FirstAsync(i => i.Id == itemId, ct);
+        if (item.Kind != QuestionKind.Theory) throw new BadRequestException(NotWritten);
+        if (attempt.ReopenedAt is not null) throw new ConflictException(Reopened);
+        if (attempt.SubmittedAt is null) throw new ConflictException(NotHandedIn);
+        if (r.Marks is not { } marks || marks < 0 || marks > item.Marks || decimal.Round(marks, 1) != marks)
+            throw BadRequestException.Field("marks", $"Give from 0 to {item.Marks:0.#} marks, with at most one decimal place.");
+        var classId = await db.ClassSubjects.AsNoTracking().Where(c => c.Id == paper.ClassSubjectId).Select(c => c.ClassId).FirstAsync(ct);
+        if (paper.AssessmentComponentId is not null && await scores.IsLockedAsync(classId, paper.TermId, ct))
+            throw new ConflictException(ScoreService.TermLockedMessage, "term_locked");
+
+        item.MarksAwarded = marks;
+        item.TeacherComment = comment.Length == 0 ? null : comment;
+        item.MarkedBy = UserId;
+        item.MarkedAt = clock.GetUtcNow();
+        var items = await db.CbtAttemptItems.Where(i => i.AttemptId == attempt.Id).ToListAsync(ct);
+        attempt.TotalMarks = items.Sum(i => i.MarksAwarded ?? 0m);
+        var complete = !items.Any(IsPending);
+        if (complete && paper.AssessmentComponentId is not null)
+        {
+            try
+            {
+                await WriteScoreAsync(paper, attempt.EnrolmentId, attempt.TotalMarks, items.Sum(i => i.Marks), ct);
+            }
+            catch (BadRequestException)
+            {
+                // The student has left the class since the sitting: keep the mark, there is no score cell to write.
+            }
+        }
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+
+        var student = await (from e in db.Enrolments.AsNoTracking()
+                             join s in db.Students.AsNoTracking() on e.StudentId equals s.Id
+                             where e.Id == attempt.EnrolmentId
+                             select new { s.FirstName, s.LastName, s.AdmissionNo }).FirstAsync(ct);
+        return new CbtTheoryMarkedDto(TheoryAnswer(item, attempt.EnrolmentId, $"{student.FirstName} {student.LastName}", student.AdmissionNo),
+            attempt.TotalMarks, complete);
+    }
+
+    private static CbtTheoryAnswerDto TheoryAnswer(CbtAttemptItem i, Guid enrolmentId, string name, string admissionNo) =>
+        new(i.Id, i.AttemptId, enrolmentId, name, admissionNo, i.AnswerText, i.MarksAwarded, i.TeacherComment, i.MarkedAt);
 
     private Task<List<CbtAttemptItem>> ItemsAsync(Guid attemptId, CancellationToken ct) =>
         db.CbtAttemptItems.AsNoTracking().Where(i => i.AttemptId == attemptId).OrderBy(i => i.Order).ThenBy(i => i.Id).ToListAsync(ct);
@@ -638,18 +815,28 @@ public sealed class CbtService(
         return (await db.ClassSubjects.AsNoTracking().Where(cs => cs.TeacherStaffId == staffId).Select(cs => cs.SubjectId).Distinct().ToListAsync(ct)).ToHashSet();
     }
 
-    /// <summary>A bank question's text, options, correct option and marks, checked and trimmed.</summary>
-    internal sealed record CleanQuestion(string Stem, List<string> Options, int CorrectIndex, decimal Marks);
+    /// <summary>A bank question's kind, text, options, correct option, marks and guide, checked and trimmed.</summary>
+    internal sealed record CleanQuestion(string Stem, List<string> Options, int CorrectIndex, decimal Marks, QuestionKind Kind = QuestionKind.Objective, string? Guide = null);
 
     public const string MarksRule = "The marks must be more than 0 and no more than 1000, with at most one decimal place.";
 
     /// <summary>
     /// The rules for a bank question's own fields, shared by the question screen and the question import. Throws a field
-    /// <see cref="BadRequestException"/> with the screen's sentence. Subject and level are checked by the caller.
+    /// <see cref="BadRequestException"/> with the screen's sentence. Subject and level are checked by the caller. A theory question
+    /// keeps no options (any sent are ignored) and its correct index is -1; only a theory question keeps a marking guide.
     /// </summary>
-    internal static CleanQuestion CheckQuestion(string? stem, IReadOnlyList<string>? options, int correctIndex, decimal marks)
+    internal static CleanQuestion CheckQuestion(
+        string? stem, IReadOnlyList<string>? options, int correctIndex, decimal marks, QuestionKind kind = QuestionKind.Objective, string? guide = null)
     {
+        if (!Enum.IsDefined(kind)) throw BadRequestException.Field("kind", "Choose objective or theory.");
         var text = Required(stem, "stem", "Write the question.", MaxStemLength);
+        if (kind == QuestionKind.Theory)
+        {
+            if (marks <= 0 || marks > MaxMarks || decimal.Round(marks, 1) != marks) throw BadRequestException.Field("marks", MarksRule);
+            var cleanGuide = (guide ?? "").Trim();
+            if (cleanGuide.Length > MaxGuideLength) throw BadRequestException.Field("guide", $"Use {MaxGuideLength} characters or fewer.");
+            return new CleanQuestion(text, [], -1, marks, kind, cleanGuide.Length == 0 ? null : cleanGuide);
+        }
         var clean = ReadOptions(options);
         if (correctIndex < 0 || correctIndex >= clean.Count) throw BadRequestException.Field("correctIndex", "Choose the correct option.");
         if (marks <= 0 || marks > MaxMarks || decimal.Round(marks, 1) != marks) throw BadRequestException.Field("marks", MarksRule);
@@ -696,7 +883,7 @@ public sealed class CbtService(
     }
 
     private static BankQuestionDto ToDto(BankQuestion row) => new(
-        row.Id, row.SubjectId, row.LevelId, row.Stem, row.Options, row.CorrectIndex, row.Marks, row.Archived, row.CreatedBy);
+        row.Id, row.SubjectId, row.LevelId, row.Stem, row.Options, row.CorrectIndex, row.Marks, row.Archived, row.CreatedBy, row.Kind, row.Guide);
 
     private static CbtPaperDto ToDto(CbtPaper paper, IReadOnlyList<Guid> picks) => new(
         paper.Id, paper.ClassSubjectId, paper.TermId, paper.Title, paper.DurationMinutes, paper.ExamSittingId,

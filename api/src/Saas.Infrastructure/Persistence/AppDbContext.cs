@@ -808,6 +808,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
             e.Property(x => x.Options).HasColumnType("jsonb").HasConversion(JsonConverter<List<string>>(), JsonComparer<List<string>>());
             e.Property(x => x.Marks).HasPrecision(6, 1);
             e.Property(x => x.Archived).HasDefaultValue(false);
+            e.Property(x => x.Kind).HasConversion<string>().HasMaxLength(20).HasDefaultValue(QuestionKind.Objective);
+            e.Property(x => x.Guide).HasMaxLength(2000);
         });
         b.Entity<CbtPaper>(e =>
         {
@@ -847,6 +849,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
             e.Property(x => x.OptionOrder).HasColumnType("jsonb").HasConversion(JsonConverter<List<int>>(), JsonComparer<List<int>>());
             e.Property(x => x.Marks).HasPrecision(6, 1);
             e.Property(x => x.MarksAwarded).HasPrecision(6, 1);
+            e.Property(x => x.Kind).HasConversion<string>().HasMaxLength(20).HasDefaultValue(QuestionKind.Objective);
+            e.Property(x => x.AnswerText).HasMaxLength(5000);
+            e.Property(x => x.TeacherComment).HasMaxLength(1000);
         });
         b.Entity<WordList>(e =>
         {

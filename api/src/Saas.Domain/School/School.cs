@@ -825,8 +825,12 @@ public class ExamSitting : TenantEntity
     public Guid? InvigilatorStaffId { get; set; }
 }
 
+/// <summary>How a question is answered: by choosing an option (marked automatically) or by writing (marked by the teacher).</summary>
+public enum QuestionKind { Objective, Theory }
+
 /// <summary>
-/// One objective item in a subject's question bank. <see cref="LevelId"/> null can be drawn for any class of the subject.
+/// One item in a subject's question bank: an objective item with options, or a theory (written-answer) item the teacher marks.
+/// <see cref="LevelId"/> null can be drawn for any class of the subject.
 /// A level tag limits new draws to that level. <see cref="Archived"/> hides the item from new draws. Old papers keep their picks.
 /// </summary>
 [Audited]
@@ -841,6 +845,10 @@ public class BankQuestion : TenantEntity
     public bool Archived { get; set; }
     /// <summary>The user who wrote it.</summary>
     public Guid CreatedBy { get; set; }
+    /// <summary>Objective (options and <see cref="CorrectIndex"/>) or theory (no options; <see cref="CorrectIndex"/> is -1).</summary>
+    public QuestionKind Kind { get; set; }
+    /// <summary>Theory only: the marking guide (a model answer), shown to staff when marking and never to a student.</summary>
+    public string? Guide { get; set; }
 }
 
 /// <summary>
@@ -909,7 +917,17 @@ public class CbtAttemptItem : TenantEntity
     public int CorrectShownIndex { get; set; }
     public decimal Marks { get; set; }
     public int? ChosenIndex { get; set; }
+    /// <summary>Null until marked. A written answer stays null after the hand-in until the teacher marks it (a blank one gets 0 at once).</summary>
     public decimal? MarksAwarded { get; set; }
+    /// <summary>Copied from the bank question. A theory item has no options and <see cref="CorrectShownIndex"/> -1.</summary>
+    public QuestionKind Kind { get; set; }
+    /// <summary>Theory only: the student's written answer. Autosaved often, so not copied into the audit log.</summary>
+    [AuditIgnore]
+    public string? AnswerText { get; set; }
+    /// <summary>Theory only: the teacher's comment, shown to the student with the marks once the key is released.</summary>
+    public string? TeacherComment { get; set; }
+    public Guid? MarkedBy { get; set; }
+    public DateTimeOffset? MarkedAt { get; set; }
 }
 
 /// <summary>A question chosen for a paper, in the order the teacher picked it. A draw-only paper has none of these. A draw is stored on the attempt, not here.</summary>

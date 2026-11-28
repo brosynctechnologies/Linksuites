@@ -305,6 +305,9 @@ public static class SchoolEndpoints
         school.MapPost("/cbt/papers/{id:guid}/publish", (Guid id, CbtService s, CancellationToken ct) => s.PublishAsync(id, ct));
         school.MapPost("/cbt/papers/{id:guid}/release", (Guid id, CbtService s, CancellationToken ct) => s.ReleaseAsync(id, ct));
         school.MapPost("/cbt/attempts/{id:guid}/reopen", (Guid id, CbtService s, CancellationToken ct) => s.ReopenAsync(id, ct));
+        // Wave 4: written (theory) answers, marked one at a time by the subject teacher or leadership. The last mark writes a counted score.
+        school.MapGet("/cbt/papers/{id:guid}/theory", (Guid id, CbtService s, CancellationToken ct) => s.TheoryAsync(id, ct));
+        school.MapPut("/cbt/theory-answers/{id:guid}", (Guid id, MarkTheoryAnswerRequest r, CbtService s, CancellationToken ct) => s.MarkTheoryAsync(id, r, ct));
 
         // Play: a teacher or leadership writes word lists and brain teasers; a class-subject list needs a teacher of that class subject.
         // The bursar is refused before a class subject or a level is looked up. Leadership turns Play on or off for the school.

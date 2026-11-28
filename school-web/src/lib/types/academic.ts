@@ -617,6 +617,8 @@ export interface PortalExamTimetableDto {
 }
 
 // ---- Question bank and CBT (CbtService) ----
+/** Objective: options, marked automatically. Theory: a written answer the teacher marks. */
+export type QuestionKind = "Objective" | "Theory";
 /** Staff only: `correctIndex` is the bank's answer and never reaches a student. */
 export interface BankQuestionDto {
   id: string;
@@ -628,6 +630,9 @@ export interface BankQuestionDto {
   marks: number;
   archived: boolean;
   createdBy: string;
+  kind: QuestionKind;
+  /** Theory only: the marking guide (staff only). */
+  guide: string | null;
 }
 export interface SaveBankQuestionRequest {
   subjectId: string;
@@ -636,6 +641,9 @@ export interface SaveBankQuestionRequest {
   options: string[];
   correctIndex: number;
   marks: number;
+  /** Defaults to Objective. A theory question ignores options and correctIndex. */
+  kind?: QuestionKind;
+  guide?: string | null;
 }
 /** `drawCount` is extra questions drawn from the bank at the start, on top of the picks. With `examSittingId`, the sitting's window is used. */
 export interface CreateCbtPaperRequest {
@@ -682,13 +690,16 @@ export interface StudentCbtPaperDto {
   deadlineAt: string | null;
   submittedAt: string | null;
   totalMarks: number | null;
+  /** Written answers still to be marked, so the total is not final. */
+  awaitingMarking: boolean;
 }
-/** Staff: one question of an attempt. `marksAwarded` is null until the attempt is handed in. */
+/** Staff: one question of an attempt. `marksAwarded` is null until the attempt is handed in (and, for theory, until marked). */
 export interface CbtStaffItemDto {
   order: number;
   stem: string;
   marks: number;
   marksAwarded: number | null;
+  kind: QuestionKind;
 }
 export interface CbtStaffAttemptDto {
   attemptId: string;
@@ -749,7 +760,10 @@ export interface CbtReopenDto {
 export interface CbtStartItemDto {
   id: string;
   stem: string;
+  /** Empty for a theory item. */
   options: string[];
+  kind: QuestionKind;
+  marks: number;
 }
 export interface CbtStartDto {
   attemptId: string;
@@ -758,12 +772,16 @@ export interface CbtStartDto {
   /** The server's clock when this was sent: the countdown runs from it, not from the device's clock. */
   serverNow: string;
 }
+/** An objective item sends chosenIndex; a theory item sends text (up to 5,000 characters; blank clears it). */
 export interface SaveCbtAnswerRequest {
   itemId: string;
-  chosenIndex: number;
+  chosenIndex?: number | null;
+  text?: string | null;
 }
 export interface CbtOpenItemDto extends CbtStartItemDto {
   chosenIndex: number | null;
+  /** Theory: the saved written answer. */
+  text: string | null;
 }
 /** Before submit: the items and the saved choices. */
 export interface CbtAttemptOpenDto {
@@ -781,10 +799,15 @@ export interface CbtAttemptTotalDto {
   autoMarked: boolean;
   /** What the sitting is marked out of. */
   outOf: number;
+  awaitingMarking: boolean;
 }
 export interface CbtMarkedItemDto extends CbtOpenItemDto {
   correct: boolean;
   marksAwarded: number;
+  /** Theory: the teacher's comment once marked. */
+  comment: string | null;
+  /** Theory: not marked yet. */
+  pending: boolean;
 }
 /** After the key is released (by the teacher, or when the window ends): each item's correctness. */
 export interface CbtAttemptMarkedDto {
@@ -795,9 +818,48 @@ export interface CbtAttemptMarkedDto {
   autoMarked: boolean;
   items: CbtMarkedItemDto[];
   outOf: number;
+  awaitingMarking: boolean;
 }
 /** GET /api/student/cbt/attempts/{id} and the submit response: one of the three shapes above. */
 export type CbtAttemptViewDto = CbtAttemptOpenDto | CbtAttemptTotalDto | CbtAttemptMarkedDto;
+/** One handed-in written answer on the marking screen. */
+export interface CbtTheoryAnswerDto {
+  itemId: string;
+  attemptId: string;
+  enrolmentId: string;
+  name: string;
+  admissionNo: string;
+  text: string | null;
+  marksAwarded: number | null;
+  comment: string | null;
+  markedAt: string | null;
+}
+export interface CbtTheoryQuestionDto {
+  questionId: string;
+  stem: string;
+  marks: number;
+  guide: string | null;
+  marked: number;
+  answers: CbtTheoryAnswerDto[];
+}
+/** GET /api/school/cbt/papers/{id}/theory */
+export interface CbtTheoryDto {
+  paperId: string;
+  title: string;
+  counted: boolean;
+  pending: number;
+  questions: CbtTheoryQuestionDto[];
+}
+export interface MarkTheoryAnswerRequest {
+  marks: number;
+  comment: string | null;
+}
+/** PUT /api/school/cbt/theory-answers/{itemId}: complete when the attempt has no unmarked written answers left. */
+export interface CbtTheoryMarkedDto {
+  answer: CbtTheoryAnswerDto;
+  totalMarks: number;
+  complete: boolean;
+}
 
 // ---- Play (PlayService) ----
 /** One list per scope: a class subject, a level, or the whole school (both null). Words are stored upper case. */
