@@ -187,6 +187,10 @@ public static class DependencyInjection
         // OrderLink online order payments: the stranded checkout re-check and retiring a replaced Paystack key.
         if (config.GetValue("Jobs:OrdersEnabled", true))
             services.AddHostedService<Platform.OrderJobsHostedService>();
+        // Admin console email campaigns (Wave 4): the daily and hourly caps, and the job that queues them.
+        services.AddSingleton(config.GetSection(Saas.Application.Platform.CampaignOptions.Section).Get<Saas.Application.Platform.CampaignOptions>() ?? new());
+        if (config.GetValue("Jobs:CampaignsEnabled", true))
+            services.AddHostedService<Platform.CampaignJobsHostedService>();
 
         // Booking System
         services.AddSingleton<IDbErrors, Bookings.PostgresDbErrors>();
