@@ -187,7 +187,15 @@ function Manage({ group, reload }: { group: GroupDto; reload: () => void }) {
         End the group
       </Button>
 
-      <AddCampus open={adding} group={group} onClose={() => setAdding(false)} onDone={() => { setAdding(false); reload(); }} />
+      <AddCampus
+        open={adding}
+        group={group}
+        onClose={() => setAdding(false)}
+        onDone={() => {
+          setAdding(false);
+          reload();
+        }}
+      />
       <Modal
         open={removing !== null}
         title="Remove this campus?"

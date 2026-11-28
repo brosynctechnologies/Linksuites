@@ -52,7 +52,9 @@ Teacher get **403** on every `/api/group` route and never reach another campus.
 | `POST /api/group` | the Proprietor of the school (Premium) |
 | `PATCH`/`DELETE /api/group`, `POST /api/group/branches`, `DELETE /api/group/branches/{tenantId}` | the group's proprietor, at the head office |
 
-`copySetup: true` on a new campus copies levels, subjects and the current session's classes with their subjects.
+`copySetup: true` on a new campus copies levels, subjects and the current session's classes with their subjects. school-web: `/app/branches`
+(the proprietor) starts the group, shows the dashboard and adds or removes campuses; the rail and the More page show a campus switcher
+when the member belongs to more than one school.
 
 Dashboard `figures` (and `totals`) per campus: `{ students, staff, classes, registersTaken, present, absent, late, excused,
 attendancePercent, term, feesBilled, feesCollected, feesOutstanding }`. Students are active students; staff are active staff logins.
