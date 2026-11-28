@@ -536,8 +536,10 @@ Announcements from the platform to the people who run businesses. Admin console 
   many of their businesses match. The recipients are fixed when sending starts (send now, or the scheduled time).
 - **Sending**: a job (every minute, one instance) moves waiting recipients into the email outbox (the normal sender, retries and all)
   within `Campaigns:DailyCap` per UTC day (default 200, counted across every campaign, so leave room in the provider's plan for sign-in and
-  business email) and `Campaigns:HourlyCap` per clock hour (default: the daily cap / 24, rounded up). Anyone who opted out, or whose
-  business was suspended, since the recipients were fixed is skipped and doesn't use up the cap. A campaign is Sent when no one is waiting.
+  business email) and `Campaigns:HourlyCap` per clock hour (default: the daily cap / 24, rounded up). Anyone who opted out since the recipients were
+  fixed is skipped and doesn't use up the cap. When the business a recipient was fixed with is no longer active, their other businesses
+  are checked against the campaign's rules again (product, plan, role, active business and membership; not the sign-in window): the
+  email goes through the first that still matches (and names its product), and only someone with none left is skipped. A campaign is Sent when no one is waiting.
 - **Email**: template `campaign`; the body's markdown (`#`/`##` headings, `**bold**`, `_italics_`, `[text](https://…)`, `- ` bullets) is
   rendered HTML-encoded into the branded layout, named after the person's product (OrderLink, SchoolLink…), with a footer link to
   unsubscribe; the same URL goes in the `List-Unsubscribe` header with `List-Unsubscribe-Post: List-Unsubscribe=One-Click`.

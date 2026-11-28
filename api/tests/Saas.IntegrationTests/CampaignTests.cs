@@ -264,6 +264,43 @@ public sealed class CampaignTests(ApiFixture api)
     }
 
     [Fact]
+    public async Task A_recipient_whose_first_business_was_suspended_still_gets_it_through_another_matching_business()
+    {
+        await using var host = api.WithWebHostBuilder(b => b.UseSetting("Campaigns:DailyCap", "100000").UseSetting("Campaigns:HourlyCap", "100000"));
+        _ = host.Server;
+        var plan = await PlanAsync();
+        var owner = await OwnerOnPlanAsync("CampTwo", plan);
+        var single = await OwnerOnPlanAsync("CampOne", plan);
+        // The owner's second business, also on the plan.
+        var second = await api.WithDbAsync(async db =>
+        {
+            var slug = "camp2-" + Guid.NewGuid().ToString("N")[..10];
+            var t = new Tenant { Name = slug, Slug = slug, Product = Orders, Status = TenantStatus.Active };
+            db.Tenants.Add(t);
+            db.Memberships.Add(new Membership { TenantId = t.Id, UserId = owner.UserId, Role = MemberRole.Owner, Status = MembershipStatus.Active });
+            await db.SaveChangesAsync(Ct);
+            return t.Id;
+        });
+        await api.MakeProAsync(second, Orders, plan);
+        var (super, _, _) = await PlatformAuthTests.PanelAdminAsync(api, PlatformRole.SuperAdmin);
+        var id = await CreateAsync(super, Campaign(plan, "Two businesses"));
+        await Json(await super.PostAsJsonAsync($"/api/platform/campaigns/{id}/send", new { }, Ct));
+        var pinned = (await RecipientsAsync(id)).Single(r => r.UserId == owner.UserId).TenantId;
+        var other = pinned == owner.TenantId ? second : owner.TenantId;
+
+        // The business the recipient was fixed with is suspended, and so is the only business of the other owner.
+        await api.WithDbAsync(db => db.Tenants.Where(t => t.Id == pinned || t.Id == single.TenantId)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.Status, TenantStatus.Suspended), Ct));
+        await RunJobsAsync(host, DateTimeOffset.UtcNow);
+
+        var recipients = await RecipientsAsync(id);
+        var two = recipients.Single(r => r.UserId == owner.UserId);
+        Assert.Equal((CampaignRecipientStatus.Queued, other), (two.Status, two.TenantId));
+        Assert.Equal(CampaignRecipientStatus.Skipped, recipients.Single(r => r.UserId == single.UserId).Status);
+        Assert.True(await api.WithDbAsync(db => db.Notifications.AnyAsync(n => n.Recipient == owner.Email && n.TemplateKey == "campaign", Ct)));
+    }
+
+    [Fact]
     public async Task Daily_cap_spreads_sending_over_the_day()
     {
         // A cap of 4 a day is 1 an hour.

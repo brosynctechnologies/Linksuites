@@ -431,9 +431,33 @@ public sealed class CampaignJobs(IAppDbContext db, CampaignOptions options, Unsu
             var tenants = await db.Tenants.IgnoreQueryFilters().AsNoTracking().Where(t => tenantIds.Contains(t.Id))
                 .ToDictionaryAsync(t => t.Id, t => new { t.Status, t.Product }, ct);
             var campaigns = await db.EmailCampaigns.AsNoTracking().Where(c => campaignIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, ct);
+            // When the business a recipient was fixed with is no longer active, they may still match through another of their businesses:
+            // the campaign's audience rules (product, plan, role, an active business and membership; not the sign-in window, which was
+            // checked when the recipients were fixed), now.
+            var fallback = new Dictionary<(Guid Campaign, Guid User), (Guid TenantId, string Product)>();
+            var lost = batch.Where(r => tenants.GetValueOrDefault(r.TenantId)?.Status != TenantStatus.Active && !optedOut.Contains(r.UserId)).ToList();
+            foreach (var group in lost.GroupBy(r => r.CampaignId))
+            {
+                var rules = campaigns[group.Key];
+                var audience = new EmailCampaign
+                {
+                    Subject = rules.Subject, Body = rules.Body, Products = rules.Products, PlanCodes = rules.PlanCodes, AllMembers = rules.AllMembers,
+                };
+                var users = group.Select(r => r.UserId).Distinct().ToList();
+                var matches = await CampaignAudience.Query(db, audience, now).AsNoTracking().Where(x => users.Contains(x.UserId))
+                    .Join(db.Tenants.IgnoreQueryFilters(), x => x.TenantId, t => t.Id, (x, t) => new { x.UserId, x.TenantId, t.Product })
+                    .ToListAsync(ct);
+                foreach (var m in matches.GroupBy(m => m.UserId).Select(g => g.OrderBy(m => m.TenantId).First()))
+                    fallback[(group.Key, m.UserId)] = (m.TenantId, m.Product);
+            }
             foreach (var r in batch)
             {
                 var tenant = tenants.GetValueOrDefault(r.TenantId);
+                if (!optedOut.Contains(r.UserId) && tenant?.Status != TenantStatus.Active && fallback.TryGetValue((r.CampaignId, r.UserId), out var instead))
+                {
+                    r.TenantId = instead.TenantId;
+                    tenant = new { Status = TenantStatus.Active, instead.Product };
+                }
                 if (optedOut.Contains(r.UserId) || tenant is null || tenant.Status != TenantStatus.Active)
                 {
                     r.Status = CampaignRecipientStatus.Skipped;
