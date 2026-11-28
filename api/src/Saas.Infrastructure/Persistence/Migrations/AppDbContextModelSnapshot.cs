@@ -4812,6 +4812,10 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("lockout_end");
 
+                    b.Property<DateTimeOffset?>("MarketingOptOutAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("marketing_opt_out_at");
+
                     b.Property<string>("NormalizedEmail")
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)")
@@ -4967,6 +4971,153 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_auth_sessions_user_id_kind_ended_at");
 
                     b.ToTable("auth_sessions", (string)null);
+                });
+
+            modelBuilder.Entity("Saas.Domain.Core.EmailCampaign", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int?>("ActiveWithinDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("active_within_days");
+
+                    b.Property<bool>("AllMembers")
+                        .HasColumnType("boolean")
+                        .HasColumnName("all_members");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasMaxLength(10000)
+                        .HasColumnType("character varying(10000)")
+                        .HasColumnName("body");
+
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("completed_at");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("PlanCodes")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("plan_codes");
+
+                    b.Property<string>("Products")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("products");
+
+                    b.Property<DateTimeOffset?>("ScheduledFor")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("scheduled_for");
+
+                    b.Property<DateTimeOffset?>("StartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("status");
+
+                    b.Property<string>("Subject")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("subject");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_email_campaigns");
+
+                    b.HasIndex("Status", "ScheduledFor")
+                        .HasDatabaseName("ix_email_campaigns_status_scheduled_for");
+
+                    b.ToTable("email_campaigns", (string)null);
+                });
+
+            modelBuilder.Entity("Saas.Domain.Core.EmailCampaignRecipient", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CampaignId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("campaign_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("email");
+
+                    b.Property<Guid?>("NotificationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("notification_id");
+
+                    b.Property<DateTimeOffset?>("QueuedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("queued_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset?>("UnsubscribedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("unsubscribed_at");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_email_campaign_recipients");
+
+                    b.HasIndex("QueuedAt")
+                        .HasDatabaseName("ix_email_campaign_recipients_queued_at");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_email_campaign_recipients_tenant_id");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_email_campaign_recipients_user_id");
+
+                    b.HasIndex("CampaignId", "UserId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_email_campaign_recipients_campaign_id_user_id");
+
+                    b.HasIndex("Status", "CreatedAt")
+                        .HasDatabaseName("ix_email_campaign_recipients_status_created_at");
+
+                    b.ToTable("email_campaign_recipients", (string)null);
                 });
 
             modelBuilder.Entity("Saas.Domain.Core.ErrorEvent", b =>
@@ -5416,6 +5567,9 @@ namespace Saas.Infrastructure.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("pk_payments");
 
+                    b.HasIndex("CreatedAt")
+                        .HasDatabaseName("ix_payments_created_at");
+
                     b.HasIndex("ProviderRef")
                         .IsUnique()
                         .HasDatabaseName("ix_payments_provider_ref");
@@ -5678,6 +5832,64 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_role_permissions_tenant_id_role_permission_key");
 
                     b.ToTable("role_permissions", (string)null);
+                });
+
+            modelBuilder.Entity("Saas.Domain.Core.SavedReport", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("ByProduct")
+                        .HasColumnType("boolean")
+                        .HasColumnName("by_product");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateOnly>("From")
+                        .HasColumnType("date")
+                        .HasColumnName("from");
+
+                    b.Property<string>("Measures")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("measures");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Period")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("period");
+
+                    b.Property<string>("Products")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("products");
+
+                    b.Property<DateOnly>("To")
+                        .HasColumnType("date")
+                        .HasColumnName("to");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_saved_reports");
+
+                    b.ToTable("saved_reports", (string)null);
                 });
 
             modelBuilder.Entity("Saas.Domain.Core.SmsAccount", b =>
@@ -5963,6 +6175,9 @@ namespace Saas.Infrastructure.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("pk_sms_purchases");
 
+                    b.HasIndex("PaidAt")
+                        .HasDatabaseName("ix_sms_purchases_paid_at");
+
                     b.HasIndex("Reference")
                         .IsUnique()
                         .HasDatabaseName("ix_sms_purchases_reference");
@@ -6217,6 +6432,9 @@ namespace Saas.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_tenants");
+
+                    b.HasIndex("CreatedAt")
+                        .HasDatabaseName("ix_tenants_created_at");
 
                     b.HasIndex("CustomDomain")
                         .IsUnique()
@@ -6904,6 +7122,9 @@ namespace Saas.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_course_orders");
+
+                    b.HasIndex("CreatedAt")
+                        .HasDatabaseName("ix_course_orders_created_at");
 
                     b.HasIndex("Reference")
                         .IsUnique()
@@ -10173,6 +10394,9 @@ namespace Saas.Infrastructure.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("pk_boosts");
 
+                    b.HasIndex("CreatedAt")
+                        .HasDatabaseName("ix_boosts_created_at");
+
                     b.HasIndex("Reference")
                         .IsUnique()
                         .HasDatabaseName("ix_boosts_reference");
@@ -11426,6 +11650,9 @@ namespace Saas.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_stays");
+
+                    b.HasIndex("CreatedAt")
+                        .HasDatabaseName("ix_stays_created_at");
 
                     b.HasIndex("GuestUserId")
                         .HasDatabaseName("ix_stays_guest_user_id");
@@ -17436,6 +17663,30 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_ward_rounds_tenants_tenant_id");
+                });
+
+            modelBuilder.Entity("Saas.Domain.Core.EmailCampaignRecipient", b =>
+                {
+                    b.HasOne("Saas.Domain.Core.EmailCampaign", null)
+                        .WithMany()
+                        .HasForeignKey("CampaignId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_email_campaign_recipients_email_campaigns_campaign_id");
+
+                    b.HasOne("Saas.Domain.Core.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_email_campaign_recipients_tenants_tenant_id");
+
+                    b.HasOne("Saas.Domain.Core.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_email_campaign_recipients_users_user_id");
                 });
 
             modelBuilder.Entity("Saas.Domain.Core.Invitation", b =>

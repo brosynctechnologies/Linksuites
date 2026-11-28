@@ -10,6 +10,7 @@ import {
   CardIcon,
   ChatIcon,
   CheckIcon,
+  FileIcon,
   FlagIcon,
   GridIcon,
   HomeIcon,
@@ -78,6 +79,7 @@ export const NAV: NavGroup[] = [
     label: "Growth",
     items: [
       { href: "/campaigns", label: "Email campaigns", icon: MailIcon, area: "admins" },
+      { href: "/reports", label: "Reports", icon: FileIcon, area: "money" },
     ],
   },
   {

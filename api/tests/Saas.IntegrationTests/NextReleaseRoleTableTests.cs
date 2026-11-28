@@ -100,6 +100,13 @@ public sealed partial class NextReleaseRoleTableTests(ApiFixture api)
         ["POST /api/platform/campaigns/{id:guid}/test"] = [],
         ["POST /api/platform/campaigns/{id:guid}/send"] = [],
         ["POST /api/platform/campaigns/{id:guid}/cancel"] = [],
+
+        // Wave 4 (admin console): the report builder.
+        ["GET /api/platform/reports/"] = [Fin],
+        ["POST /api/platform/reports/"] = [Fin],
+        ["DELETE /api/platform/reports/{id:guid}"] = [Fin],
+        ["POST /api/platform/reports/run"] = [Fin],
+        ["POST /api/platform/reports/run.csv"] = [Fin],
     };
 
     /// <summary>Sign-in routes, not role-gated.</summary>

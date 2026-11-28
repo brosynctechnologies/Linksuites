@@ -47,6 +47,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
     public DbSet<AuthSession> AuthSessions => Set<AuthSession>();
     public DbSet<EmailCampaign> EmailCampaigns => Set<EmailCampaign>();
     public DbSet<EmailCampaignRecipient> EmailCampaignRecipients => Set<EmailCampaignRecipient>();
+    public DbSet<SavedReport> SavedReports => Set<SavedReport>();
     public DbSet<OtpCode> OtpCodes => Set<OtpCode>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
@@ -437,6 +438,20 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
             e.HasOne<AppUser>().WithMany().HasForeignKey(r => r.UserId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<Tenant>().WithMany().HasForeignKey(r => r.TenantId).OnDelete(DeleteBehavior.Cascade);
         });
+        // Report builder: saved definitions, and the date indexes its fixed queries range over.
+        b.Entity<SavedReport>(e =>
+        {
+            e.Property(r => r.Name).HasMaxLength(80);
+            e.Property(r => r.Period).HasMaxLength(10);
+            e.Property(r => r.Measures).HasColumnType("jsonb").HasConversion(JsonConverter<List<string>>(), JsonComparer<List<string>>());
+            e.Property(r => r.Products).HasColumnType("jsonb").HasConversion(JsonConverter<List<string>>(), JsonComparer<List<string>>());
+        });
+        b.Entity<Tenant>().HasIndex(t => t.CreatedAt);
+        b.Entity<Payment>().HasIndex(p => p.CreatedAt);
+        b.Entity<SmsPurchase>().HasIndex(p => p.PaidAt);
+        b.Entity<CourseOrder>().HasIndex(o => o.CreatedAt);
+        b.Entity<Stay>().HasIndex(s => s.CreatedAt);
+        b.Entity<Boost>().HasIndex(x => x.CreatedAt);
         b.Entity<AuditLog>(e =>
         {
             e.HasIndex(a => new { a.TenantId, a.CreatedAt });

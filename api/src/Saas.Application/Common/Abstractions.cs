@@ -58,6 +58,7 @@ public interface IAppDbContext
     DbSet<AuthSession> AuthSessions { get; }
     DbSet<EmailCampaign> EmailCampaigns { get; }
     DbSet<EmailCampaignRecipient> EmailCampaignRecipients { get; }
+    DbSet<SavedReport> SavedReports { get; }
 
     DbSet<Store> Stores { get; }
     DbSet<Category> Categories { get; }

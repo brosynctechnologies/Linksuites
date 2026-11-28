@@ -51,3 +51,19 @@ public class EmailCampaignRecipient : Entity
 
 /// <summary>Skipped: opted out of marketing email, or the business was suspended, before their turn came.</summary>
 public enum CampaignRecipientStatus { Pending, Queued, Skipped, Cancelled }
+
+/// <summary>Wave 4 (admin console 4e.4): a named report-builder definition, shared by Finance and super admins.</summary>
+public class SavedReport : Entity
+{
+    public required string Name { get; set; }
+    /// <summary>Measure keys from the fixed set (ReportMeasures).</summary>
+    public List<string> Measures { get; set; } = [];
+    /// <summary>Empty means every product.</summary>
+    public List<string> Products { get; set; } = [];
+    /// <summary>day, week or month.</summary>
+    public required string Period { get; set; }
+    public DateOnly From { get; set; }
+    public DateOnly To { get; set; }
+    public bool ByProduct { get; set; }
+    public Guid CreatedBy { get; set; }
+}

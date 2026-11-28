@@ -26,6 +26,19 @@ public static class GrowthEndpoints
         campaigns.MapPost("/{id:guid}/send", (Guid id, SendCampaignRequest? r, PlatformCampaignService s, CancellationToken ct) => s.SendAsync(id, r, ct));
         campaigns.MapPost("/{id:guid}/cancel", (Guid id, PlatformCampaignService s, CancellationToken ct) => s.CancelAsync(id, ct));
 
+        // The report builder: Finance (and super admins). Definitions go in the body; measures come from the fixed set only.
+        var reports = platform.MapGroup("/reports").RequireAuthorization(Policies.PlatformFinance);
+        reports.MapGet("/", (PlatformReportService s, CancellationToken ct) => s.HomeAsync(ct));
+        reports.MapPost("/", (SaveReportRequest r, PlatformReportService s, CancellationToken ct) => s.SaveAsync(r, ct));
+        reports.MapDelete("/{id:guid}", async (Guid id, PlatformReportService s, CancellationToken ct) =>
+        {
+            await s.DeleteAsync(id, ct);
+            return Results.NoContent();
+        });
+        reports.MapPost("/run", (ReportDefinition r, PlatformReportService s, CancellationToken ct) => s.RunAsync(r, ct));
+        reports.MapPost("/run.csv", async (ReportDefinition r, PlatformReportService s, CancellationToken ct) =>
+            Results.File(System.Text.Encoding.UTF8.GetBytes(await s.CsvAsync(r, ct)), "text/csv", "report.csv"));
+
         // The link in every campaign email: no sign-in, the signed token names the person. GET (the link) answers a small page; POST is
         // the mail client's one-click unsubscribe (List-Unsubscribe-Post).
         var unsubscribe = app.MapGroup("/api/email/unsubscribe").WithTags("Email").RequireRateLimiting(RateLimits.PublicWrite);

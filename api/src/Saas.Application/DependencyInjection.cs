@@ -269,6 +269,7 @@ public static class DependencyInjection
         services.AddScoped<Platform.PlatformCampaignService>();
         services.AddScoped<Platform.CampaignJobs>();
         services.AddScoped<Platform.UnsubscribeService>();
+        services.AddScoped<Platform.PlatformReportService>();
         services.AddScoped<PayoutAdminService>();
         services.AddScoped<FinanceAlerts>();
         services.AddScoped<Clawbacks>();

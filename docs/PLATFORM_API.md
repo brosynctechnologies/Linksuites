@@ -495,6 +495,31 @@ Announcements from the platform to the people who run businesses. Admin console 
   only: sign-in, account, billing and business emails are transactional and still go) and counts on the campaign's `unsubscribed`.
 - Audited: `campaign.create`, `campaign.update`, `campaign.test`, `campaign.schedule`, `campaign.send`, `campaign.cancel`.
 
+### Report builder (Finance; Wave 4)
+Admin console page: Growth → Reports.
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| GET | `/api/platform/reports` | | `{ measures: [{ key, label, money }], saved: [{ id, name, definition, createdAt, createdByName }] }` |
+| POST | `/api/platform/reports/run` | `ReportDefinition` | `{ definition /* normalised */, measures, rows: [{ period /* "2026-11-03" or "2026-11" */, start, product /* null unless byProduct */, values: { [measure]: number } }], totals }` |
+| POST | `/api/platform/reports/run.csv` | `ReportDefinition` | `text/csv`: `period,product,<measure keys>`; amounts in naira (`1234.56`), text cells quoted and formula-safe (the shared `Csv.Cell`) |
+| POST | `/api/platform/reports` | `{ name /* 1–80 */, definition }` | the saved report; audited `report.save` |
+| DELETE | `/api/platform/reports/{id}` | | 204; audited `report.delete` |
+
+`ReportDefinition = { measures: string[] /* ≥ 1 of the fixed keys */, products: string[] /* [] = all */, period: "day" | "week" | "month", from: "YYYY-MM-DD", to: "YYYY-MM-DD" /* inclusive, UTC days */, byProduct: boolean }`.
+Ranges are bounded: day up to 92 days, week up to 371, month up to 1,096 (400 on `to` otherwise). Weeks start on Monday; the first and
+last periods are cut to the range. Every measure is a fixed, parameterised query (only the dates are parameters; products filter the grouped
+rows), read with no tracking over date indexes (`tenants`, `payments`, `course_orders`, `stays`, `boosts` by `created_at`; `sms_purchases`
+by `paid_at`). Measures (amounts NGN only, in kobo):
+
+- `signups`: businesses created in the period (any status).
+- `active_businesses`: businesses that existed at the end of the period and are Active today (no status history is kept, so a business
+  suspended now drops out of past periods too). Its total is the level at the end of the range, not a sum.
+- `payments_count`, `payments_amount`, `refunds`, `plan_revenue`: the Payments page's sources and rule (course sales, stays, boosts, plan
+  payments), dated by when the payment was made: count of payments that received money; collected less refunds; refunded; plan
+  payments collected.
+- `sms_credit_sold`: paid SMS credit purchases, dated by when they were paid.
+
 ### Admins (SuperAdmin)
 | Method | Path | Body | Returns |
 |---|---|---|---|
