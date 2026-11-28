@@ -184,6 +184,7 @@ app.MapParentEndpoints();
 app.MapStudentEndpoints();
 app.MapPlatformEndpoints();
 app.MapSmsEndpoints();
+app.MapGrowthEndpoints();
 
 app.Run();
 

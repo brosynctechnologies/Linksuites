@@ -1,0 +1,47 @@
+using Saas.Api.Infrastructure;
+using Saas.Application.Platform;
+
+namespace Saas.Api.Endpoints;
+
+/// <summary>Admin console (Wave 4, 4e.3 and 4e.4): email campaigns with their public unsubscribe link, and the report builder.</summary>
+public static class GrowthEndpoints
+{
+    public static void MapGrowthEndpoints(this IEndpointRouteBuilder app)
+    {
+        var platform = app.MapGroup("/api/platform").WithTags("Platform").RequireAuthorization(Policies.PlatformSession, Policies.PlatformAdmin)
+            .RequireRateLimiting(RateLimits.Admin);
+
+        // Announcements to the people who run businesses: a super admin only.
+        var campaigns = platform.MapGroup("/campaigns").RequireAuthorization(Policies.PlatformSuper);
+        campaigns.MapGet("/", (PlatformCampaignService s, CancellationToken ct) => s.ListAsync(ct));
+        campaigns.MapPost("/", (SaveCampaignRequest r, PlatformCampaignService s, CancellationToken ct) => s.CreateAsync(r, ct));
+        campaigns.MapPost("/audience", (CampaignAudienceRequest r, PlatformCampaignService s, CancellationToken ct) => s.CountAsync(r, ct));
+        campaigns.MapGet("/{id:guid}", (Guid id, PlatformCampaignService s, CancellationToken ct) => s.GetAsync(id, ct));
+        campaigns.MapPut("/{id:guid}", (Guid id, SaveCampaignRequest r, PlatformCampaignService s, CancellationToken ct) => s.UpdateAsync(id, r, ct));
+        campaigns.MapPost("/{id:guid}/test", async (Guid id, PlatformCampaignService s, CancellationToken ct) =>
+        {
+            await s.TestAsync(id, ct);
+            return Results.NoContent();
+        });
+        campaigns.MapPost("/{id:guid}/send", (Guid id, SendCampaignRequest? r, PlatformCampaignService s, CancellationToken ct) => s.SendAsync(id, r, ct));
+        campaigns.MapPost("/{id:guid}/cancel", (Guid id, PlatformCampaignService s, CancellationToken ct) => s.CancelAsync(id, ct));
+
+        // The link in every campaign email: no sign-in, the signed token names the person. GET (the link) answers a small page; POST is
+        // the mail client's one-click unsubscribe (List-Unsubscribe-Post).
+        var unsubscribe = app.MapGroup("/api/email/unsubscribe").WithTags("Email").RequireRateLimiting(RateLimits.PublicWrite);
+        unsubscribe.MapGet("/", async (string? token, UnsubscribeService s, CancellationToken ct) =>
+            await s.UnsubscribeAsync(token, ct)
+                ? Results.Content(Page("You're unsubscribed", "You won't get LinkSuite announcement emails any more. Emails about your account, " +
+                    "sign-in, payments and your business still come as usual."), "text/html; charset=utf-8")
+                : Results.Content(Page("This link doesn't work", "This unsubscribe link isn't valid. Use the link from the email exactly as it came."),
+                    "text/html; charset=utf-8", statusCode: 400));
+        unsubscribe.MapPost("/", async (string? token, UnsubscribeService s, CancellationToken ct) =>
+            await s.UnsubscribeAsync(token, ct) ? Results.NoContent() : Results.BadRequest());
+    }
+
+    private static string Page(string title, string text) =>
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" +
+        "<meta name=\"robots\" content=\"noindex\">" +
+        $"<title>{title}</title></head><body style=\"font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;line-height:1.5\">" +
+        $"<h1 style=\"font-size:1.4rem\">{title}</h1><p>{text}</p></body></html>";
+}

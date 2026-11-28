@@ -45,6 +45,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
     public DbSet<PlatformAdmin> PlatformAdmins => Set<PlatformAdmin>();
     public DbSet<JobRun> JobRuns => Set<JobRun>();
     public DbSet<AuthSession> AuthSessions => Set<AuthSession>();
+    public DbSet<EmailCampaign> EmailCampaigns => Set<EmailCampaign>();
+    public DbSet<EmailCampaignRecipient> EmailCampaignRecipients => Set<EmailCampaignRecipient>();
     public DbSet<OtpCode> OtpCodes => Set<OtpCode>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
@@ -415,6 +417,25 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
             e.Property(x => x.Reference).HasMaxLength(60);
             e.Property(x => x.Provider).HasMaxLength(20);
             e.Property(x => x.Currency).HasMaxLength(3);
+        });
+        // Wave 4 (admin console): email campaigns.
+        b.Entity<EmailCampaign>(e =>
+        {
+            e.HasIndex(c => new { c.Status, c.ScheduledFor });
+            e.Property(c => c.Subject).HasMaxLength(Saas.Application.Platform.CampaignRules.MaxSubject);
+            e.Property(c => c.Body).HasMaxLength(Saas.Application.Platform.CampaignRules.MaxBody);
+            e.Property(c => c.Products).HasColumnType("jsonb").HasConversion(JsonConverter<List<string>>(), JsonComparer<List<string>>());
+            e.Property(c => c.PlanCodes).HasColumnType("jsonb").HasConversion(JsonConverter<List<string>>(), JsonComparer<List<string>>());
+        });
+        b.Entity<EmailCampaignRecipient>(e =>
+        {
+            e.HasIndex(r => new { r.CampaignId, r.UserId }).IsUnique();
+            e.HasIndex(r => new { r.Status, r.CreatedAt });
+            e.HasIndex(r => r.QueuedAt);
+            e.Property(r => r.Email).HasMaxLength(256);
+            e.HasOne<EmailCampaign>().WithMany().HasForeignKey(r => r.CampaignId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<AppUser>().WithMany().HasForeignKey(r => r.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Tenant>().WithMany().HasForeignKey(r => r.TenantId).OnDelete(DeleteBehavior.Cascade);
         });
         b.Entity<AuditLog>(e =>
         {

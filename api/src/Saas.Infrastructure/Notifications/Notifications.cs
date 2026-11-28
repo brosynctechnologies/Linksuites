@@ -14,7 +14,9 @@ namespace Saas.Infrastructure.Notifications;
 
 /// <param name="FromName">Display name for this email; null uses <see cref="EmailOptions.FromName"/>.</param>
 /// <param name="ReplyTo">Where replies go; null means replies go to the sending address.</param>
-public sealed record EmailMessage(string To, string Subject, string Html, string Text, string? FromName = null, string? ReplyTo = null);
+/// <param name="ListUnsubscribe">Campaign emails: the one-click unsubscribe URL, sent as the List-Unsubscribe header (RFC 8058).</param>
+public sealed record EmailMessage(string To, string Subject, string Html, string Text, string? FromName = null, string? ReplyTo = null,
+    string? ListUnsubscribe = null);
 
 public interface IEmailSender
 {
@@ -65,6 +67,10 @@ public sealed class BrevoEmailSender(HttpClient http, IOptions<EmailOptions> opt
                 subject = m.Subject,
                 htmlContent = m.Html,
                 textContent = m.Text,
+                headers = m.ListUnsubscribe is null ? null : new Dictionary<string, string>
+                {
+                    ["List-Unsubscribe"] = $"<{m.ListUnsubscribe}>", ["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click",
+                },
             }, options: new System.Text.Json.JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull }),
         };
         request.Headers.Add("api-key", o.BrevoApiKey);
@@ -86,6 +92,11 @@ public sealed class SmtpEmailSender(IOptions<EmailOptions> options) : IEmailSend
         if (m.ReplyTo is not null && MimeKit.MailboxAddress.TryParse(m.ReplyTo, out var replyTo))
             message.ReplyTo.Add(new MimeKit.MailboxAddress(m.FromName ?? o.FromName, replyTo.Address));
         message.Subject = m.Subject;
+        if (m.ListUnsubscribe is not null)
+        {
+            message.Headers.Add("List-Unsubscribe", $"<{m.ListUnsubscribe}>");
+            message.Headers.Add("List-Unsubscribe-Post", "List-Unsubscribe=One-Click");
+        }
         message.Body = new MimeKit.BodyBuilder { TextBody = m.Text, HtmlBody = string.IsNullOrEmpty(m.Html) ? null : m.Html }.ToMessageBody();
 
         var security = Enum.TryParse<MailKit.Security.SecureSocketOptions>(o.SmtpSecurity, ignoreCase: true, out var s)
@@ -101,9 +112,14 @@ public sealed class SmtpEmailSender(IOptions<EmailOptions> options) : IEmailSend
 
 public static class EmailTemplates
 {
+    /// <summary>The branded email body every template uses around its content.</summary>
+    public static string Layout(string innerHtml) =>
+        $"<div style=\"font-family:system-ui,sans-serif;font-size:15px;line-height:1.5\">{innerHtml}</div>";
+
     public static EmailMessage Render(Notification n, string appName)
     {
         string P(string key) => n.Payload.GetValueOrDefault(key) ?? "";
+        if (n.TemplateKey == Saas.Application.Platform.CampaignRules.TemplateKey) return RenderCampaign(n, appName);
         var (subject, text) = n.TemplateKey switch
         {
             "otp" => ($"Your {appName} login code: {P("code")}",
@@ -352,8 +368,25 @@ public static class EmailTemplates
                 $"Hello,\n\n{P("message")}\n\nPaystack reference: {P("reference")}\n\nOpen the bill: {P("link")}"),
             _ => (appName, string.Join("\n", n.Payload.Select(kv => $"{kv.Key}: {kv.Value}"))),
         };
-        var html = $"<div style=\"font-family:system-ui,sans-serif;font-size:15px;line-height:1.5\">{WebUtility.HtmlEncode(text).Replace("\n", "<br>")}</div>";
+        var html = Layout(WebUtility.HtmlEncode(text).Replace("\n", "<br>"));
         return new EmailMessage(n.Recipient, subject, html, text, SenderName(n));
+    }
+
+    /// <summary>
+    /// A campaign (announcement) email: the markdown body in the branded layout, and a footer with the one-click unsubscribe link, which
+    /// also goes in the List-Unsubscribe header.
+    /// </summary>
+    private static EmailMessage RenderCampaign(Notification n, string appName)
+    {
+        string P(string key) => n.Payload.GetValueOrDefault(key) ?? "";
+        var unsubscribe = P("unsubscribe");
+        var footer = $"You're getting this because you use {appName}. Emails about your account, sign-in and payments still come.";
+        var text = $"{P("body")}\n\n--\n{footer}\nUnsubscribe from announcements: {unsubscribe}";
+        var html = Layout(Saas.Application.Platform.CampaignMarkdown.ToHtml(P("body")) +
+            "<hr style=\"border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px\">" +
+            $"<p style=\"margin:0;font-size:12px;color:#6b7280\">{WebUtility.HtmlEncode(footer)} " +
+            $"<a href=\"{WebUtility.HtmlEncode(unsubscribe)}\" style=\"color:#6b7280\">Unsubscribe from announcements</a></p>");
+        return new EmailMessage(n.Recipient, P("subject"), html, text, ListUnsubscribe: unsubscribe.Length > 0 ? unsubscribe : null);
     }
 
     /// <summary>

@@ -90,6 +90,16 @@ public sealed partial class NextReleaseRoleTableTests(ApiFixture api)
         ["POST /api/platform/admins/"] = [],
         ["PUT /api/platform/admins/{id:guid}"] = [],
         ["DELETE /api/platform/admins/{id:guid}"] = [],
+
+        // Wave 4 (admin console): email campaigns, super admin only.
+        ["GET /api/platform/campaigns/"] = [],
+        ["POST /api/platform/campaigns/"] = [],
+        ["POST /api/platform/campaigns/audience"] = [],
+        ["GET /api/platform/campaigns/{id:guid}"] = [],
+        ["PUT /api/platform/campaigns/{id:guid}"] = [],
+        ["POST /api/platform/campaigns/{id:guid}/test"] = [],
+        ["POST /api/platform/campaigns/{id:guid}/send"] = [],
+        ["POST /api/platform/campaigns/{id:guid}/cancel"] = [],
     };
 
     /// <summary>Sign-in routes, not role-gated.</summary>

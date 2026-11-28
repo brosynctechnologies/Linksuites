@@ -17,6 +17,7 @@ import {
   LayersIcon,
   ListIcon,
   LockIcon,
+  MailIcon,
   PinIcon,
   PulseIcon,
   StarIcon,
@@ -71,6 +72,12 @@ export const NAV: NavGroup[] = [
       { href: "/money/transfers", label: "Bank transfers", icon: CheckIcon, area: "money" },
       { href: "/sms", label: "SMS", icon: ChatIcon, area: "money" },
       { href: "/money/payment-settings", label: "Payment settings", icon: LockIcon, area: "money" },
+    ],
+  },
+  {
+    label: "Growth",
+    items: [
+      { href: "/campaigns", label: "Email campaigns", icon: MailIcon, area: "admins" },
     ],
   },
   {

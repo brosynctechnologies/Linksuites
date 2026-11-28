@@ -462,6 +462,39 @@ account (only an emailed code does). Phone confirmation codes (SMS type `PhoneCo
 Queued business texts are checked again when due: if the business is no longer active or has switched that kind of text off since, the
 text is Refused ("This kind of text was switched off, or the business isn't active.") and never charged.
 
+### Email campaigns (SuperAdmin; Wave 4)
+Announcements from the platform to the people who run businesses. Admin console page: Growth → Email campaigns.
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| GET | `/api/platform/campaigns` | | the newest 200 `CampaignDto` |
+| POST | `/api/platform/campaigns` | `SaveCampaignRequest` | `CampaignDto` (Draft); 400 per field |
+| POST | `/api/platform/campaigns/audience` | `{ products, planCodes, activeWithinDays, allMembers }` | `{ count }`: people the audience reaches right now |
+| GET | `/api/platform/campaigns/{id}` | | `CampaignDto` |
+| PUT | `/api/platform/campaigns/{id}` | `SaveCampaignRequest` | `CampaignDto`; 409 once it is sending, sent or cancelled |
+| POST | `/api/platform/campaigns/{id}/test` | | 204: the campaign as it stands, subject prefixed "[Test] ", to the signed-in admin only (not counted against the cap) |
+| POST | `/api/platform/campaigns/{id}/send` | `{ scheduledFor? }` | `CampaignDto`. No time (or a past one) starts now: Sending; 400 `audience` "No one matches this audience." A future time (within 90 days) schedules it: Scheduled. 409 unless Draft or Scheduled. |
+| POST | `/api/platform/campaigns/{id}/cancel` | | `CampaignDto` (Cancelled): queued emails still go, everyone still waiting is dropped; 409 once Sent or Cancelled |
+
+`SaveCampaignRequest = { subject /* 1–150 */, body /* 1–10,000, plain text + simple markdown */, products /* [] = all */, planCodes /* [] = any; "free" also matches no subscription */, activeWithinDays /* null or 1–365: signed in since */, allMembers /* every active team member, not only owners; needs a product */ }`.
+`CampaignDto = SaveCampaignRequest + { id, status /* Draft | Scheduled | Sending | Sent | Cancelled */, scheduledFor, startedAt, completedAt, createdAt, createdByName, stats: { recipients, waiting, queued, sent, failed, skipped, cancelled, unsubscribed } }`.
+
+- **Audience**: active owners (or all active members) of businesses that are Active (suspended and closed businesses are left out), of the
+  chosen products and current plans (the billing current-plan rule), with an email and no marketing opt-out. Each person once, however
+  many of their businesses match. The recipients are fixed when sending starts (send now, or the scheduled time).
+- **Sending**: a job (every minute, one instance) moves waiting recipients into the email outbox (the normal sender, retries and all)
+  within `Campaigns:DailyCap` per UTC day (default 200, counted across every campaign, so leave room in the provider's plan for sign-in and
+  business email) and `Campaigns:HourlyCap` per clock hour (default: the daily cap / 24, rounded up). Anyone who opted out, or whose
+  business was suspended, since the recipients were fixed is skipped and doesn't use up the cap. A campaign is Sent when no one is waiting.
+- **Email**: template `campaign`; the body's markdown (`#`/`##` headings, `**bold**`, `_italics_`, `[text](https://…)`, `- ` bullets) is
+  rendered HTML-encoded into the branded layout, named after the person's product (OrderLink, SchoolLink…), with a footer link to
+  unsubscribe; the same URL goes in the `List-Unsubscribe` header with `List-Unsubscribe-Post: List-Unsubscribe=One-Click`.
+- **Unsubscribe** (no sign-in): `GET /api/email/unsubscribe?token=` answers a small HTML page (400 page for a bad token);
+  `POST /api/email/unsubscribe?token=` (mail clients' one-click) answers 204 or 400. The token is `{userId}.{campaignId}.{HMAC}` keyed
+  with the server secret, so it can't be forged or moved to another person or campaign. It sets `users.marketing_opt_out_at` (campaigns
+  only: sign-in, account, billing and business emails are transactional and still go) and counts on the campaign's `unsubscribed`.
+- Audited: `campaign.create`, `campaign.update`, `campaign.test`, `campaign.schedule`, `campaign.send`, `campaign.cancel`.
+
 ### Admins (SuperAdmin)
 | Method | Path | Body | Returns |
 |---|---|---|---|

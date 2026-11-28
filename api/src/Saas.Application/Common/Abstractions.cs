@@ -56,6 +56,8 @@ public interface IAppDbContext
     DbSet<PlatformAdmin> PlatformAdmins { get; }
     DbSet<JobRun> JobRuns { get; }
     DbSet<AuthSession> AuthSessions { get; }
+    DbSet<EmailCampaign> EmailCampaigns { get; }
+    DbSet<EmailCampaignRecipient> EmailCampaignRecipients { get; }
 
     DbSet<Store> Stores { get; }
     DbSet<Category> Categories { get; }

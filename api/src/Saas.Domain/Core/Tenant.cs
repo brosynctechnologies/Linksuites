@@ -58,6 +58,12 @@ public class AppUser : IdentityUser<Guid>
     /// <summary>Admin console sign-in failures, counted apart from customer sign-in so neither can lock the other out.</summary>
     public int ConsoleFailedCount { get; set; }
     public DateTimeOffset? ConsoleLockoutEnd { get; set; }
+
+    /// <summary>
+    /// Wave 4 (email campaigns): when the person unsubscribed from announcement emails. Only campaigns read it; sign-in, account, billing
+    /// and business emails (transactional) still go out.
+    /// </summary>
+    public DateTimeOffset? MarketingOptOutAt { get; set; }
 }
 
 [Audited]
