@@ -305,6 +305,9 @@ public static class SchoolEndpoints
         school.MapPost("/cbt/papers/{id:guid}/publish", (Guid id, CbtService s, CancellationToken ct) => s.PublishAsync(id, ct));
         school.MapPost("/cbt/papers/{id:guid}/release", (Guid id, CbtService s, CancellationToken ct) => s.ReleaseAsync(id, ct));
         school.MapPost("/cbt/attempts/{id:guid}/reopen", (Guid id, CbtService s, CancellationToken ct) => s.ReopenAsync(id, ct));
+        // Wave 4: written (theory) answers, marked one at a time by the subject teacher or leadership. The last mark writes a counted score.
+        school.MapGet("/cbt/papers/{id:guid}/theory", (Guid id, CbtService s, CancellationToken ct) => s.TheoryAsync(id, ct));
+        school.MapPut("/cbt/theory-answers/{id:guid}", (Guid id, MarkTheoryAnswerRequest r, CbtService s, CancellationToken ct) => s.MarkTheoryAsync(id, r, ct));
 
         // Play: a teacher or leadership writes word lists and brain teasers; a class-subject list needs a teacher of that class subject.
         // The bursar is refused before a class subject or a level is looked up. Leadership turns Play on or off for the school.
@@ -319,6 +322,15 @@ public static class SchoolEndpoints
         school.MapPut("/play/teasers/{id:guid}", (Guid id, SaveBrainTeaserRequest r, PlayService s, CancellationToken ct) => s.UpdateTeaserAsync(id, r, ct));
         school.MapPost("/play/teasers/{id:guid}/archive", (Guid id, PlayService s, CancellationToken ct) => s.SetTeaserArchivedAsync(id, true, ct));
         school.MapPost("/play/teasers/{id:guid}/unarchive", (Guid id, PlayService s, CancellationToken ct) => s.SetTeaserArchivedAsync(id, false, ct));
+        // Wave 4 nursery logins: the class teacher (or leadership) runs class device sign-in for a class without student logins.
+        school.MapGet("/classes/{id:guid}/device-sign-in", (Guid id, ClassDeviceService s, CancellationToken ct) => s.GetAsync(id, ct));
+        school.MapPut("/classes/{id:guid}/device-sign-in", (Guid id, SetClassDeviceSignInRequest r, ClassDeviceService s, CancellationToken ct) => s.SetEnabledAsync(id, r, ct));
+        school.MapPost("/classes/{id:guid}/device-link", (Guid id, ClassDeviceService s, CancellationToken ct) => s.CreateLinkAsync(id, ct));
+        school.MapPost("/class-devices/{id:guid}/end", (Guid id, ClassDeviceService s, CancellationToken ct) => s.EndDeviceAsync(id, ct));
+        school.MapPut("/students/{id:guid}/picture-code", (Guid id, SetPictureCodeRequest r, ClassDeviceService s, CancellationToken ct) => s.SetCodeAsync(id, r, ct));
+        // Wave 4 Play high scores: the class teacher or leadership sees and resets a class's.
+        school.MapGet("/classes/{id:guid}/play-scores", (Guid id, PlayGameService s, CancellationToken ct) => s.ClassScoresAsync(id, ct));
+        school.MapPost("/classes/{id:guid}/play-scores/reset", (Guid id, PlayGameService s, CancellationToken ct) => s.ResetAsync(id, ct));
         school.MapGet("/settings/play", (PlayService s, CancellationToken ct) => s.GetSettingsAsync(ct)).RequireAuthorization(admin);
         school.MapPut("/settings/play", (PlaySettingsRequest r, PlayService s, CancellationToken ct) => s.SetEnabledAsync(r, ct)).RequireAuthorization(admin);
         app.MapGet("/api/school/assignment-files/{id:guid}/{expires:long}/{signature}", async (Guid id, long expires, string signature, AssignmentService s, HttpContext http, CancellationToken ct) =>

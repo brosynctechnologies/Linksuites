@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { api } from "@/lib/api";
 import { formatDay, formatStamp } from "@/lib/format";
@@ -20,7 +21,7 @@ import type {
   ExamPeriodViewDto,
   ExamSittingDto,
 } from "@/lib/types/academic";
-import { ApiErrorView, Badge, Button, EmptyState, ErrorBox, Input, Notice, PageHeader, PageLoader, RuledSheet, Select, cx, panelClass } from "@/components/ui";
+import { ApiErrorView, Badge, Button, EmptyState, ErrorBox, Input, Notice, PageHeader, PageLoader, RuledSheet, Select, buttonClass, cx, panelClass } from "@/components/ui";
 import { AcademicNoAccess, score, useReadOnly } from "../scores/academic-shared";
 import { SubjectTermBar, useSubjectTerm } from "../teaching-shared";
 import { BankList } from "../questions/bank-shared";
@@ -197,6 +198,11 @@ function PaperCard({
             {showAttempts ? "Hide attempts" : "Attempts"}
           </Button>
         )}
+        {paper.publishedAt && (
+          <Link href={`/app/cbt/mark/${paper.id}`} className={buttonClass("secondary")}>
+            Mark written answers
+          </Link>
+        )}
       </div>
       {showAttempts && <AttemptsPanel paperId={paper.id} readOnly={readOnly} />}
     </article>
@@ -324,9 +330,15 @@ function AttemptRow({ row, readOnly, onReopened }: { row: CbtRosterRowDto; readO
         <ul className="flex flex-wrap gap-1.5" aria-label={`${row.name}'s marks per question`}>
           {live.items.map((item) => (
             <li key={item.order}>
-              <Badge tone={item.marksAwarded && item.marksAwarded > 0 ? "pass" : "brick"}>
-                Q{item.order} {score(item.marksAwarded ?? 0)}/{score(item.marks)}
-              </Badge>
+              {item.kind === "Theory" && item.marksAwarded === null ? (
+                <Badge tone="neutral">
+                  Q{item.order} to mark /{score(item.marks)}
+                </Badge>
+              ) : (
+                <Badge tone={item.marksAwarded && item.marksAwarded > 0 ? "pass" : "brick"}>
+                  Q{item.order} {score(item.marksAwarded ?? 0)}/{score(item.marks)}
+                </Badge>
+              )}
             </li>
           ))}
         </ul>

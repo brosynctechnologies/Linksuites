@@ -9,6 +9,8 @@ import { useApi } from "@/lib/use-api";
 import type { LevelDto } from "@/lib/types";
 import type {
   BrainTeaserDto,
+  ClassPlayScoresDto,
+  PlayGame,
   PlaySettingsDto,
   PlaySettingsRequest,
   SaveBrainTeaserRequest,
@@ -17,7 +19,8 @@ import type {
 } from "@/lib/types/academic";
 import { ApiErrorView, Badge, Button, ErrorBox, Input, PageHeader, PageLoader, Select, Textarea, Toggle, cx, panelClass } from "@/components/ui";
 import { ImportDialog } from "@/components/import-dialog";
-import { AcademicNoAccess, useReadOnly } from "../scores/academic-shared";
+import { AcademicNoAccess, useAcademicClasses, useReadOnly } from "../scores/academic-shared";
+import { formatStamp } from "@/lib/format";
 
 const MAX_WORDS = 20;
 
@@ -47,6 +50,7 @@ export default function PlayPage() {
         subtitle="Word lists for the student word search, and brain teasers. Play never writes a score or appears on a report card."
       />
       {canManage && <PlaySetting />}
+      <ClassHighScores readOnly={readOnly} />
       {levels.error && <ApiErrorView error={levels.error} onRetry={levels.reload} />}
       {!levels.data && !levels.error && <PageLoader />}
       {levels.data && (
@@ -64,8 +68,8 @@ function PlaySetting() {
   const setting = useApi<PlaySettingsDto>("/api/school/settings/play");
   const save = useAction();
 
-  async function set(enabled: boolean) {
-    const body: PlaySettingsRequest = { enabled };
+  async function set(enabled: boolean, highScoresEnabled?: boolean) {
+    const body: PlaySettingsRequest = { enabled, highScoresEnabled };
     const res = await save.run(() => api<PlaySettingsDto>("/api/school/settings/play", { method: "PUT", body }));
     if (res.ok) setting.setData(res.data);
   }
@@ -86,8 +90,95 @@ function PlaySetting() {
           description="When it is off, students see “Play is turned off for this school.” in place of the games."
         />
       )}
+      {setting.data && (
+        <Toggle
+          checked={setting.data.highScoresEnabled}
+          disabled={save.busy || !setting.data.enabled}
+          onChange={(on) => set(setting.data!.enabled, on)}
+          label={setting.data.highScoresEnabled ? "Class high scores are on" : "Class high scores are off"}
+          description="Pupils see the top scores of their own class in each game, with first names only. Class teachers can reset them."
+        />
+      )}
       <ErrorBox error={save.error} />
     </section>
+  );
+}
+
+const GAME_NAMES: Record<PlayGame, string> = { SpellingBee: "Spelling bee", TimesTables: "Times-tables race", Matching: "Matching game" };
+
+/** A class's Play high scores, for its class teacher or the principal, with a reset. */
+function ClassHighScores({ readOnly }: { readOnly: boolean }) {
+  const academic = useAcademicClasses();
+  const [pick, setPick] = useState("");
+  const classes = academic.leadership ? academic.classes : academic.classes.filter((c) => academic.classTeacherOf.has(c.id));
+  const classId = classes.some((c) => c.id === pick) ? pick : (classes[0]?.id ?? "");
+  if (!academic.loaded || classes.length === 0) return null;
+  return (
+    <section className={cx(panelClass, "w-full min-w-0 space-y-3 p-4")} aria-labelledby="high-scores">
+      <h2 id="high-scores" className="font-semibold text-ink">
+        Class high scores
+      </h2>
+      <div className="w-full min-w-0 sm:w-64">
+        <Select label="Class" value={classId} onChange={(e) => setPick(e.target.value)}>
+          {classes.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </Select>
+      </div>
+      {classId && <ClassScores key={classId} classId={classId} readOnly={readOnly} />}
+    </section>
+  );
+}
+
+function ClassScores({ classId, readOnly }: { classId: string; readOnly: boolean }) {
+  const view = useApi<ClassPlayScoresDto>(`/api/school/classes/${classId}/play-scores`);
+  const reset = useAction();
+  if (view.error) return <ApiErrorView error={view.error} onRetry={view.reload} />;
+  if (!view.data) return <PageLoader />;
+  const data = view.data;
+
+  async function doReset() {
+    if (!window.confirm(`Start ${data.className}'s high scores again? Every game's table is cleared for the class.`)) return;
+    const res = await reset.run(() => api<ClassPlayScoresDto>(`/api/school/classes/${classId}/play-scores/reset`, { method: "POST" }));
+    if (res.ok) view.setData(res.data);
+  }
+
+  return (
+    <div className="min-w-0 space-y-3">
+      <p className="text-sm text-muted">
+        {data.enabled ? "Pupils of the class see these, first names only." : "Pupils don't see these: the principal hasn't turned class high scores on."}
+        {data.resetAt ? ` Counting since ${formatStamp(data.resetAt)}.` : ""}
+      </p>
+      <div className="grid w-full min-w-0 gap-3 sm:grid-cols-3">
+        {data.games.map((g) => (
+          <div key={g.game} className="min-w-0 rounded-control border border-rule p-3">
+            <h3 className="text-sm font-bold text-ink">{GAME_NAMES[g.game]}</h3>
+            {g.entries.length === 0 ? (
+              <p className="text-sm text-muted">No scores yet.</p>
+            ) : (
+              <ol className="mt-1 space-y-0.5 text-sm text-slate-800">
+                {g.entries.map((e) => (
+                  <li key={e.rank} className="tnum flex justify-between gap-2">
+                    <span className="min-w-0 truncate">
+                      {e.rank}. {e.firstName}
+                    </span>
+                    <span className="font-bold">{e.score}</span>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
+        ))}
+      </div>
+      <ErrorBox error={reset.error} />
+      {!readOnly && (
+        <Button variant="secondary" loading={reset.busy} onClick={doReset}>
+          Reset high scores
+        </Button>
+      )}
+    </div>
   );
 }
 

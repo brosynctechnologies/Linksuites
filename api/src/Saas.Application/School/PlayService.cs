@@ -10,10 +10,14 @@ public sealed record SaveBrainTeaserRequest(Guid? LevelId, string? Prompt, strin
 public sealed record BrainTeaserDto(Guid Id, Guid? LevelId, string Prompt, string Answer, bool Archived, Guid CreatedBy);
 public sealed record PlayTeaserDto(Guid Id, string Prompt);
 public sealed record WordSearchDto(string[][] Grid, IReadOnlyList<string> Words);
-public sealed record PlaySettingsRequest(bool Enabled);
-public sealed record PlaySettingsDto(bool Enabled);
+/// <param name="HighScoresEnabled">Wave 4: class high scores (first names only). Left out, it stays as it is.</param>
+public sealed record PlaySettingsRequest(bool Enabled, bool? HighScoresEnabled = null);
+public sealed record PlaySettingsDto(bool Enabled, bool HighScoresEnabled = false);
 
 public sealed class PlayOffException() : AppException(PlayService.Off, 404, "play_off");
+
+/// <summary>Where a pupil plays from: their class, level and stage this session.</summary>
+public sealed record PlayPlace(Guid StudentId, Guid ClassId, Guid LevelId, Stage Stage);
 
 /// <summary>
 /// The student Play area: a word search and brain teasers. A teacher, or leadership, writes word lists and teasers; a class-subject
@@ -166,7 +170,7 @@ public sealed class PlayService(IAppDbContext db, ITenantContext tenant, ICurren
     public async Task<PlaySettingsDto> GetSettingsAsync(CancellationToken ct)
     {
         if (!access.IsLeadership) throw new ForbiddenException("Only the principal can turn Play on or off.");
-        return new PlaySettingsDto(await db.SchoolProfiles.AsNoTracking().Select(p => p.PlayEnabled).FirstAsync(ct));
+        return await db.SchoolProfiles.AsNoTracking().Select(p => new PlaySettingsDto(p.PlayEnabled, p.PlayHighScoresEnabled)).FirstAsync(ct);
     }
 
     public async Task<PlaySettingsDto> SetEnabledAsync(PlaySettingsRequest r, CancellationToken ct)
@@ -174,17 +178,31 @@ public sealed class PlayService(IAppDbContext db, ITenantContext tenant, ICurren
         if (!access.IsLeadership) throw new ForbiddenException("Only the principal can turn Play on or off.");
         var profile = await db.SchoolProfiles.FirstAsync(ct);
         profile.PlayEnabled = r.Enabled;
+        if (r.HighScoresEnabled is { } highScores) profile.PlayHighScoresEnabled = highScores;
         await db.SaveChangesAsync(ct);
-        return new PlaySettingsDto(profile.PlayEnabled);
+        return new PlaySettingsDto(profile.PlayEnabled, profile.PlayHighScoresEnabled);
     }
 
     /// <summary>
     /// The class subject's list when it is a subject of the student's class, else the school's list (the student's level first),
     /// else the built-in list for the student's stage. Archived lists are skipped.
     /// </summary>
-    public async Task<WordSearchDto> WordSearchAsync(Guid? classSubjectId, CancellationToken ct)
+    public async Task<WordSearchDto> WordSearchAsync(Guid? classSubjectId, CancellationToken ct) =>
+        await WordSearchForAsync(await OpenAsync(ct), classSubjectId, ct);
+
+    /// <summary>The word search for a pupil already let in (a student, or a pupil on a class device).</summary>
+    internal async Task<WordSearchDto> WordSearchForAsync(PlayPlace place, Guid? classSubjectId, CancellationToken ct)
     {
-        var place = await OpenAsync(ct);
+        var words = await WordsForAsync(place, classSubjectId, ct);
+        return new WordSearchDto(WordSearch.Build(words, Random.Shared), words);
+    }
+
+    /// <summary>
+    /// The words a pupil plays with: the class subject's list when it is a subject of the pupil's class, else the school's list (the
+    /// pupil's level first), else the built-in list for the stage. Archived lists are skipped.
+    /// </summary>
+    internal async Task<List<string>> WordsForAsync(PlayPlace place, Guid? classSubjectId, CancellationToken ct)
+    {
         List<string>? words = null;
         if (classSubjectId is { } id && await db.ClassSubjects.AnyAsync(c => c.Id == id && c.ClassId == place.ClassId, ct))
             words = await db.WordLists.AsNoTracking().Where(w => w.ClassSubjectId == id && !w.Archived)
@@ -194,7 +212,7 @@ public sealed class PlayService(IAppDbContext db, ITenantContext tenant, ICurren
             .OrderByDescending(w => w.LevelId != null).ThenByDescending(w => w.CreatedAt).ThenByDescending(w => w.Id)
             .Select(w => w.Words).FirstOrDefaultAsync(ct);
         words ??= [.. BuiltInWords(place.Stage)];
-        return new WordSearchDto(WordSearch.Build(words, Random.Shared), words);
+        return words;
     }
 
     /// <summary>A random few unarchived teasers for every level or the student's level. The answer is never in the payload.</summary>
@@ -207,19 +225,27 @@ public sealed class PlayService(IAppDbContext db, ITenantContext tenant, ICurren
             .Select(t => new PlayTeaserDto(t.Id, t.Prompt)).ToListAsync(ct);
     }
 
-    private sealed record StudentPlace(Guid ClassId, Guid LevelId, Stage Stage);
-
-    private async Task<StudentPlace> OpenAsync(CancellationToken ct)
+    /// <summary>The signed-in student's place, once Play is on for the school; 404 "Your class" without a class this session.</summary>
+    internal async Task<PlayPlace> OpenAsync(CancellationToken ct)
     {
         var me = await students.RequireSelfAsync(ct);
-        if (!await db.SchoolProfiles.AsNoTracking().Select(p => p.PlayEnabled).FirstAsync(ct)) throw new PlayOffException();
-        var place = await (from e in db.Enrolments.AsNoTracking()
-                           where e.StudentId == me.StudentId && db.AcademicSessions.Any(s => s.Id == e.SessionId && s.IsCurrent)
-                           join c in db.SchoolClasses on e.ClassId equals c.Id
-                           join l in db.Levels on c.LevelId equals l.Id
-                           select new StudentPlace(c.Id, l.Id, l.Stage)).FirstOrDefaultAsync(ct);
-        return place ?? throw new NotFoundException("Your class");
+        await EnsureOnAsync(ct);
+        return await PlaceOfAsync(me.StudentId, ct) ?? throw new NotFoundException("Your class");
     }
+
+    /// <summary>404 <c>play_off</c> when the school has turned Play off. The tenant must already be set.</summary>
+    internal async Task EnsureOnAsync(CancellationToken ct)
+    {
+        if (!await db.SchoolProfiles.AsNoTracking().Select(p => p.PlayEnabled).FirstAsync(ct)) throw new PlayOffException();
+    }
+
+    /// <summary>The pupil's class, level and stage this session, or null.</summary>
+    internal async Task<PlayPlace?> PlaceOfAsync(Guid studentId, CancellationToken ct) =>
+        await (from e in db.Enrolments.AsNoTracking()
+               where e.StudentId == studentId && db.AcademicSessions.Any(s => s.Id == e.SessionId && s.IsCurrent)
+               join c in db.SchoolClasses on e.ClassId equals c.Id
+               join l in db.Levels on c.LevelId equals l.Id
+               select new PlayPlace(studentId, c.Id, l.Id, l.Stage)).FirstOrDefaultAsync(ct);
 
     private async Task RequireLevelAsync(Guid? levelId, CancellationToken ct)
     {

@@ -12873,6 +12873,19 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("created_by");
 
+                    b.Property<string>("Guide")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("guide");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("Objective")
+                        .HasColumnName("kind");
+
                     b.Property<Guid?>("LevelId")
                         .HasColumnType("uuid")
                         .HasColumnName("level_id");
@@ -13108,6 +13121,11 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("AnswerText")
+                        .HasMaxLength(5000)
+                        .HasColumnType("character varying(5000)")
+                        .HasColumnName("answer_text");
+
                     b.Property<Guid>("AttemptId")
                         .HasColumnType("uuid")
                         .HasColumnName("attempt_id");
@@ -13127,6 +13145,22 @@ namespace Saas.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("Objective")
+                        .HasColumnName("kind");
+
+                    b.Property<DateTimeOffset?>("MarkedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("marked_at");
+
+                    b.Property<Guid?>("MarkedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("marked_by");
 
                     b.Property<decimal>("Marks")
                         .HasPrecision(6, 1)
@@ -13157,6 +13191,11 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)")
                         .HasColumnName("stem");
+
+                    b.Property<string>("TeacherComment")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("teacher_comment");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
@@ -13321,6 +13360,127 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_cbt_paper_picks_paper_id_bank_question_id");
 
                     b.ToTable("cbt_paper_picks", (string)null);
+                });
+
+            modelBuilder.Entity("Saas.Domain.School.ClassDevice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ClassId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("class_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("EndedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ended_at");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<string>("Label")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("label");
+
+                    b.Property<DateTimeOffset?>("LastSeenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_seen_at");
+
+                    b.Property<Guid>("RegisteredBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("registered_by");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("token_hash");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_class_devices");
+
+                    b.HasIndex("ClassId")
+                        .HasDatabaseName("ix_class_devices_class_id");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_class_devices_tenant_id");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_class_devices_token_hash");
+
+                    b.ToTable("class_devices", (string)null);
+                });
+
+            modelBuilder.Entity("Saas.Domain.School.ClassDeviceLink", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ClassId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("class_id");
+
+                    b.Property<string>("CodeHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("code_hash");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<DateTimeOffset?>("UsedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("used_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_class_device_links");
+
+                    b.HasIndex("ClassId")
+                        .HasDatabaseName("ix_class_device_links_class_id");
+
+                    b.HasIndex("CodeHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_class_device_links_code_hash");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_class_device_links_tenant_id");
+
+                    b.ToTable("class_device_links", (string)null);
                 });
 
             modelBuilder.Entity("Saas.Domain.School.ClassSubject", b =>
@@ -15240,6 +15400,190 @@ namespace Saas.Infrastructure.Persistence.Migrations
                     b.ToTable("payslips", (string)null);
                 });
 
+            modelBuilder.Entity("Saas.Domain.School.PlayRound", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ClassId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("class_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("FinishedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("finished_at");
+
+                    b.Property<string>("Game")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("game");
+
+                    b.Property<string>("Items")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("items");
+
+                    b.Property<int>("MaxScore")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_score");
+
+                    b.Property<int?>("Score")
+                        .HasColumnType("integer")
+                        .HasColumnName("score");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("student_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_play_rounds");
+
+                    b.HasIndex("StudentId")
+                        .HasDatabaseName("ix_play_rounds_student_id");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_play_rounds_tenant_id");
+
+                    b.HasIndex("ClassId", "Game", "FinishedAt")
+                        .HasDatabaseName("ix_play_rounds_class_id_game_finished_at");
+
+                    b.ToTable("play_rounds", (string)null);
+                });
+
+            modelBuilder.Entity("Saas.Domain.School.PupilSession", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("device_id");
+
+                    b.Property<DateTimeOffset?>("EndedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ended_at");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("student_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("token_hash");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_pupil_sessions");
+
+                    b.HasIndex("DeviceId")
+                        .HasDatabaseName("ix_pupil_sessions_device_id");
+
+                    b.HasIndex("StudentId")
+                        .HasDatabaseName("ix_pupil_sessions_student_id");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_pupil_sessions_tenant_id");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_pupil_sessions_token_hash");
+
+                    b.ToTable("pupil_sessions", (string)null);
+                });
+
+            modelBuilder.Entity("Saas.Domain.School.PupilSignInCode", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("CodeHash")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("code_hash");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<int>("FailedCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("failed_count");
+
+                    b.Property<DateTimeOffset?>("LockedUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("locked_until");
+
+                    b.Property<DateTimeOffset>("SetAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("set_at");
+
+                    b.Property<Guid>("SetBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("set_by");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("student_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_pupil_sign_in_codes");
+
+                    b.HasIndex("StudentId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_pupil_sign_in_codes_student_id");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_pupil_sign_in_codes_tenant_id");
+
+                    b.ToTable("pupil_sign_in_codes", (string)null);
+                });
+
             modelBuilder.Entity("Saas.Domain.School.ReportCardBundle", b =>
                 {
                     b.Property<Guid>("Id")
@@ -15417,6 +15761,10 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<bool>("DeviceSignInEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("device_sign_in_enabled");
+
                     b.Property<Guid>("LevelId")
                         .HasColumnType("uuid")
                         .HasColumnName("level_id");
@@ -15426,6 +15774,10 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasMaxLength(60)
                         .HasColumnType("character varying(60)")
                         .HasColumnName("name");
+
+                    b.Property<DateTimeOffset?>("PlayScoresResetAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("play_scores_reset_at");
 
                     b.Property<Guid>("SessionId")
                         .HasColumnType("uuid")
@@ -15583,6 +15935,10 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasDefaultValue(true)
                         .HasColumnName("play_enabled");
+
+                    b.Property<bool>("PlayHighScoresEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("play_high_scores_enabled");
 
                     b.Property<DateTimeOffset?>("PreviousKeyRetiredAt")
                         .HasColumnType("timestamp with time zone")
@@ -19659,6 +20015,40 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_cbt_paper_picks_tenants_tenant_id");
                 });
 
+            modelBuilder.Entity("Saas.Domain.School.ClassDevice", b =>
+                {
+                    b.HasOne("Saas.Domain.School.SchoolClass", null)
+                        .WithMany()
+                        .HasForeignKey("ClassId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_class_devices_school_classes_class_id");
+
+                    b.HasOne("Saas.Domain.Core.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_class_devices_tenants_tenant_id");
+                });
+
+            modelBuilder.Entity("Saas.Domain.School.ClassDeviceLink", b =>
+                {
+                    b.HasOne("Saas.Domain.School.SchoolClass", null)
+                        .WithMany()
+                        .HasForeignKey("ClassId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_class_device_links_school_classes_class_id");
+
+                    b.HasOne("Saas.Domain.Core.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_class_device_links_tenants_tenant_id");
+                });
+
             modelBuilder.Entity("Saas.Domain.School.ClassSubject", b =>
                 {
                     b.HasOne("Saas.Domain.School.SchoolClass", null)
@@ -20257,6 +20647,71 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_payslips_tenants_tenant_id");
+                });
+
+            modelBuilder.Entity("Saas.Domain.School.PlayRound", b =>
+                {
+                    b.HasOne("Saas.Domain.School.SchoolClass", null)
+                        .WithMany()
+                        .HasForeignKey("ClassId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_play_rounds_school_classes_class_id");
+
+                    b.HasOne("Saas.Domain.School.Student", null)
+                        .WithMany()
+                        .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_play_rounds_students_student_id");
+
+                    b.HasOne("Saas.Domain.Core.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_play_rounds_tenants_tenant_id");
+                });
+
+            modelBuilder.Entity("Saas.Domain.School.PupilSession", b =>
+                {
+                    b.HasOne("Saas.Domain.School.ClassDevice", null)
+                        .WithMany()
+                        .HasForeignKey("DeviceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_pupil_sessions_class_devices_device_id");
+
+                    b.HasOne("Saas.Domain.School.Student", null)
+                        .WithMany()
+                        .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_pupil_sessions_students_student_id");
+
+                    b.HasOne("Saas.Domain.Core.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_pupil_sessions_tenants_tenant_id");
+                });
+
+            modelBuilder.Entity("Saas.Domain.School.PupilSignInCode", b =>
+                {
+                    b.HasOne("Saas.Domain.School.Student", null)
+                        .WithMany()
+                        .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_pupil_sign_in_codes_students_student_id");
+
+                    b.HasOne("Saas.Domain.Core.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_pupil_sign_in_codes_tenants_tenant_id");
                 });
 
             modelBuilder.Entity("Saas.Domain.School.ReportCardBundle", b =>

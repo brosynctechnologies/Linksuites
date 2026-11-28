@@ -156,6 +156,11 @@ public interface IAppDbContext
     DbSet<CbtAttemptItem> CbtAttemptItems { get; }
     DbSet<WordList> WordLists { get; }
     DbSet<BrainTeaser> BrainTeasers { get; }
+    DbSet<PupilSignInCode> PupilSignInCodes { get; }
+    DbSet<ClassDeviceLink> ClassDeviceLinks { get; }
+    DbSet<ClassDevice> ClassDevices { get; }
+    DbSet<PupilSession> PupilSessions { get; }
+    DbSet<PlayRound> PlayRounds { get; }
     DbSet<TermResultLock> TermResultLocks { get; }
     DbSet<SubjectResult> SubjectResults { get; }
     DbSet<CommentBankEntry> CommentBankEntries { get; }

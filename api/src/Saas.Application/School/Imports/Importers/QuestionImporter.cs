@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Saas.Application.Common;
+using Saas.Domain.School;
 
 namespace Saas.Application.School.Imports.Importers;
 
@@ -19,6 +20,8 @@ public sealed class QuestionImporter(IAppDbContext db, CbtService cbt) : IImport
     public const string BadLetter = "Enter the letter of the correct option, from A to H.";
     public const string Gap = "Fill in the options from option_a with no gaps.";
     public const string Twice = "This question appears more than once in the file.";
+    public const string BadType = "Write objective or theory, or leave the type blank.";
+    public const string TheoryOptions = "A theory question has no options or correct letter. Leave them blank.";
 
     public string Kind => KindName;
     public string SheetName => Sheet;
@@ -39,6 +42,8 @@ public sealed class QuestionImporter(IAppDbContext db, CbtService cbt) : IImport
             i < 2 ? "An answer option. At least two are needed." : "Optional. Fill the options in order, with no gaps.")),
         new("correct", "correct", true, "The letter of the correct option, A to H."),
         new("marks", "marks", true, "More than 0 and up to 1000, with at most one decimal place, for example 2 or 1.5."),
+        new("type", "type", false, "Optional. objective (the default) or theory, for a written answer the teacher marks."),
+        new("guide", "guide", false, "Optional, theory only. A marking guide for the teacher, up to 2,000 characters."),
     ]);
 
     private static readonly string[] Notes =
@@ -50,6 +55,8 @@ public sealed class QuestionImporter(IAppDbContext db, CbtService cbt) : IImport
         "Options: fill option_a, option_b and onwards in order, up to option_h. Each option must be different.",
         "correct: the letter of the right option, for example B.",
         "marks: more than 0 and up to 1000, with at most one decimal place.",
+        "type: leave blank or write objective for a question with options; write theory for a written answer. A theory row leaves the options and correct blank.",
+        "guide: optional, theory only. What a good answer should say, shown to the teacher when marking.",
         "Every row is added to the bank as a new question. The same question twice in one file is an error.",
         "Up to 2,000 rows and 5 MB per file.",
     ];
@@ -95,6 +102,24 @@ public sealed class QuestionImporter(IAppDbContext db, CbtService cbt) : IImport
                 {
                     var key = Squash(levelText);
                     levelId = levels.FirstOrDefault(l => Squash(l.Name) == key)?.Id ?? throw BadRequestException.Field("level", LevelMissing);
+                }
+
+                var typeText = (cells.GetValueOrDefault("type") ?? "").Trim().ToLowerInvariant();
+                var kind = typeText switch
+                {
+                    "" or "objective" => QuestionKind.Objective,
+                    "theory" => QuestionKind.Theory,
+                    _ => throw BadRequestException.Field("type", BadType),
+                };
+                // Decimal point only, as for objective rows.
+                var rowMarks = decimal.TryParse(cells.GetValueOrDefault("marks"), MarksStyle, CultureInfo.InvariantCulture, out var rm) ? rm : 0;
+                if (kind == QuestionKind.Theory)
+                {
+                    if (OptionKeys.Any(k => (cells.GetValueOrDefault(k) ?? "").Length > 0) || (cells.GetValueOrDefault("correct") ?? "").Length > 0)
+                        throw BadRequestException.Field("options", TheoryOptions);
+                    var theory = CbtService.CheckQuestion(stem, [], -1, rowMarks, kind, cells.GetValueOrDefault("guide"));
+                    plan = new SaveBankQuestionRequest(subject.Id, levelId, theory.Stem, [], -1, theory.Marks, kind, theory.Guide);
+                    return (Row: row, Stem: stem, SubjectId: subjectId, Error: error, Plan: plan);
                 }
 
                 var filled = OptionKeys.Select(k => cells.GetValueOrDefault(k) ?? "").ToList();
