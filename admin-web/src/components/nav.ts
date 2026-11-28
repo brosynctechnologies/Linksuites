@@ -66,7 +66,10 @@ export const NAV: NavGroup[] = [
   },
   {
     label: "PropertyLink",
-    items: [{ href: "/property/partners", label: "Partners", icon: UsersIcon, area: "moderation" }],
+    items: [
+      { href: "/property/banners", label: "Banner ads", icon: CardIcon, area: "moderation" },
+      { href: "/property/partners", label: "Partners", icon: UsersIcon, area: "moderation" },
+    ],
   },
   {
     label: "Money",

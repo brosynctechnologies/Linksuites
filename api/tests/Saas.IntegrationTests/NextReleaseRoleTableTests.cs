@@ -94,6 +94,8 @@ public sealed partial class NextReleaseRoleTableTests(ApiFixture api)
         ["GET /api/admin/property/partners"] = [Mod],
         ["POST /api/admin/property/partners"] = [Mod],
         ["PUT /api/admin/property/partners/{id:guid}"] = [Mod],
+        ["GET /api/admin/property/banners"] = [Mod],
+        ["POST /api/admin/property/banners/{id:guid}/decision"] = [Mod],
 
         ["GET /api/platform/admins/"] = [],
         ["POST /api/platform/admins/"] = [],

@@ -117,14 +117,15 @@ public sealed class SalesGateways(PlanGateways gateways, PaymentSettings setting
 /// callbacks (or two job runs) can't drive the provider's API.
 /// </summary>
 public sealed class SalesPaymentChecks(IAppDbContext db, SalesGateways gateways, CourseCore courses, StayService stays, BoostService boosts, Sms.SmsService sms,
-    TimeProvider clock, ILogger<SalesPaymentChecks> logger, Saas.Application.Payouts.FinanceAlerts finance)
+    BannerService banners, TimeProvider clock, ILogger<SalesPaymentChecks> logger, Saas.Application.Payouts.FinanceAlerts finance)
 {
     /// <summary>How often a callback may ask the provider about one record.</summary>
     public static readonly TimeSpan CallbackCooldown = BillingService.StatusCooldown;
 
     public static bool IsSale(string reference) =>
         reference.StartsWith("crs_", StringComparison.Ordinal) || reference.StartsWith("stay_", StringComparison.Ordinal)
-        || reference.StartsWith("bst_", StringComparison.Ordinal) || reference.StartsWith("sms_", StringComparison.Ordinal);
+        || reference.StartsWith("bst_", StringComparison.Ordinal) || reference.StartsWith("sms_", StringComparison.Ordinal)
+        || reference.StartsWith("ban_", StringComparison.Ordinal);
 
     /// <summary>
     /// Asks the record's provider about <paramref name="reference"/> unless it was asked within <paramref name="cooldown"/>, and confirms it
@@ -188,6 +189,21 @@ public sealed class SalesPaymentChecks(IAppDbContext db, SalesGateways gateways,
             await sms.ConfirmAsync(reference, charge.AmountMinor, charge.Currency, ct);
             return true;
         }
+        if (reference.StartsWith("ban_", StringComparison.Ordinal))
+        {
+            // Wave 4 (4d): banner ads, checked like a stay: unpaid bookings, including ones cancelled before the payment arrived (confirming refunds those).
+            var row = await db.BannerBookings.IgnoreQueryFilters().AsNoTracking().Where(b => b.Reference == reference)
+                .Select(b => new { b.Provider, b.Status, b.PaidAt, b.RefundMinor, b.RecheckedAt }).FirstOrDefaultAsync(ct);
+            var open = row is not null && row.PaidAt == null && row.RefundMinor == 0
+                       && row.Status is Saas.Domain.Property.BannerStatus.Pending or Saas.Domain.Property.BannerStatus.Cancelled;
+            if (!open || row!.RecheckedAt > asked) return Unknown(row is null, reference);
+            var previous = row.RecheckedAt;
+            if (await db.BannerBookings.IgnoreQueryFilters().Where(b => b.Reference == reference && b.RecheckedAt == previous)
+                    .ExecuteUpdateAsync(s => s.SetProperty(b => b.RecheckedAt, (DateTimeOffset?)now), ct) == 0) return false;
+            if (await gateways.PaidAsync(row.Provider, reference, ct) is not { } charge) return false;
+            await banners.ConfirmAsync(reference, charge.AmountMinor, charge.Currency, ct);
+            return true;
+        }
         return Unknown(true, reference);
     }
 
@@ -242,6 +258,27 @@ public sealed class SalesPaymentChecks(IAppDbContext db, SalesGateways gateways,
             else if (row.RefundAlertedAt is null && (state == RefundState.Failed || now - row.RefundPendingSince!.Value >= RefundDecideWithin)
                      && await stays.Where(s => s.RefundAlertedAt == null).ExecuteUpdateAsync(s => s.SetProperty(x => x.RefundAlertedAt, (DateTimeOffset?)now), ct) == 1)
                 await AlertUnconfirmedAsync("Short-let stay", row.TenantId, reference, row.Provider, row.RefundMinor, row.Currency, state, ct);
+            return state;
+        }
+        if (reference.StartsWith("ban_", StringComparison.Ordinal))
+        {
+            var row = await db.BannerBookings.IgnoreQueryFilters().AsNoTracking().Where(b => b.Reference == reference && b.RefundPendingSince != null)
+                .Select(b => new { b.TenantId, b.Provider, b.RefundAttempts, b.RefundPendingSince, b.RefundAlertedAt, b.RecheckedAt, b.RefundMinor, b.Currency })
+                .FirstOrDefaultAsync(ct);
+            if (row is null || row.RecheckedAt > asked) return null;
+            var previous = row.RecheckedAt;
+            if (await db.BannerBookings.IgnoreQueryFilters().Where(b => b.Reference == reference && b.RecheckedAt == previous)
+                    .ExecuteUpdateAsync(s => s.SetProperty(b => b.RecheckedAt, (DateTimeOffset?)now), ct) == 0) return null;
+            var state = await gateways.RefundStatusAsync(row.Provider, reference, Math.Max(1, row.RefundAttempts), ct);
+            var bookings = db.BannerBookings.IgnoreQueryFilters().Where(b => b.Reference == reference && b.RefundPendingSince != null);
+            if (state == RefundState.Refunded)
+            {
+                await bookings.ExecuteUpdateAsync(s => s.SetProperty(b => b.RefundPendingSince, (DateTimeOffset?)null), ct);
+                logger.LogInformation("Refund of {Reference} confirmed by {Provider}", reference, row.Provider);
+            }
+            else if (row.RefundAlertedAt is null && (state == RefundState.Failed || now - row.RefundPendingSince!.Value >= RefundDecideWithin)
+                     && await bookings.Where(b => b.RefundAlertedAt == null).ExecuteUpdateAsync(s => s.SetProperty(b => b.RefundAlertedAt, (DateTimeOffset?)now), ct) == 1)
+                await AlertUnconfirmedAsync("Banner ad", row.TenantId, reference, row.Provider, row.RefundMinor, row.Currency, state, ct);
             return state;
         }
         // Wave 4: a plan payment Finance refunded from the admin console.
@@ -321,6 +358,10 @@ public sealed class SalesPaymentJobs(IServiceScopeFactory scopes, TimeProvider c
                 .Where(p => p.Status == Saas.Domain.Core.SmsPurchaseStatus.Pending && p.CreatedAt <= newest && p.CreatedAt > oldest
                             && (p.RecheckedAt == null || p.RecheckedAt <= lastAsked))
                 .OrderBy(p => p.CreatedAt).Take(BatchSize).Select(p => p.Reference).ToListAsync(ct));
+            due.AddRange(await db.BannerBookings.IgnoreQueryFilters().AsNoTracking()
+                .Where(b => b.PaidAt == null && b.RefundMinor == 0 && (b.Status == Saas.Domain.Property.BannerStatus.Pending || b.Status == Saas.Domain.Property.BannerStatus.Cancelled)
+                            && b.CreatedAt <= newest && b.CreatedAt > oldest && (b.RecheckedAt == null || b.RecheckedAt <= lastAsked))
+                .OrderBy(b => b.CreatedAt).Take(BatchSize).Select(b => b.Reference).ToListAsync(ct));
         }
         var paid = 0;
         var started = clock.GetTimestamp();
@@ -362,6 +403,9 @@ public sealed class SalesPaymentJobs(IServiceScopeFactory scopes, TimeProvider c
             due.AddRange(await db.Stays.IgnoreQueryFilters().AsNoTracking()
                 .Where(s => s.RefundPendingSince != null && (s.RecheckedAt == null || s.RecheckedAt <= lastAsked))
                 .OrderBy(s => s.RefundPendingSince).Take(BatchSize).Select(s => s.Reference).ToListAsync(ct));
+            due.AddRange(await db.BannerBookings.IgnoreQueryFilters().AsNoTracking()
+                .Where(b => b.RefundPendingSince != null && (b.RecheckedAt == null || b.RecheckedAt <= lastAsked))
+                .OrderBy(b => b.RefundPendingSince).Take(BatchSize).Select(b => b.Reference).ToListAsync(ct));
             due.AddRange(await db.Payments.IgnoreQueryFilters().AsNoTracking()
                 .Where(p => p.RefundPendingSince != null && (p.RecheckedAt == null || p.RecheckedAt <= lastAsked))
                 .OrderBy(p => p.RefundPendingSince).Take(BatchSize).Select(p => p.ProviderRef).ToListAsync(ct));

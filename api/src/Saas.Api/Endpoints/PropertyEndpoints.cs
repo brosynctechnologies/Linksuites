@@ -56,6 +56,13 @@ public static class PropertyEndpoints
             await s.SendProjectAsync(id, r, ct);
             return Results.NoContent();
         }).Validate<EnquiryRequest>().RequireRateLimiting(RateLimits.PublicWrite);
+        // Wave 4 (4d): live banner ads for a search or city page, and their impression and click counters (counts only).
+        pub.MapGet("/ads", (string? page, string? location, BannerService s, CancellationToken ct) => s.LiveAsync(page, location, ct));
+        pub.MapPost("/ads/{id:guid}/events", async (Guid id, AdEventRequest r, BannerService s, CancellationToken ct) =>
+        {
+            await s.RecordAsync(id, r, ct);
+            return Results.NoContent();
+        }).RequireRateLimiting(RateLimits.AdEvent);
         pub.MapGet("/listings/{id:guid}/inspection-times", (Guid id, InspectionService s, CancellationToken ct) => s.TimesAsync(id, ct));
 
         // Signed-in seekers (any account).
@@ -207,6 +214,19 @@ public static class PropertyEndpoints
         money.MapGet("/boosts", (BoostService s, CancellationToken ct) => s.ListAsync(ct));
         money.MapPost("/listings/{id:guid}/boosts", (Guid id, BuyBoostRequest r, BoostService s, CancellationToken ct) => s.BuyAsync(id, r, ct));
         money.MapPost("/boosts/{id:guid}/verify", (Guid id, VerifyBoostRequest r, BoostService s, CancellationToken ct) => s.VerifyAsync(id, r, ct));
+        // Wave 4 (4d): banner ads, booked by the week and paid like a boost; a moderator approves them before they show.
+        money.MapGet("/banner-options", (BannerService s, CancellationToken ct) => s.OptionsAsync(ct));
+        money.MapGet("/banner-slots/{code}/weeks", (string code, string? city, BannerService s, CancellationToken ct) => s.AvailabilityAsync(code, city, ct));
+        money.MapPost("/banner-images", (IFormFile file, [Microsoft.AspNetCore.Mvc.FromForm] string? slot, BannerService s, CancellationToken ct) =>
+                s.UploadImageAsync(slot, file.ToUpload(), ct))
+            .DisableAntiforgery().WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(16 * 1024 * 1024));
+        money.MapGet("/banner-images/{id:guid}", (Guid id, BannerService s, CancellationToken ct) => s.ImageAsync(id, ct));
+        money.MapGet("/banners", (BannerService s, CancellationToken ct) => s.ListAsync(ct));
+        money.MapPost("/banners", (BookBannerRequest r, BannerService s, CancellationToken ct) => s.BookAsync(r, ct));
+        money.MapGet("/banners/{id:guid}", (Guid id, BannerService s, CancellationToken ct) => s.GetAsync(id, ct));
+        money.MapPost("/banners/{id:guid}/verify", (Guid id, VerifyBannerRequest r, BannerService s, CancellationToken ct) => s.VerifyAsync(id, r, ct));
+        money.MapPut("/banners/{id:guid}/creative", (Guid id, BannerCreativeRequest r, BannerService s, CancellationToken ct) => s.UpdateCreativeAsync(id, r, ct));
+        money.MapPost("/banners/{id:guid}/cancel", (Guid id, BannerService s, CancellationToken ct) => s.CancelAsync(id, ct));
         // Earnings, payouts and the bank account are for Owner and Admin; Staff and Accountant can't read them.
         money.MapGet("/earnings", (HostStayService s, CancellationToken ct) => s.EarningsAsync(ct)).RequireAuthorization(Policies.Admin);
         money.MapGet("/payouts", (Saas.Application.Payouts.PayoutService s, CancellationToken ct) => s.ListAsync(ct)).RequireAuthorization(Policies.Admin);
@@ -270,6 +290,12 @@ public static class PropertyEndpoints
         admin.MapGet("/partners", (PartnerAdminService s, CancellationToken ct) => s.ListAsync(ct));
         admin.MapPost("/partners", (SavePartnerRequest r, PartnerAdminService s, CancellationToken ct) => s.SaveAsync(null, r, ct));
         admin.MapPut("/partners/{id:guid}", (Guid id, SavePartnerRequest r, PartnerAdminService s, CancellationToken ct) => s.SaveAsync(id, r, ct));
+        admin.MapGet("/banners", (string? status, BannerAdminService s, CancellationToken ct) => s.ListAsync(status, ct));
+        admin.MapPost("/banners/{id:guid}/decision", async (Guid id, BannerDecisionRequest r, BannerAdminService s, CancellationToken ct) =>
+        {
+            await s.DecideAsync(id, r, ct);
+            return Results.NoContent();
+        });
         admin.MapGet("/locations", (PropertyAdminService s, CancellationToken ct) => s.LocationsAsync(ct));
         admin.MapPost("/locations", (SaveLocationRequest r, PropertyAdminService s, CancellationToken ct) => s.SaveLocationAsync(null, r, ct));
         admin.MapPut("/locations/{id:guid}", (Guid id, SaveLocationRequest r, PropertyAdminService s, CancellationToken ct) => s.SaveLocationAsync(id, r, ct));

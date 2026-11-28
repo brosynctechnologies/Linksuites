@@ -45,8 +45,145 @@ public sealed class PhotoProcessor(IServiceScopeFactory scopes, ILogger<PhotoPro
         return stream is not null;
     }
 
-    /// <summary>Processes one waiting photo: a listing photo first, else a project's progress photo. False when none is waiting.</summary>
-    public async Task<bool> ProcessNextAsync(CancellationToken ct) => await ProcessNextListingAsync(ct) || await ProcessNextProjectAsync(ct);
+    /// <summary>
+    /// Processes one waiting image: a listing photo first, else a project's progress photo, a banner or a guide image. False when none is waiting.
+    /// </summary>
+    public async Task<bool> ProcessNextAsync(CancellationToken ct) =>
+        await ProcessNextListingAsync(ct) || await ProcessNextProjectAsync(ct) || await ProcessNextBannerAsync(ct) || await ProcessNextArticleImageAsync(ct);
+
+    /// <summary>
+    /// Wave 4 (4d): a banner image, cut to its slot's exact size (WebP, no watermark). An image whose shape is more than 5% off the slot's, or
+    /// narrower than half the slot, fails with a message naming the size needed. The original is deleted either way.
+    /// </summary>
+    private async Task<bool> ProcessNextBannerAsync(CancellationToken ct)
+    {
+        using var scope = scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var now = DateTimeOffset.UtcNow;
+        var staleBefore = now - Stale;
+        var candidate = await db.BannerImages.IgnoreQueryFilters().AsNoTracking()
+            .Where(m => m.Status == MediaStatus.Processing && (m.ClaimedAt == null || m.ClaimedAt < staleBefore))
+            .OrderBy(m => m.CreatedAt).Select(m => new { m.Id, m.TenantId }).FirstOrDefaultAsync(ct);
+        if (candidate is null) return false;
+        if (await db.BannerImages.IgnoreQueryFilters()
+                .Where(m => m.Id == candidate.Id && m.Status == MediaStatus.Processing && (m.ClaimedAt == null || m.ClaimedAt < staleBefore))
+                .ExecuteUpdateAsync(s => s.SetProperty(m => m.ClaimedAt, now), ct) == 0) return true;
+        scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(candidate.TenantId);
+        var image = await db.BannerImages.FirstAsync(m => m.Id == candidate.Id, ct);
+        var storage = scope.ServiceProvider.GetRequiredService<IFileStorage>();
+        var slot = BannerRules.Slot(image.SlotCode);
+        if (image.Url is null || await ExistsAsync(storage, image.OriginalKey, ct))
+        {
+            try
+            {
+                await using var original = await storage.OpenReadAsync(image.OriginalKey, ct) ?? throw new InvalidOperationException("The upload is missing.");
+                using var bitmap = DecodeUpright(original) ?? throw new InvalidOperationException("Not a readable image.");
+                if (slot is null) throw new InvalidOperationException("Unknown slot.");
+                var wanted = (double)slot.Width / slot.Height;
+                var actual = (double)bitmap.Width / bitmap.Height;
+                if (Math.Abs(actual / wanted - 1) > BannerRules.AspectTolerance || bitmap.Width < slot.Width / 2)
+                    throw new BannerSizeException($"This image is {bitmap.Width}×{bitmap.Height}. The {slot.Name.ToLowerInvariant()} needs {slot.Width}×{slot.Height} " +
+                                                  $"(the same shape, at least {slot.Width / 2} wide).");
+                using var fitted = CoverResize(bitmap, slot.Width, slot.Height);
+                using var fittedImage = SKImage.FromBitmap(fitted);
+                using var encoded = fittedImage.Encode(SKEncodedImageFormat.Webp, 85);
+                await using var stream = encoded.AsStream();
+                image.Url = await storage.SaveAsync(BannerService.SizeKey(image), stream, "image/webp", ct);
+                (image.Width, image.Height) = (slot.Width, slot.Height);
+                image.Status = MediaStatus.Ready;
+                image.Error = null;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning(ex, "Banner image {Id} failed to process", image.Id);
+                image.Status = MediaStatus.Failed;
+                image.Error = ex switch
+                {
+                    BannerSizeException size => size.Message,
+                    PhotoTooLargeException => "This image is too large (over 50 megapixels). Export it smaller and upload it again.",
+                    _ => "We couldn't read this image. Upload it again as a JPEG or PNG.",
+                };
+            }
+        }
+        else image.Status = MediaStatus.Ready;
+        try { await storage.DeleteAsync(image.OriginalKey, ct); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Banner image {Id}: couldn't delete the original", image.Id);
+        }
+        await db.SaveChangesAsync(ct);
+        return true;
+    }
+
+    private sealed class BannerSizeException(string message) : Exception(message);
+
+    /// <summary>Wave 4 (4d): a guide image (cover or inline), resized to the card and full widths as WebP, no watermark; the original is deleted.</summary>
+    private async Task<bool> ProcessNextArticleImageAsync(CancellationToken ct)
+    {
+        using var scope = scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var now = DateTimeOffset.UtcNow;
+        var staleBefore = now - Stale;
+        var id = await db.ArticleImages.AsNoTracking()
+            .Where(m => m.Status == MediaStatus.Processing && (m.ClaimedAt == null || m.ClaimedAt < staleBefore))
+            .OrderBy(m => m.CreatedAt).Select(m => (Guid?)m.Id).FirstOrDefaultAsync(ct);
+        if (id is null) return false;
+        if (await db.ArticleImages.Where(m => m.Id == id && m.Status == MediaStatus.Processing && (m.ClaimedAt == null || m.ClaimedAt < staleBefore))
+                .ExecuteUpdateAsync(s => s.SetProperty(m => m.ClaimedAt, now), ct) == 0) return true;
+        var image = await db.ArticleImages.FirstAsync(m => m.Id == id, ct);
+        var storage = scope.ServiceProvider.GetRequiredService<IFileStorage>();
+        if (image.Url is null || image.CardUrl is null || await ExistsAsync(storage, image.OriginalKey, ct))
+        {
+            try
+            {
+                await using var original = await storage.OpenReadAsync(image.OriginalKey, ct) ?? throw new InvalidOperationException("The upload is missing.");
+                using var bitmap = DecodeUpright(original) ?? throw new InvalidOperationException("Not a readable image.");
+                (image.Width, image.Height) = (bitmap.Width, bitmap.Height);
+                foreach (var width in new[] { PhotoSizes.Card, PhotoSizes.Full })
+                {
+                    using var resized = Resize(bitmap, width);
+                    using var resizedImage = SKImage.FromBitmap(resized);
+                    using var encoded = resizedImage.Encode(SKEncodedImageFormat.Webp, 82);
+                    await using var stream = encoded.AsStream();
+                    var url = await storage.SaveAsync($"guides/{image.Id:N}-{width}.webp", stream, "image/webp", ct);
+                    if (width == PhotoSizes.Card) image.CardUrl = url;
+                    else image.Url = url;
+                }
+                image.Status = MediaStatus.Ready;
+                image.Error = null;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning(ex, "Guide image {Id} failed to process", image.Id);
+                image.Status = MediaStatus.Failed;
+                image.Error = ex is PhotoTooLargeException
+                    ? "This image is too large (over 50 megapixels). Export it smaller and upload it again."
+                    : "We couldn't read this image. Upload it again as a JPEG or PNG.";
+            }
+        }
+        else image.Status = MediaStatus.Ready;
+        try { await storage.DeleteAsync(image.OriginalKey, ct); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Guide image {Id}: couldn't delete the original", image.Id);
+        }
+        await db.SaveChangesAsync(ct);
+        return true;
+    }
+
+    /// <summary>Scales to cover <paramref name="width"/>×<paramref name="height"/> and crops the overflow evenly from both sides.</summary>
+    private static SKBitmap CoverResize(SKBitmap source, int width, int height)
+    {
+        var scale = Math.Max((float)width / source.Width, (float)height / source.Height);
+        var w = source.Width * scale;
+        var h = source.Height * scale;
+        var result = new SKBitmap(width, height);
+        using var canvas = new SKCanvas(result);
+        using var image = SKImage.FromBitmap(source);
+        canvas.DrawImage(image, new SKRect((width - w) / 2, (height - h) / 2, (width + w) / 2, (height + h) / 2),
+            new SKSamplingOptions(SKCubicResampler.Mitchell));
+        return result;
+    }
 
     /// <summary>
     /// A developer project's progress photo: the same sizes and watermark as listing photos, and the original is deleted the same way.

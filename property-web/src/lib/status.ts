@@ -52,6 +52,15 @@ export const BOOST_STATUS: Map = {
   Expired: { label: "Ended", tone: "neutral" },
 };
 
+export const BANNER_STATUS: Map = {
+  Pending: { label: "Awaiting payment", tone: "ochre" },
+  Expired: { label: "Hold expired", tone: "neutral" },
+  InReview: { label: "Paid, in review", tone: "ochre" },
+  Approved: { label: "Approved", tone: "seal" },
+  Rejected: { label: "Rejected, refunded", tone: "brick" },
+  Cancelled: { label: "Cancelled", tone: "neutral" },
+};
+
 export const PAYOUT_STATUS: Map = {
   Requested: { label: "Requested", tone: "ochre" },
   Processing: { label: "Sending", tone: "ochre" },

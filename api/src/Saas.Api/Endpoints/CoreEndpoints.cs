@@ -130,7 +130,7 @@ public static class CoreEndpoints
         }).AllowAnonymous().RequireRateLimiting(RateLimits.ClientError).WithTags("Errors")
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(Saas.Application.Platform.ErrorRules.MaxClientReportBytes));
 
-        // OPay's callback for plan payments, course orders (crs_), stays (stay_) and boosts (bst_). Only the reference is read: the record's
+        // OPay's callback for plan payments, course orders (crs_), stays (stay_), boosts (bst_), SMS credit (sms_) and banner ads (ban_). Only the reference is read: the record's
         // own provider is then asked for the status, so the body's status and signature are never trusted. Always 200 (unknown or
         // unreadable bodies are logged), so OPay doesn't retry what can't succeed.
         app.MapPost("/api/webhooks/opay", async (HttpRequest request, ILogger<BillingService> logger, CancellationToken ct) =>
@@ -183,6 +183,9 @@ public static class CoreEndpoints
                         .ConfirmOrderAsync(charge.Reference, charge.AmountMinor, charge.Currency, ct);
                 else if (charge.Reference.StartsWith("bst_", StringComparison.Ordinal))
                     await request.HttpContext.RequestServices.GetRequiredService<Saas.Application.Property.BoostService>()
+                        .ConfirmAsync(charge.Reference, charge.AmountMinor, charge.Currency, ct);
+                else if (charge.Reference.StartsWith("ban_", StringComparison.Ordinal))
+                    await request.HttpContext.RequestServices.GetRequiredService<Saas.Application.Property.BannerService>()
                         .ConfirmAsync(charge.Reference, charge.AmountMinor, charge.Currency, ct);
                 else if (charge.Reference.StartsWith("sms_", StringComparison.Ordinal))
                     await request.HttpContext.RequestServices.GetRequiredService<Saas.Application.Sms.SmsService>()
@@ -245,6 +248,8 @@ public static class RateLimits
     public const string ImportPreview = "import-preview";
     /// <summary>Browser error reports from the web apps: per IP (RateLimits:ClientErrorsPerMinute, default 10).</summary>
     public const string ClientError = "client-error";
+    /// <summary>Banner impressions and clicks: per IP, apart from other public writes so browsing never uses up the enquiry budget (RateLimits:AdEventsPerMinute, default 120).</summary>
+    public const string AdEvent = "ad-event";
 }
 
 public static class Policies

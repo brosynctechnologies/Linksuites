@@ -7,6 +7,7 @@ import { formatMoney } from "@/lib/money";
 import { serverGet } from "@/lib/server-api";
 import { shareMetadata } from "@/lib/site";
 import type { AreaGuideDto } from "@/lib/types";
+import { AdBanners } from "@/components/ad-banner";
 import { ListingGrid } from "@/components/listing-card";
 import { LoadProblem, SitePage } from "@/components/site-chrome";
 import { buttonClass, chipClass } from "@/components/styles";
@@ -79,6 +80,8 @@ async function Area({ slug }: { slug: string }) {
           Short-lets
         </Link>
       </div>
+
+      <AdBanners page="city" location={loc.slug} className="mt-6" />
 
       <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <section aria-labelledby="rent-h" className="rounded-panel border border-line bg-surface p-5">

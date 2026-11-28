@@ -363,6 +363,17 @@ public static class EmailTemplates
                 $"Our team will contact you to refund or settle the difference. Reference: {P("reference")}.\n\nYour plan page: {P("link")}"),
             "boost.payment_mismatch" => ($"Your boost payment for {P("listing")} didn't match",
                 $"We received {P("paid")} for a boost on {P("listing")}, but the boost costs {P("expected")}, so it isn't on yet. Our team will contact you to refund or settle the difference. Reference: {P("reference")}.\n\n{P("link")}"),
+            // Wave 4 (4d): banner ads.
+            "banner.approved" => ($"Your {P("banner")} is approved",
+                $"Your {P("banner")} was approved. It runs {P("dates")}, labelled as an ad, and you can follow its impressions and clicks in your studio: {P("link")}"),
+            "banner.rejected" => ($"Your {P("banner")} wasn't approved: {P("amount")} refunded",
+                $"Your {P("banner")} for {P("dates")} wasn't approved.\n\nWhy: {P("note")}\n\nWe've refunded {P("amount")} to the card or account you paid with; " +
+                $"refunds usually arrive within 5 to 10 working days. Reference: {P("reference")}.\n\nBook again with a new banner: {P("link")}"),
+            "banner.refunded" => ($"Refund on its way: {P("banner")}",
+                $"{P("reason")}, so we've refunded {P("amount")} for your {P("banner")} ({P("dates")}). Refunds usually arrive within 5 to 10 working days. " +
+                $"Reference: {P("reference")}.\n\n{P("link")}"),
+            "banner.payment_mismatch" => ($"Your banner payment didn't match",
+                $"We received {P("paid")} for your {P("banner")} ({P("dates")}), but it costs {P("expected")}, so it isn't booked yet. Our team will contact you to refund or settle the difference. Reference: {P("reference")}.\n\n{P("link")}"),
             "payments.mismatch" => ($"Payment mismatch: {P("kind")} {P("reference")}",
                 $"A {P("kind")} payment didn't match. Paid {P("paid")}, expected {P("expected")}, for {P("listing")}. Reference {P("reference")}. Check it in Paystack and refund or settle it."),
             "stay.cancelled" => ($"Stay cancelled: {P("listing")}, {P("dates")}",
