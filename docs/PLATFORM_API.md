@@ -188,16 +188,43 @@ Users routes are Support only, so they show emails and phones and search by them
 ### Money (Finance)
 | Method | Path | Returns |
 |---|---|---|
-| GET | `/api/platform/payments?product=&status=&from=&to=&page=&pageSize=` | `Paged<{ id, kind: Subscription\|Course\|Stay\|Boost, product, businessId, businessName, amountMinor, currency, status, reference, createdAt, paidAt, provider: paystack\|opay\|transfer }>` |
+| GET | `/api/platform/payments?product=&status=&from=&to=&page=&pageSize=` | `Paged<{ id, kind: Subscription\|Course\|Stay\|Boost, product, businessId, businessName, amountMinor, refundedMinor, collectedMinor, currency, status, reference, createdAt, paidAt, provider: paystack\|opay\|transfer, refundPending }>` |
 | GET | `/api/platform/payments.csv?product=&status=&from=&to=` | CSV file (fetch with the token, save as a blob) |
+| POST | `/api/platform/payments/{id}/refund` `{ amountMinor?, reason, plan: end\|prorate, note? }` | `{ paymentId, status, amountMinor, refundedMinor, currency, refundPending, planOutcome: ended\|shortened\|unchanged, planEndsAt }` (Wave 4 plan refunds, below) |
 
 Payments come from one SQL `UNION ALL` of four sources: course orders (amount > 0), paid stays, paid boosts and subscription payments
 (every status). Filters, newest-first ordering, the total count and paging all run in the database, so the list and the CSV are
 complete; there is no per-source cap. `pageSize` is 1-100 (default 50); `status` matches case-insensitively; `from`/`to` filter on
-`createdAt`. The CSV has columns `date,kind,product,business,amount,currency,status,reference` and covers the whole filtered range.
+`createdAt`. The CSV has columns `date,kind,product,business,amount,refunded,collected,currency,status,reference` and covers the whole filtered range.
 Every text cell is quoted, and a cell starting with `=`, `+`, `-`, `@`, tab or carriage return gets a leading `'`, so a spreadsheet
 opens it as text rather than running it as a formula. `provider` is the provider that took the payment (`paystack`, `opay`, or `transfer` for a plan bank transfer an admin confirms), for
 plan payments, course sales, stays and boosts alike (rows from before Wave 3 are `paystack`). A subscription payment's `status` can also be `Abandoned` (never confirmed within 24 hours).
+
+#### Plan refunds (Finance; Wave 4)
+
+A `Subscription` row with status `Succeeded` can be refunded **once**, in full (`amountMinor` omitted) or in part (1 kobo up to the
+payment), with a `reason` of 10-300 characters (emailed to the owner). Paystack and OPay payments go back through the provider that
+took them (Paystack's refund API, OPay's refund API with refund reference `{reference}_rf`, `_rf2`... per attempt). A **bank-transfer**
+payment (`provider: transfer`) calls no provider: Finance sends the money back from the company account and records it with a `note`
+of 10-300 characters (how and when; 400 `note` without it).
+
+- **Once only.** The payment is claimed with a conditional update (`Succeeded` → `Refunded`, attempt counted) before the provider is
+  called, so a double click or two admins refund once (the other gets 409). 409 too for a payment that isn't `Succeeded`; 404 for an
+  unknown id or a payment that isn't a plan payment.
+- **Money safety.** A definite refusal from the provider (or a provider not set up on this server) answers 503 and puts the payment back
+  to `Succeeded` (nothing else changes; a retry is a new attempt). No clear answer (timeout, 5xx) keeps it `Refunded` with
+  `refundPending: true`: the sales re-check (`SalesPaymentJobs`) asks the provider about the refund every 10 minutes until it confirms,
+  and emails Finance `refund.unconfirmed` (kind "Plan payment") once if it reports the refund failed or hasn't confirmed it within a day.
+  A refund is never reported as done without the provider taking it.
+- **The plan.** `plan: end` ends the paid subscription this payment bought now (`Cancelled`, the business is on the free plan).
+  `plan: prorate` keeps it until its end, shortened by the refunded share of one billing interval (a third of a monthly payment refunded
+  takes a third of a month off the end); a period that would end in the past ends now. When this payment paid the current period, the
+  subscription's price snapshot becomes what was kept (payment less refund), so MRR counts it. `unchanged` when that plan had already
+  ended or changed. The "plan ends soon" emails follow the new date.
+- **Records.** The payment keeps `refundedMinor`, `refundedAt`, `refundedByUserId`, `refundReason`, `refundNote`; the payments list shows
+  `refundedMinor` and `collectedMinor` = amount − refunded (a partial refund still collects the rest). Audit `plan.refund` (before/after:
+  status, period end, amount, reason, note, plan choice, pending). The business's owner gets `plan.refunded` (amount, reason, and whether
+  the plan ended or its new end date).
 
 #### Payment provider (Paystack or OPay): plans, course sales, stays and boosts
 

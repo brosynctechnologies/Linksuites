@@ -326,6 +326,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
         b.Entity<Payment>(e =>
         {
             e.HasIndex(p => p.ProviderRef).IsUnique();
+            e.HasIndex(p => p.RefundPendingSince).HasFilter("refund_pending_since IS NOT NULL");
+            e.Property(p => p.RefundReason).HasMaxLength(300);
+            e.Property(p => p.RefundNote).HasMaxLength(300);
             e.Property(p => p.Metadata).HasColumnType("jsonb").HasConversion(JsonConverter<Dictionary<string, string>>(), JsonComparer<Dictionary<string, string>>());
         });
         b.Entity<PlatformPaymentSettings>(e =>

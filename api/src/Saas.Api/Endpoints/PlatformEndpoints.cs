@@ -103,6 +103,9 @@ public static class PlatformEndpoints
         platform.MapGet("/payments.csv", async (string? product, string? status, DateTimeOffset? from, DateTimeOffset? to, PlatformMoneyService s, CancellationToken ct) =>
             Results.File(System.Text.Encoding.UTF8.GetBytes(await s.CsvAsync(product, status, from, to, ct)), "text/csv", "payments.csv"))
             .RequireAuthorization(Policies.PlatformFinance);
+        // Wave 4: refund a plan payment (in full or in part, once) through the provider that took it, or by hand for a bank transfer.
+        platform.MapPost("/payments/{id:guid}/refund", (Guid id, PlanRefundRequest r, PlatformRefundsService s, CancellationToken ct) => s.RefundAsync(id, r, ct))
+            .RequireAuthorization(Policies.PlatformFinance);
 
         // The online payment switch, plan provider and company bank details. Finance reads them; only a super admin changes where money goes.
         platform.MapGet("/payment-settings", (PlatformPaymentSettingsService s, CancellationToken ct) => s.GetAsync(ct))

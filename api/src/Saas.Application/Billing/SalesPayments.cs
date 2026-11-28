@@ -244,7 +244,25 @@ public sealed class SalesPaymentChecks(IAppDbContext db, SalesGateways gateways,
                 await AlertUnconfirmedAsync("Short-let stay", row.TenantId, reference, row.Provider, row.RefundMinor, row.Currency, state, ct);
             return state;
         }
-        return null;
+        // Wave 4: a plan payment Finance refunded from the admin console.
+        var plan = await db.Payments.IgnoreQueryFilters().AsNoTracking().Where(p => p.ProviderRef == reference && p.RefundPendingSince != null)
+            .Select(p => new { p.TenantId, p.Provider, p.RefundAttempts, p.RefundPendingSince, p.RefundAlertedAt, p.RecheckedAt, p.RefundedMinor, p.Currency })
+            .FirstOrDefaultAsync(ct);
+        if (plan is null || plan.RecheckedAt > asked) return null;
+        var asked0 = plan.RecheckedAt;
+        if (await db.Payments.IgnoreQueryFilters().Where(p => p.ProviderRef == reference && p.RecheckedAt == asked0)
+                .ExecuteUpdateAsync(s => s.SetProperty(p => p.RecheckedAt, (DateTimeOffset?)now), ct) == 0) return null;
+        var planState = await gateways.RefundStatusAsync(plan.Provider, reference, Math.Max(1, plan.RefundAttempts), ct);
+        var payments = db.Payments.IgnoreQueryFilters().Where(p => p.ProviderRef == reference && p.RefundPendingSince != null);
+        if (planState == RefundState.Refunded)
+        {
+            await payments.ExecuteUpdateAsync(s => s.SetProperty(p => p.RefundPendingSince, (DateTimeOffset?)null), ct);
+            logger.LogInformation("Refund of {Reference} confirmed by {Provider}", reference, plan.Provider);
+        }
+        else if (plan.RefundAlertedAt is null && (planState == RefundState.Failed || now - plan.RefundPendingSince!.Value >= RefundDecideWithin)
+                 && await payments.Where(p => p.RefundAlertedAt == null).ExecuteUpdateAsync(s => s.SetProperty(p => p.RefundAlertedAt, (DateTimeOffset?)now), ct) == 1)
+            await AlertUnconfirmedAsync("Plan payment", plan.TenantId, reference, plan.Provider, plan.RefundedMinor, plan.Currency, planState, ct);
+        return planState;
     }
 
     private async Task AlertUnconfirmedAsync(string kind, Guid tenantId, string reference, string provider, long amountMinor, string currency,
@@ -329,7 +347,7 @@ public sealed class SalesPaymentJobs(IServiceScopeFactory scopes, TimeProvider c
     }
 
     /// <summary>
-    /// Refunds the provider gave no clear answer to (course orders and stays with <c>RefundPendingSince</c>): each is asked about at most
+    /// Refunds the provider gave no clear answer to (course orders, stays and plan payments with <c>RefundPendingSince</c>): each is asked about at most
     /// every <see cref="PlanPaymentJobs.RecheckEvery"/>, in its own scope, until the provider confirms it (or Finance is told).
     /// </summary>
     private async Task ReconcileRefundsAsync(DateTimeOffset now, DateTimeOffset lastAsked, long started, CancellationToken ct)
@@ -344,6 +362,9 @@ public sealed class SalesPaymentJobs(IServiceScopeFactory scopes, TimeProvider c
             due.AddRange(await db.Stays.IgnoreQueryFilters().AsNoTracking()
                 .Where(s => s.RefundPendingSince != null && (s.RecheckedAt == null || s.RecheckedAt <= lastAsked))
                 .OrderBy(s => s.RefundPendingSince).Take(BatchSize).Select(s => s.Reference).ToListAsync(ct));
+            due.AddRange(await db.Payments.IgnoreQueryFilters().AsNoTracking()
+                .Where(p => p.RefundPendingSince != null && (p.RecheckedAt == null || p.RecheckedAt <= lastAsked))
+                .OrderBy(p => p.RefundPendingSince).Take(BatchSize).Select(p => p.ProviderRef).ToListAsync(ct));
         }
         foreach (var reference in due)
         {

@@ -5399,6 +5399,40 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("rechecked_at");
 
+                    b.Property<DateTimeOffset?>("RefundAlertedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("refund_alerted_at");
+
+                    b.Property<int>("RefundAttempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("refund_attempts");
+
+                    b.Property<string>("RefundNote")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("refund_note");
+
+                    b.Property<DateTimeOffset?>("RefundPendingSince")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("refund_pending_since");
+
+                    b.Property<string>("RefundReason")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("refund_reason");
+
+                    b.Property<DateTimeOffset?>("RefundedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("refunded_at");
+
+                    b.Property<Guid?>("RefundedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("refunded_by_user_id");
+
+                    b.Property<long>("RefundedMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("refunded_minor");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(30)
@@ -5419,6 +5453,10 @@ namespace Saas.Infrastructure.Persistence.Migrations
                     b.HasIndex("ProviderRef")
                         .IsUnique()
                         .HasDatabaseName("ix_payments_provider_ref");
+
+                    b.HasIndex("RefundPendingSince")
+                        .HasDatabaseName("ix_payments_refund_pending_since")
+                        .HasFilter("refund_pending_since IS NOT NULL");
 
                     b.HasIndex("TenantId")
                         .HasDatabaseName("ix_payments_tenant_id");

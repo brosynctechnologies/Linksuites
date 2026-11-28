@@ -239,6 +239,20 @@ export interface PaymentRow {
   paidAt: string | null;
   /** Who took the payment: a plan payment's own provider; course sales, stays and boosts are always Paystack. */
   provider: "paystack" | "opay" | (string & {});
+  /** The provider gave no clear answer to a refund; the re-check keeps asking it (Finance is emailed if it never confirms). */
+  refundPending: boolean;
+}
+
+/** POST /api/platform/payments/{id}/refund: what happened to the payment and the plan. */
+export interface PlanRefundResult {
+  paymentId: string;
+  status: string;
+  amountMinor: number;
+  refundedMinor: number;
+  currency: string;
+  refundPending: boolean;
+  planOutcome: "ended" | "shortened" | "unchanged";
+  planEndsAt: string | null;
 }
 
 /** Processing: Finance approved it and Paystack is sending it. Failed: the Paystack transfer failed or was reversed (money back to available). */
