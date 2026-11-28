@@ -97,6 +97,10 @@ services:
       Sms__SenderId: ${SMS_SENDER_ID:-LinkSuite}
       Sms__Channel: ${SMS_CHANNEL:-dnd}
       Sms__PriceMinor: ${SMS_PRICE_MINOR:-500}
+      # CareLink telemedicine (Wave 4): off until DAILY_ENABLED=true; needs DAILY_API_KEY (secret) and DAILY_DOMAIN (the Daily subdomain).
+      Daily__Enabled: ${DAILY_ENABLED:-false}
+      Daily__ApiKey: ${DAILY_API_KEY:-}
+      Daily__Domain: ${DAILY_DOMAIN:-}
       Paystack__SecretKey: ${PAYSTACK_SECRET_KEY:-}
       Billing__PlanProvider: ${BILLING_PROVIDER:-paystack}
       Opay__MerchantId: ${OPAY_MERCHANT_ID:-}

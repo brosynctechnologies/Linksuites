@@ -1,13 +1,14 @@
 "use client";
 
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { CalendarIcon, PlusIcon } from "@/components/icons";
 import { APPOINTMENT_STATUS, PortalError, StatusBadge, lagosClock, lagosDate } from "@/components/portal-parts";
-import { Button, Card, EmptyState, ErrorBox, Input, Modal, PageHeader, PageLoader, Select, cx } from "@/components/ui";
+import { Button, Card, EmptyState, ErrorBox, Input, Modal, PageHeader, PageLoader, Select, buttonClass, cx } from "@/components/ui";
 import { api } from "@/lib/api";
 import { lagosToday } from "@/lib/format";
 import { useAction } from "@/lib/mutate";
-import { LATE_CANCEL, usePatientApi, usePortal } from "@/lib/portal";
+import { LATE_CANCEL, portalHref, usePatientApi, usePortal } from "@/lib/portal";
 import { qs, useApi } from "@/lib/use-api";
 import type { DoctorDto, SlotDto } from "@/lib/types/clinical";
 import type { PortalAppointmentDto, PortalAppointmentsDto } from "@/lib/types/portal";
@@ -93,6 +94,7 @@ export default function PortalAppointmentsPage() {
         <BookDialog
           patientId={patient.id}
           reasonLabel={reasonLabel}
+          videoEnabled={!!list.data?.videoEnabled}
           onClose={() => setBooking(false)}
           onBooked={() => {
             setBooking(false);
@@ -128,6 +130,7 @@ export default function PortalAppointmentsPage() {
 }
 
 function AppointmentCard({ a, reasonLabel, onCancel, onMove }: { a: PortalAppointmentDto; reasonLabel: string; onCancel: () => void; onMove: () => void }) {
+  const { patient } = usePortal();
   const late = a.status === "Booked" && !a.canCancel;
   return (
     <Card>
@@ -140,6 +143,19 @@ function AppointmentCard({ a, reasonLabel, onCancel, onMove }: { a: PortalAppoin
         </div>
         <StatusBadge map={APPOINTMENT_STATUS} value={a.status} />
       </div>
+      {/* Wave 4: a video consultation, joined from here from 10 minutes before it starts. */}
+      {a.kind === "Video" && (
+        <div className="mt-3 space-y-2">
+          <p className="text-sm text-slate-700">A video consultation: join from this page on your phone or computer. Allow the camera and microphone.</p>
+          {a.canJoin ? (
+            <Link href={portalHref(`/portal/video/${a.id}`, patient?.id)} className={buttonClass("primary")}>
+              Join the video call
+            </Link>
+          ) : (
+            <p className="text-xs text-muted">The Join button appears 10 minutes before the start.</p>
+          )}
+        </div>
+      )}
       {a.reason && (
         <dl className="mt-3">
           <dt className="text-xs font-bold text-muted">{reasonLabel}</dt>
@@ -166,12 +182,14 @@ function BookDialog({
   patientId,
   reasonLabel,
   moving,
+  videoEnabled = false,
   onClose,
   onBooked,
 }: {
   patientId: string;
   reasonLabel: string;
   moving?: PortalAppointmentDto;
+  videoEnabled?: boolean;
   onClose: () => void;
   onBooked: () => void;
 }) {
@@ -181,6 +199,7 @@ function BookDialog({
   const [date, setDate] = useState(today);
   const [start, setStart] = useState<string | null>(null);
   const [reason, setReason] = useState("");
+  const [kind, setKind] = useState<"InPerson" | "Video">("InPerson");
   const chosenDoctor = doctorId || doctors.data?.[0]?.userId || "";
   const slots = useApi<SlotDto[]>(chosenDoctor && date ? `/api/care-portal/patients/${patientId}/doctors/${chosenDoctor}/slots${qs({ date })}` : null);
   const { busy, error, run } = useAction();
@@ -195,7 +214,7 @@ function BookDialog({
         ? api(`/api/care-portal/patients/${patientId}/appointments/${moving.id}/reschedule`, { method: "POST", body: { doctorUserId: chosenDoctor, start } })
         : api(`/api/care-portal/patients/${patientId}/appointments`, {
             method: "POST",
-            body: { doctorUserId: chosenDoctor, start, reason: reason.trim() || null },
+            body: { doctorUserId: chosenDoctor, start, reason: reason.trim() || null, kind },
           }),
     );
     if (res.ok) onBooked();
@@ -278,6 +297,12 @@ function BookDialog({
               error={error?.field("reason")}
               hint="For example: check-up, follow-up or new patient. The front desk can read this, so leave out medical details."
             />
+          )}
+          {!moving && videoEnabled && (
+            <Select label="How" value={kind} onChange={(e) => setKind(e.target.value as "InPerson" | "Video")}>
+              <option value="InPerson">At the clinic</option>
+              <option value="Video">Video call</option>
+            </Select>
           )}
           <ErrorBox error={error && !error.field("reason") ? error : null} />
           <div className="flex justify-end gap-2">

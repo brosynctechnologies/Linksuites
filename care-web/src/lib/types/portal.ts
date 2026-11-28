@@ -225,10 +225,16 @@ export interface PortalAppointmentDto {
   status: AppointmentStatus;
   source: "Desk" | "Portal";
   canCancel: boolean;
+  /** Wave 4: in the clinic, or a video consultation. */
+  kind: "InPerson" | "Video";
+  /** Wave 4: a video appointment the patient can join now (from 10 minutes before until 30 minutes after it ends). */
+  canJoin: boolean;
 }
 export interface PortalAppointmentsDto {
   reasonLabel: string;
   appointments: PortalAppointmentDto[];
+  /** Wave 4: whether video consultations can be booked. */
+  videoEnabled: boolean;
 }
 
 // ---------- Contact and notices ----------
