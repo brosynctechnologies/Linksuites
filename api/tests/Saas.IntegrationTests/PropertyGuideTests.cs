@@ -151,5 +151,7 @@ public sealed class PropertyGuideTests(ApiFixture api)
         Assert.DoesNotContain("<b ", html);
         Assert.DoesNotContain("<i>", html);
         Assert.DoesNotContain("\"onmouseover", html);
+        foreach (var offsite in new[] { "[x](//evil.example.com)", "[x](/\\evil.example.com)", "[x](http://evil.example.com)" })
+            Assert.DoesNotContain("<a ", Assert.Single(GuideMarkdown.Render(offsite, new HashSet<string>())).Html);
     }
 }

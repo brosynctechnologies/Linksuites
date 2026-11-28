@@ -47,7 +47,8 @@ public static partial class GuideMarkdown
     // Images may be http(s): only URLs of uploaded guide images are ever shown, whatever the storage serves them from.
     [GeneratedRegex(@"^!\[([^\]\r\n]*)\]\((https?://[^\s)]+)\)$")]
     private static partial Regex ImageLine();
-    [GeneratedRegex(@"\[([^\]\r\n]+)\]\(((?:https://|/(?!/))[^\s)]*)\)")]
+    // A site path can't start with // or /\ (browsers read both as another host).
+    [GeneratedRegex(@"\[([^\]\r\n]+)\]\(((?:https://|/(?![/\\]))[^\s)\\]*)\)")]
     private static partial Regex Link();
     [GeneratedRegex(@"\*\*(.+?)\*\*")]
     private static partial Regex Bold();
