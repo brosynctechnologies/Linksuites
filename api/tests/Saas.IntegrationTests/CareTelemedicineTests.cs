@@ -192,6 +192,39 @@ public sealed class CareTelemedicineTests(ApiFixture api)
     }
 
     [Fact]
+    public async Task A_patient_already_in_todays_queue_joins_the_video_call_on_that_visit()
+    {
+        var w = await WorldAsync("Video Walk In Clinic");
+        var consultation = await kit.PriceItemAsync(w.Clinic, "Consultation", "Consultation", 500_000);
+        (await w.Clinic.Owner.PutAsJsonAsync("/api/care/settings/profile", new { name = "Video Walk In Clinic", consultationPriceItemId = consultation }, Ct)).EnsureSuccessStatusCode();
+        var walkIn = Id(await kit.CheckInAsync(w.Clinic.Owner, w.PatientId));
+        var appointmentId = await AppointmentAsync(w, TimeSpan.FromMinutes(5));
+        var join = await Json(await w.Doctor.PostAsync($"/api/care/appointments/{appointmentId}/video/join", null, Ct));
+        Assert.Equal(walkIn, join.GetProperty("visitId").GetGuid());
+        Assert.Equal(1, await api.WithDbAsync(db => db.Visits.IgnoreQueryFilters().CountAsync(v => v.PatientId == w.PatientId, Ct)));
+        Assert.Equal(AppointmentStatus.CheckedIn, await api.WithDbAsync(db => db.Appointments.IgnoreQueryFilters().Where(a => a.Id == appointmentId).Select(a => a.Status).FirstAsync(Ct)));
+        var visit = await Json(await w.Doctor.GetAsync($"/api/care/visits/{walkIn}", Ct));
+        Assert.Equal(("WaitingDoctor", w.DoctorId), (visit.GetProperty("stage").GetString(), visit.GetProperty("doctorUserId").GetGuid()));
+        // One consultation charge: the walk-in's.
+        var bill = await Json(await w.Clinic.Owner.GetAsync($"/api/care/bills/{visit.GetProperty("billId").GetGuid()}", Ct));
+        Assert.Single(bill.GetProperty("lines").EnumerateArray(), l => l.GetProperty("description").GetString() == "Consultation");
+        // Joining again finds the same visit.
+        Assert.Equal(walkIn, (await Json(await w.Doctor.PostAsync($"/api/care/appointments/{appointmentId}/video/join", null, Ct))).GetProperty("visitId").GetGuid());
+    }
+
+    [Fact]
+    public async Task A_double_click_join_opens_one_visit_and_answers_both()
+    {
+        var w = await WorldAsync("Video Double Click Clinic");
+        var appointmentId = await AppointmentAsync(w, TimeSpan.FromMinutes(5));
+        var answers = await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => w.Doctor.PostAsync($"/api/care/appointments/{appointmentId}/video/join", null, Ct)));
+        var visits = new List<Guid>();
+        foreach (var a in answers) visits.Add((await Json(a)).GetProperty("visitId").GetGuid());
+        Assert.Single(visits.Distinct());
+        Assert.Equal(1, await api.WithDbAsync(db => db.Visits.IgnoreQueryFilters().CountAsync(v => v.PatientId == w.PatientId, Ct)));
+    }
+
+    [Fact]
     public async Task Daily_errors_and_the_switch_are_answered_plainly()
     {
         var w = await WorldAsync("Video Off Clinic");

@@ -150,6 +150,50 @@ public sealed class VisitService(
         return await ReadAsync(visit.Id, ct);
     }
 
+    /// <summary>
+    /// Wave 4 review (telemedicine): the visit a video appointment's doctor join works on, under the doctor's booking lock and the
+    /// patient's check-in lock (the same order as <see cref="CheckInAsync"/>), with the appointment re-read there. A booked appointment
+    /// whose patient already has an open visit today (a walk-in, say) is linked to that visit and set CheckedIn: no second visit, no
+    /// second registration or consultation charge. A booked appointment otherwise checks the patient in as at the desk. An appointment
+    /// already checked in (a second join, or a double click that lost the race) answers with its visit, else the patient's open visit
+    /// today. <see cref="Guid.Empty"/> when there is none. 409 <c>appointment_not_booked</c> for a cancelled or finished appointment.
+    /// </summary>
+    public async Task<Guid> VideoCheckInAsync(Guid appointmentId, CancellationToken ct)
+    {
+        var doctorId = await db.Appointments.AsNoTracking().Where(a => a.Id == appointmentId).Select(a => (Guid?)a.DoctorUserId).FirstOrDefaultAsync(ct)
+            ?? throw new NotFoundException("Appointment");
+        await using var tx = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
+        await db.LockAsync(AppointmentService.LockKey(TenantId, doctorId), ct);
+        var appointment = await db.Appointments.FirstAsync(a => a.Id == appointmentId, ct);
+        await db.Entry(appointment).ReloadAsync(ct);
+        if (appointment.DoctorUserId != doctorId)
+            throw new ConflictException("This appointment was just changed. Reload and try again.", "appointment_changed");
+        await db.LockAsync(CheckInLockKey(TenantId, appointment.PatientId), ct);
+        var (from, to) = LagosDay(CareCalendar.Today(clock.GetUtcNow()));
+        var today = await db.Visits.Where(v => v.PatientId == appointment.PatientId && v.Stage != VisitStage.Done && v.ArrivedAt >= from && v.ArrivedAt < to)
+            .OrderByDescending(v => v.ArrivedAt).FirstOrDefaultAsync(ct);
+        Guid visitId;
+        if (appointment.Status == AppointmentStatus.CheckedIn)
+        {
+            visitId = await db.Visits.AsNoTracking().Where(v => v.AppointmentId == appointment.Id).OrderByDescending(v => v.ArrivedAt)
+                .Select(v => v.Id).FirstOrDefaultAsync(ct);
+            if (visitId == Guid.Empty && today is not null) visitId = today.Id;
+        }
+        else if (appointment.Status != AppointmentStatus.Booked)
+            throw new ConflictException(AppointmentNotBooked, "appointment_not_booked");
+        else if (today is not null)
+        {
+            today.AppointmentId ??= appointment.Id;
+            appointment.Status = AppointmentStatus.CheckedIn;
+            await db.SaveChangesAsync(ct);
+            visitId = today.Id;
+        }
+        else
+            visitId = (await CheckInAsync(new CheckInRequest(appointment.PatientId, appointment.Id), ct)).Id;
+        if (tx is not null) await tx.CommitAsync(ct);
+        return visitId;
+    }
+
     /// <summary>The item id when it is set and still on the active price list (a deactivated item is not charged, and doesn't block check-in).</summary>
     private async Task<Guid?> ActiveItemAsync(Guid? itemId, CancellationToken ct) =>
         itemId is { } id && await db.PriceItems.AnyAsync(i => i.Id == id && i.Active, ct) ? id : null;

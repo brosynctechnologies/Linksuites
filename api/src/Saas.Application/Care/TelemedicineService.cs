@@ -114,11 +114,9 @@ public sealed class TelemedicineService(
         EnsureEnabled();
         EnsureJoinable(appointment);
 
-        Guid visitId;
-        if (appointment.Status == AppointmentStatus.Booked)
-            visitId = (await visits.CheckInAsync(new CheckInRequest(appointment.PatientId, appointment.Id), ct)).Id;
-        else
-            visitId = await db.Visits.AsNoTracking().Where(v => v.AppointmentId == appointment.Id).OrderByDescending(v => v.ArrivedAt).Select(v => v.Id).FirstOrDefaultAsync(ct);
+        // Wave 4 review: under the doctor's lock, with the status re-read: a patient already in today's queue joins on that visit, and a
+        // double click finds the visit the first click opened (never a 409, never a second visit or charge).
+        var visitId = await visits.VideoCheckInAsync(appointment.Id, ct);
         if (visitId != Guid.Empty) await visits.StartVideoVisitAsync(visitId, appointment.DoctorUserId, ct);
 
         var room = await EnsureRoomAsync(appointment.Id, ct);
