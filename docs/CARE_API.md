@@ -17,7 +17,7 @@ suite.
   | Status | When | Sentence |
   |---|---|---|
   | 400 | Field errors | `errors: { field: [sentence] }` |
-  | 402 | Plan limit (staff seats, beds, online payments) | the limit's sentence, `code: "plan_limit"` |
+  | 402 | Plan limit (staff seats, beds, online payments, branches) | the limit's sentence, `code: "plan_limit"` |
   | 403 | Clinical access refused | "Only doctors and nurses can see clinical notes." |
   | 403 | Support view writes | "Support view is read only." |
   | 403 | Suspended clinic, portal routes | "This clinic's portal is unavailable." |
@@ -367,6 +367,25 @@ covering doctor) except the one who recorded it, or to the medical director when
 | POST | `/api/care/imports/{kind}/preview` | Desk writes | Multipart `file`. Held 30 minutes for the uploader. |
 | POST | `/api/care/imports/{token}/confirm` | Everyone writes | All rows or none. Another member's token is 404. |
 
+### Branches (wave 4 multi-branch)
+
+A clinic group runs each branch as its own clinic (own patients, staff, bills, plan) and links them under `/api/group` (shared contract:
+`API.md` "Branch groups"; these routes are outside `/api/care`, so they are not in the care role table). Groups need the head office on
+the **Hospital** plan (plan key `branches`: Hospital 10, Free and Clinic 0).
+
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| GET | `/api/group`, `/api/group/dashboard` | Director (group) | The group's medical director, or a director (Owner) of every branch, signed in to one of them. Admins, cashiers, front desk, clinical staff, lab and pharmacy get 403 and never reach another branch. Never the support view. |
+| POST | `/api/group` | Director | The clinic becomes the head office. 402 below Hospital. |
+| PATCH, DELETE | `/api/group` | Director (group, head office) | Rename; dissolve (every branch stays a clinic of its own). |
+| POST | `/api/group/branches` | Director (group, head office) | `{ tenantId }` (a clinic you direct) or `{ name, copySetup? }`. `copySetup` copies the price list, wards (no beds, no ward nurses), the registration and consultation items and the deposit settings. |
+| DELETE | `/api/group/branches/{tenantId}` | Director (group, head office) | Not the head office. |
+
+Dashboard `figures` (and `totals`) per branch, Lagos days, nothing clinical: `{ patientsSeenToday, patientsSeenThisMonth, admitted,
+admissionsThisMonth, takingsToday, takingsThisMonth, debtors, debtorsOwedMinor }`. Patients seen are distinct patients checked in (visits);
+`admitted` is admissions still open; takings are as `GET /api/care/reports/takings` for today and for the month to date (net of reversals);
+debtors are as `GET /api/care/reports/debtors` (`count`, `totalMinor`). Money in kobo.
+
 ## Care webhook
 
 | Method | Path | Notes |
@@ -458,6 +477,7 @@ Wave 4 staff notices (in-app only):
 | `/app/pharmacy`, `/app/pharmacy/items/{id}`, `/app/pharmacy/dispense`, `/app/pharmacy/dispense/{id}`, `/app/pharmacy/receive`, `/app/pharmacy/counts`, `/app/pharmacy/alerts`, `/app/pharmacy/reports` | pharmacy, leadership | Wave 4: stock, dispensing, receipts, counts, alerts and reports. |
 | `/app/patients/{id}/maternity`, `/app/maternity/{id}` | clinical | Wave 4: a patient's pregnancies (book one) and the antenatal card (visits, review, delivery, postnatal checks). |
 | `/app/hmo`, `/app/hmo/claims/{id}`, `/app/hmo/providers`, `/app/hmo/debtors` | cashier, director | Wave 4: claims (make, PDF/CSV, status, HMO payments), the HMO list (every member reads it) and HMO debtors. The bill page splits a bill with the HMO; the patient page records the cover (front desk, cashier, leadership). |
+| `/app/branches` | director | Wave 4 multi-branch: start a group (Hospital), the combined dashboard, add a branch (new, with the price list and wards copied, or a clinic already directed), remove a branch, end the group. The rail and the More page show a branch switcher when the member belongs to more than one clinic. |
 | `/portal/sign-in` | patients | Code (default) or password sign in, and new accounts. |
 | `/portal/invite/{token}` | patients | Public preview, then sign in and choose the relationship to accept. |
 | `/portal`, `/portal/record`, `/portal/results`, `/portal/access-log`, `/portal/antenatal`, `/portal/bills`, `/portal/pay/return`, `/portal/appointments`, `/portal/contact`, `/portal/notifications` | patients | Guarded by `RequirePortalSession`: a customer session only. A staff or support session sees "You're signed in as staff". The chosen patient travels as `?patient={id}`. |

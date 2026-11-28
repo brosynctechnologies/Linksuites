@@ -615,7 +615,19 @@ public sealed class AuthService(
     /// Call it on a fresh scope (see the endpoint): this request's tenant is already set to <paramref name="currentId"/> and a request never
     /// changes tenant, so the new business is written through its own tenant context and database context.
     /// </summary>
-    public async Task<AuthResponse> AddBusinessAsync(Guid userId, Guid currentId, AddBusinessRequest r, CancellationToken ct)
+    public Task<AuthResponse> AddBusinessAsync(Guid userId, Guid currentId, AddBusinessRequest r, CancellationToken ct) =>
+        AddBusinessCoreAsync(userId, currentId, r, null, (user, t) => IssueAsync(user, t, MemberRole.Owner, ct), ct);
+
+    /// <summary>
+    /// Wave 4 multi-branch: starts a branch business exactly as <see cref="AddBusinessAsync"/> does, but issues no session (the owner stays
+    /// in the head office). <paramref name="beforeCommit"/> runs once the business is saved, inside the same transaction and as the new
+    /// business, so the group join (and its limit) and the setup copy succeed or fail with it. Call it on a fresh scope, as AddBusinessAsync.
+    /// </summary>
+    public Task<Guid> AddBranchBusinessAsync(Guid userId, Guid currentId, AddBusinessRequest r, Func<Tenant, Task> beforeCommit, CancellationToken ct) =>
+        AddBusinessCoreAsync(userId, currentId, r, beforeCommit, (_, t) => Task.FromResult(t.Id), ct);
+
+    private async Task<T> AddBusinessCoreAsync<T>(Guid userId, Guid currentId, AddBusinessRequest r, Func<Tenant, Task>? beforeCommit,
+        Func<AppUser, Tenant, Task<T>> finish, CancellationToken ct)
     {
         var current = await db.Tenants.AsNoTracking().FirstAsync(t => t.Id == currentId, ct);
         var product = string.IsNullOrWhiteSpace(r.Product) ? current.Product : r.Product.Trim().ToLowerInvariant();
@@ -669,7 +681,8 @@ public sealed class AuthService(
                 ? BadRequestException.Field("slug", "That link is taken. Choose another.")
                 : BadRequestException.Field("name", "We couldn't set up a business with that name. Try a slightly different name.");
         }
-        var response = await IssueAsync(user, t, MemberRole.Owner, ct);
+        if (beforeCommit is not null) await beforeCommit(t);
+        var response = await finish(user, t);
         await tx.CommitAsync(ct);
         return response;
     }

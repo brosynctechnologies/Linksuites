@@ -21,6 +21,12 @@ public static class DependencyInjection
 
         // Shared core
         services.AddScoped<PlanService>();
+        // Wave 4 multi-branch (SchoolLink and CareLink)
+        services.AddScoped<Branches.BranchGroupService>();
+        services.AddScoped<School.SchoolBranchFigures>();
+        services.AddScoped<Care.CareBranchFigures>();
+        services.AddScoped<Branches.IBranchSetupCopier, School.SchoolSetupCopier>();
+        services.AddScoped<Branches.IBranchSetupCopier, Care.CareSetupCopier>();
         services.AddScoped<NotificationQueue>();
         services.AddScoped<InAppNotifications>();
         services.AddScoped<PushSubscriptions>();

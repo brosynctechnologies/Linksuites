@@ -8,6 +8,7 @@ import { useAuth } from "@/lib/auth";
 import { can, roleLabel, type Action } from "@/lib/roles";
 import { AccountIcon, HomeIcon, LogoutIcon, MoreIcon, PlanIcon, PromoteIcon, SettingsIcon, SetupIcon, StaffIcon, StudentsIcon } from "@/components/icons";
 import { Wordmark } from "@/components/site-chrome";
+import { BranchSwitcher } from "@/components/branch-switcher";
 import { cx } from "@/components/ui";
 import { AnnouncementIcon, MessageIcon, NotificationBell } from "@/components/notification-bell";
 import { useApi } from "@/lib/use-api";
@@ -70,6 +71,8 @@ const NAV: NavItem[] = [
   { href: "/app/settings/sms", label: "Text messages", icon: MessageIcon, needs: "school.manage" },
   // Proprietor and principal see the plan; only the proprietor can pay (the page decides).
   { href: "/app/billing", label: "Plan and billing", icon: PlanIcon, needs: "billing.read" },
+  // Wave 4 multi-branch: the campus group and its combined dashboard. The proprietor only.
+  { href: "/app/branches", label: "Branches", icon: SetupIcon, needs: "branches.manage" },
   { href: "/app/account", label: "Account", icon: AccountIcon },
 ];
 
@@ -118,6 +121,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
           <NotificationBell href="/app/notifications" align="start" className="-mt-2" />
         </div>
+        <BranchSwitcher dark className="px-5 pb-4" />
         <nav className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-3" aria-label="School">
           {items.map((n) => {
             const active = isActive(pathname, n);
@@ -204,31 +208,34 @@ export function MoreMenu() {
   const me = useApi<StaffMeDto>(auth?.tenant ? "/api/school/staff/me" : null, { nonce: auth?.tenant?.id });
   const items = NAV.filter((n) => !BOTTOM.includes(n.href) && visible(n, role, me.data));
   return (
-    <div className="ruled-sheet">
-      <ul className="ruled-rows">
-        {items.map((n) => (
-          <li key={n.href}>
-            <Link href={n.href} className="ruled-pad flex min-h-12 items-center gap-3 text-sm font-bold text-ink hover:bg-slate-50">
-              <n.icon className="h-5 w-5 text-muted" />
-              {n.label}
-            </Link>
+    <div className="space-y-4">
+      <BranchSwitcher className="px-1" />
+      <div className="ruled-sheet">
+        <ul className="ruled-rows">
+          {items.map((n) => (
+            <li key={n.href}>
+              <Link href={n.href} className="ruled-pad flex min-h-12 items-center gap-3 text-sm font-bold text-ink hover:bg-slate-50">
+                <n.icon className="h-5 w-5 text-muted" />
+                {n.label}
+              </Link>
+            </li>
+          ))}
+          <li>
+            <button
+              type="button"
+              onClick={async () => {
+                if (!(await confirmSignOutWithUnsent())) return;
+                await logout();
+                router.replace("/login");
+              }}
+              className="ruled-pad flex min-h-12 w-full items-center gap-3 text-left text-sm font-bold text-ink hover:bg-slate-50"
+            >
+              <LogoutIcon className="h-5 w-5 text-muted" />
+              Sign out
+            </button>
           </li>
-        ))}
-        <li>
-          <button
-            type="button"
-            onClick={async () => {
-              if (!(await confirmSignOutWithUnsent())) return;
-              await logout();
-              router.replace("/login");
-            }}
-            className="ruled-pad flex min-h-12 w-full items-center gap-3 text-left text-sm font-bold text-ink hover:bg-slate-50"
-          >
-            <LogoutIcon className="h-5 w-5 text-muted" />
-            Sign out
-          </button>
-        </li>
-      </ul>
+        </ul>
+      </div>
     </div>
   );
 }

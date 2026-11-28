@@ -32,6 +32,7 @@ import {
 } from "@/components/icons";
 import { NotificationBell } from "@/components/notification-bell";
 import { Wordmark } from "@/components/site-chrome";
+import { BranchSwitcher } from "@/components/branch-switcher";
 import { ApiErrorView, PageLoader, cx } from "@/components/ui";
 
 interface NavItem {
@@ -73,6 +74,8 @@ export const NAV: NavItem[] = [
   { href: "/app/staff", label: "Staff", icon: StaffIcon, needs: "leadership" },
   { href: "/app/setup", label: "Setup", icon: SetupIcon, needs: "leadership" },
   { href: "/app/settings", label: "Settings", icon: SettingsIcon, needs: "leadership" },
+  // Wave 4 multi-branch: the clinic group and its combined dashboard. The medical director only (the API also checks the group's owner).
+  { href: "/app/branches", label: "Branches", icon: ReportIcon, needs: "director" },
   { href: "/app/account", label: "Account", icon: AccountIcon },
 ];
 
@@ -139,6 +142,7 @@ function Shell({ clinicName, children }: { clinicName: string; children: ReactNo
           </div>
           <NotificationBell href="/app/notifications" align="start" className="-mt-2" />
         </div>
+        <BranchSwitcher dark className="px-5 pb-4" />
         <nav className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-3" aria-label="Clinic">
           {items.map((n) => {
             const active = isActive(pathname, n);
@@ -225,30 +229,33 @@ export function MoreMenu() {
   const bottom = bottomFor(all);
   const items = all.filter((n) => !bottom.includes(n));
   return (
-    <div className="case-sheet">
-      <ul className="case-rows">
-        {items.map((n) => (
-          <li key={n.href}>
-            <Link href={n.href} className="case-pad flex min-h-12 items-center gap-3 text-sm font-bold text-ink hover:bg-slate-50">
-              <n.icon className="h-5 w-5 text-muted" />
-              {n.label}
-            </Link>
+    <div className="space-y-4">
+      <BranchSwitcher className="px-1" />
+      <div className="case-sheet">
+        <ul className="case-rows">
+          {items.map((n) => (
+            <li key={n.href}>
+              <Link href={n.href} className="case-pad flex min-h-12 items-center gap-3 text-sm font-bold text-ink hover:bg-slate-50">
+                <n.icon className="h-5 w-5 text-muted" />
+                {n.label}
+              </Link>
+            </li>
+          ))}
+          <li>
+            <button
+              type="button"
+              onClick={async () => {
+                await logout();
+                router.replace("/login");
+              }}
+              className="case-pad flex min-h-12 w-full items-center gap-3 text-left text-sm font-bold text-ink hover:bg-slate-50"
+            >
+              <LogoutIcon className="h-5 w-5 text-muted" />
+              Sign out
+            </button>
           </li>
-        ))}
-        <li>
-          <button
-            type="button"
-            onClick={async () => {
-              await logout();
-              router.replace("/login");
-            }}
-            className="case-pad flex min-h-12 w-full items-center gap-3 text-left text-sm font-bold text-ink hover:bg-slate-50"
-          >
-            <LogoutIcon className="h-5 w-5 text-muted" />
-            Sign out
-          </button>
-        </li>
-      </ul>
+        </ul>
+      </div>
     </div>
   );
 }
