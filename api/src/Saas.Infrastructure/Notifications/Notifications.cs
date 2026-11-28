@@ -136,6 +136,16 @@ public static class EmailTemplates
             "plan.transfer_confirmed" => ($"Your {P("plan")} plan is active",
                 $"Hi {P("name")},\n\nWe received your bank transfer of {P("amount")} (reference {P("reference")}). " +
                 $"{P("business")} is now on the {P("plan")} plan{(P("until").Length > 0 ? $" until {P("until")}" : "")}.\n\nSee your plan: {P("link")}"),
+            "plan.refunded" => ($"We've refunded {P("amount")} of your {P("plan")} plan payment",
+                $"Hi {P("name")},\n\nWe've refunded {P("amount")} of {P("business")}'s {P("plan")} plan payment of {P("paid")} (reference {P("reference")}).\n\n" +
+                $"Reason: {P("reason")}\n\n" +
+                (P("manual") == "true"
+                    ? "The money was sent back by bank transfer to the account it came from. "
+                    : "The money goes back to the card or account you paid with; banks usually take a few working days to show it. ") +
+                (P("ended") == "true"
+                    ? "Your plan has ended, so the business is now on the free plan and its limits."
+                    : P("until").Length > 0 ? $"Your plan now runs until {P("until")}." : "Your plan hasn't changed.") +
+                $"\n\nSee your plan: {P("link")}"),
             "plan.ending" => (P("days") == "1" ? $"Your {P("plan")} plan ends tomorrow" : $"Your {P("plan")} plan ends in {P("days")} days",
                 $"Hi {P("name")},\n\n{P("business")}'s {P("plan")} plan on {P("productName")} ends on {P("date")}. Plans don't renew by themselves: " +
                 $"after that date the business moves to the free plan and its limits.\n\nTo keep the {P("plan")} plan, extend it here: {P("link")}"),

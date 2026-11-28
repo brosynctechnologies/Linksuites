@@ -188,16 +188,43 @@ Users routes are Support only, so they show emails and phones and search by them
 ### Money (Finance)
 | Method | Path | Returns |
 |---|---|---|
-| GET | `/api/platform/payments?product=&status=&from=&to=&page=&pageSize=` | `Paged<{ id, kind: Subscription\|Course\|Stay\|Boost, product, businessId, businessName, amountMinor, currency, status, reference, createdAt, paidAt, provider: paystack\|opay\|transfer }>` |
+| GET | `/api/platform/payments?product=&status=&from=&to=&page=&pageSize=` | `Paged<{ id, kind: Subscription\|Course\|Stay\|Boost, product, businessId, businessName, amountMinor, refundedMinor, collectedMinor, currency, status, reference, createdAt, paidAt, provider: paystack\|opay\|transfer, refundPending }>` |
 | GET | `/api/platform/payments.csv?product=&status=&from=&to=` | CSV file (fetch with the token, save as a blob) |
+| POST | `/api/platform/payments/{id}/refund` `{ amountMinor?, reason, plan: end\|prorate, note? }` | `{ paymentId, status, amountMinor, refundedMinor, currency, refundPending, planOutcome: ended\|shortened\|unchanged, planEndsAt }` (Wave 4 plan refunds, below) |
 
 Payments come from one SQL `UNION ALL` of four sources: course orders (amount > 0), paid stays, paid boosts and subscription payments
 (every status). Filters, newest-first ordering, the total count and paging all run in the database, so the list and the CSV are
 complete; there is no per-source cap. `pageSize` is 1-100 (default 50); `status` matches case-insensitively; `from`/`to` filter on
-`createdAt`. The CSV has columns `date,kind,product,business,amount,currency,status,reference` and covers the whole filtered range.
+`createdAt`. The CSV has columns `date,kind,product,business,amount,refunded,collected,currency,status,reference` and covers the whole filtered range.
 Every text cell is quoted, and a cell starting with `=`, `+`, `-`, `@`, tab or carriage return gets a leading `'`, so a spreadsheet
 opens it as text rather than running it as a formula. `provider` is the provider that took the payment (`paystack`, `opay`, or `transfer` for a plan bank transfer an admin confirms), for
 plan payments, course sales, stays and boosts alike (rows from before Wave 3 are `paystack`). A subscription payment's `status` can also be `Abandoned` (never confirmed within 24 hours).
+
+#### Plan refunds (Finance; Wave 4)
+
+A `Subscription` row with status `Succeeded` can be refunded **once**, in full (`amountMinor` omitted) or in part (1 kobo up to the
+payment), with a `reason` of 10-300 characters (emailed to the owner). Paystack and OPay payments go back through the provider that
+took them (Paystack's refund API, OPay's refund API with refund reference `{reference}_rf`, `_rf2`... per attempt). A **bank-transfer**
+payment (`provider: transfer`) calls no provider: Finance sends the money back from the company account and records it with a `note`
+of 10-300 characters (how and when; 400 `note` without it).
+
+- **Once only.** The payment is claimed with a conditional update (`Succeeded` → `Refunded`, attempt counted) before the provider is
+  called, so a double click or two admins refund once (the other gets 409). 409 too for a payment that isn't `Succeeded`; 404 for an
+  unknown id or a payment that isn't a plan payment.
+- **Money safety.** A definite refusal from the provider (or a provider not set up on this server) answers 503 and puts the payment back
+  to `Succeeded` (nothing else changes; a retry is a new attempt). No clear answer (timeout, 5xx) keeps it `Refunded` with
+  `refundPending: true`: the sales re-check (`SalesPaymentJobs`) asks the provider about the refund every 10 minutes until it confirms,
+  and emails Finance `refund.unconfirmed` (kind "Plan payment") once if it reports the refund failed or hasn't confirmed it within a day.
+  A refund is never reported as done without the provider taking it.
+- **The plan.** `plan: end` ends the paid subscription this payment bought now (`Cancelled`, the business is on the free plan).
+  `plan: prorate` keeps it until its end, shortened by the refunded share of one billing interval (a third of a monthly payment refunded
+  takes a third of a month off the end); a period that would end in the past ends now. When this payment paid the current period, the
+  subscription's price snapshot becomes what was kept (payment less refund), so MRR counts it. `unchanged` when that plan had already
+  ended or changed. The "plan ends soon" emails follow the new date.
+- **Records.** The payment keeps `refundedMinor`, `refundedAt`, `refundedByUserId`, `refundReason`, `refundNote`; the payments list shows
+  `refundedMinor` and `collectedMinor` = amount − refunded (a partial refund still collects the rest). Audit `plan.refund` (before/after:
+  status, period end, amount, reason, note, plan choice, pending). The business's owner gets `plan.refunded` (amount, reason, and whether
+  the plan ended or its new end date).
 
 #### Payment provider (Paystack or OPay): plans, course sales, stays and boosts
 
@@ -361,7 +388,7 @@ AuditRowDto { id, tenantId, businessName, product /* null when the row has no bu
   entityId, beforeJson, afterJson /* JSON strings or null */, ip, createdAt }
 ```
 Admin actions: `admin.login`, `admin.add`, `admin.role`, `admin.remove`, `business.suspend`, `business.reactivate`, `business.comp`,
-`support.view_as.start`, `plan.create`, `plan.update`, `user.unlock`, `user.send_login_code`, `user.send_password_reset`,
+`support.view_as.start`, `plan.create`, `plan.update`, `plan.refund`, `flag.create`, `flag.update`, `flag.delete`, `user.unlock`, `user.send_login_code`, `user.send_password_reset`,
 `user.sign_out_everywhere`, `admin.grant_cli` (the [recovery command](#recovery); no actor). Users' own actions: `user.password_reset`, `user.password_change`. Customer data changes are also logged
 (`added`/`modified`/`deleted` on audited entities). Ending a session (sign-out, end view) is not audited; a support view's end time
 is on the session and shows in Account activity.
@@ -389,6 +416,31 @@ Secrets are taken out before an error is stored or emailed (message, path and st
 `rk_…` keys, and the values of `password=`, `pwd=`, `secret=`, `client_secret=`, `token=`, `access_token=`, `api_key=`, `key=`,
 `signature=` (query strings, connection strings, form bodies) and of the same names as JSON string fields. Each becomes `[redacted]`.
 Other values (`page=2`, `Username=app`) stay.
+
+### Feature flags (SuperAdmin edits, Support reads; Wave 4)
+A flag turns a feature on without a deploy. `state`: `Off`; `All` (every business); `Percentage` (`percentage` 0-100 of businesses:
+a business is in when the first four bytes of SHA-256(`"{key}:{tenantId}"`) mod 100 are below it, so the same businesses stay in as
+the percentage rises, and each flag picks its own share); `Named` (`businessIds`, 1-500 existing businesses). An unknown flag is off.
+
+| Method | Path | Role | Returns |
+|---|---|---|---|
+| GET | `/api/platform/flags` | Support | `FeatureFlagDto[]` by key |
+| POST | `/api/platform/flags` `{ key, description, state, percentage?, businessIds? }` | SuperAdmin | `FeatureFlagDto`. `key`: 2-60 of `a-z 0-9 . -`, starting with a letter or digit, never changes (409 when taken). `description` 1-300. 400 for a percentage outside 0-100 or a Named flag with no or unknown businesses. Audit `flag.create`. |
+| PUT | `/api/platform/flags/{key}` `{ description, state, percentage?, businessIds? }` | SuperAdmin | `FeatureFlagDto`; 404 unknown key. Audit `flag.update` with before and after. |
+| DELETE | `/api/platform/flags/{key}` | SuperAdmin | 204; 404 unknown key. Audit `flag.delete` with what it was. Code still checking it reads it as off. |
+| GET | `/api/me/flags` | any signed-in user (a support view too) | `{ flags: string[] }`: only the keys **on** for the current business, sorted; empty without a business. |
+
+```ts
+FeatureFlagDto { key, description, state: "Off" | "All" | "Percentage" | "Named", percentage, businesses: [{ id, name, product }],
+  createdAt, updatedAt, updatedByName }
+```
+
+In the API, features check `IFeatureFlags.IsEnabledAsync(key, tenantId)` (or `EnabledForAsync(tenantId)`). Every flag is cached per
+server for 30 seconds; a save drops this server's cache at once, so another server sees it within 30 seconds. In the product apps
+(`web`, `invoice-web`, `booking-web`, `course-web`, `property-web`, `school-web`, `care-web`), `src/lib/flags.ts` has
+`useFlags()` → `{ has(key), loaded }`; every flag reads as off while loading, on an error or signed out. Nothing is wired to a flag
+yet. **Demo flag:** `demo` ships in the migration, off; turn it on (for everyone, or name your own test business) and
+`GET /api/me/flags` lists `demo`, and `useFlags().has(DEMO_FLAG)` is true in the apps, which shows the whole path works. No feature reads it.
 
 ### SMS (Finance; Wave 4)
 The admin console's SMS page. All four routes: Finance or SuperAdmin.

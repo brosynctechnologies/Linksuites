@@ -103,12 +103,30 @@ public static class PlatformEndpoints
         platform.MapGet("/payments.csv", async (string? product, string? status, DateTimeOffset? from, DateTimeOffset? to, PlatformMoneyService s, CancellationToken ct) =>
             Results.File(System.Text.Encoding.UTF8.GetBytes(await s.CsvAsync(product, status, from, to, ct)), "text/csv", "payments.csv"))
             .RequireAuthorization(Policies.PlatformFinance);
+        // Wave 4: refund a plan payment (in full or in part, once) through the provider that took it, or by hand for a bank transfer.
+        platform.MapPost("/payments/{id:guid}/refund", (Guid id, PlanRefundRequest r, PlatformRefundsService s, CancellationToken ct) => s.RefundAsync(id, r, ct))
+            .RequireAuthorization(Policies.PlatformFinance);
 
         // The online payment switch, plan provider and company bank details. Finance reads them; only a super admin changes where money goes.
         platform.MapGet("/payment-settings", (PlatformPaymentSettingsService s, CancellationToken ct) => s.GetAsync(ct))
             .RequireAuthorization(Policies.PlatformFinance);
         platform.MapPut("/payment-settings", (SavePaymentSettingsRequest r, PlatformPaymentSettingsService s, CancellationToken ct) => s.UpdateAsync(r, ct))
             .RequireAuthorization(Policies.PlatformSuper);
+
+        // Wave 4: feature flags. Support reads them; only a super admin changes who gets a feature.
+        var flags = platform.MapGroup("/flags");
+        flags.MapGet("/", (PlatformFlagsService s, CancellationToken ct) => s.ListAsync(ct)).RequireAuthorization(Policies.PlatformSupport);
+        flags.MapPost("/", (SaveFeatureFlagRequest r, PlatformFlagsService s, CancellationToken ct) => s.CreateAsync(r, ct))
+            .RequireAuthorization(Policies.PlatformSuper);
+        flags.MapPut("/{key}", (string key, SaveFeatureFlagRequest r, PlatformFlagsService s, CancellationToken ct) => s.UpdateAsync(key, r, ct))
+            .RequireAuthorization(Policies.PlatformSuper);
+        flags.MapDelete("/{key}", async (string key, PlatformFlagsService s, CancellationToken ct) =>
+        {
+            await s.DeleteAsync(key, ct);
+            return Results.NoContent();
+        }).RequireAuthorization(Policies.PlatformSuper);
+        // The flags on for the signed-in business, for the product apps (no admin role needed).
+        app.MapGet("/api/me/flags", (MyFlagsService s, CancellationToken ct) => s.GetAsync(ct)).RequireAuthorization().WithTags("Account");
 
         // Errors seen in production (API crashes and web app crash reports), grouped by kind. Support reads them and marks them fixed.
         var errors = platform.MapGroup("/errors").RequireAuthorization(Policies.PlatformSupport);

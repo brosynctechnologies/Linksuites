@@ -239,6 +239,44 @@ export interface PaymentRow {
   paidAt: string | null;
   /** Who took the payment: a plan payment's own provider; course sales, stays and boosts are always Paystack. */
   provider: "paystack" | "opay" | (string & {});
+  /** The provider gave no clear answer to a refund; the re-check keeps asking it (Finance is emailed if it never confirms). */
+  refundPending: boolean;
+}
+
+/** Feature flags (GET /api/platform/flags; Wave 4). */
+export type FlagState = "Off" | "All" | "Percentage" | "Named";
+
+export interface FeatureFlagDto {
+  key: string;
+  description: string;
+  state: FlagState;
+  /** 0-100, used when state is Percentage. */
+  percentage: number;
+  /** Used when state is Named. */
+  businesses: { id: string; name: string; product: string }[];
+  createdAt: string;
+  updatedAt: string;
+  updatedByName: string | null;
+}
+
+export interface SaveFeatureFlagRequest {
+  key?: string;
+  description: string;
+  state: FlagState;
+  percentage?: number;
+  businessIds?: string[];
+}
+
+/** POST /api/platform/payments/{id}/refund: what happened to the payment and the plan. */
+export interface PlanRefundResult {
+  paymentId: string;
+  status: string;
+  amountMinor: number;
+  refundedMinor: number;
+  currency: string;
+  refundPending: boolean;
+  planOutcome: "ended" | "shortened" | "unchanged";
+  planEndsAt: string | null;
 }
 
 /** Processing: Finance approved it and Paystack is sending it. Failed: the Paystack transfer failed or was reversed (money back to available). */

@@ -74,6 +74,20 @@ public class Payment : TenantEntity
     public DateTimeOffset? PaidAt { get; set; }
     /// <summary>When the plan-payment re-check last asked the provider about this payment (throttles it to every 10 minutes).</summary>
     public DateTimeOffset? RecheckedAt { get; set; }
+
+    // Wave 4 (admin console): a plan payment refunded by Finance, in full or in part, once. Status becomes Refunded either way;
+    // RefundedMinor says how much went back.
+    public long RefundedMinor { get; set; }
+    public DateTimeOffset? RefundedAt { get; set; }
+    public Guid? RefundedByUserId { get; set; }
+    public string? RefundReason { get; set; }
+    /// <summary>A bank-transfer payment's refund is sent by hand: how and when the money went back.</summary>
+    public string? RefundNote { get; set; }
+    /// <summary>Refunds sent to the provider; the provider's refund reference is derived from it, so a retry never refunds twice.</summary>
+    public int RefundAttempts { get; set; }
+    /// <summary>The provider gave no clear answer to the refund: the sales re-check asks it until it confirms (or Finance is told).</summary>
+    public DateTimeOffset? RefundPendingSince { get; set; }
+    public DateTimeOffset? RefundAlertedAt { get; set; }
 }
 
 /// <summary>

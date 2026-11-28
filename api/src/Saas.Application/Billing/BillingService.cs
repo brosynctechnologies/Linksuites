@@ -741,7 +741,7 @@ public sealed class BillingService(
         return true;
     }
 
-    private static DateTimeOffset AddInterval(DateTimeOffset from, BillingInterval interval) =>
+    internal static DateTimeOffset AddInterval(DateTimeOffset from, BillingInterval interval) =>
         interval switch
         {
             BillingInterval.Year => from.AddYears(1),

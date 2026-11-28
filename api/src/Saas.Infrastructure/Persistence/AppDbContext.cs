@@ -31,6 +31,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
     public DbSet<Subscription> Subscriptions => Set<Subscription>();
     public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<PlatformPaymentSettings> PlatformPaymentSettings => Set<PlatformPaymentSettings>();
+    public DbSet<FeatureFlag> FeatureFlags => Set<FeatureFlag>();
     public DbSet<ErrorEvent> ErrorEvents => Set<ErrorEvent>();
     public DbSet<StoredFile> Files => Set<StoredFile>();
     public DbSet<Notification> Notifications => Set<Notification>();
@@ -326,6 +327,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
         b.Entity<Payment>(e =>
         {
             e.HasIndex(p => p.ProviderRef).IsUnique();
+            e.HasIndex(p => p.RefundPendingSince).HasFilter("refund_pending_since IS NOT NULL");
+            e.Property(p => p.RefundReason).HasMaxLength(300);
+            e.Property(p => p.RefundNote).HasMaxLength(300);
             e.Property(p => p.Metadata).HasColumnType("jsonb").HasConversion(JsonConverter<Dictionary<string, string>>(), JsonComparer<Dictionary<string, string>>());
         });
         b.Entity<PlatformPaymentSettings>(e =>
@@ -335,6 +339,22 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
             e.Property(x => x.BankName).HasMaxLength(Saas.Application.Billing.PaymentSettingsRules.MaxBankName);
             e.Property(x => x.BankAccountNumber).HasMaxLength(10);
             e.Property(x => x.BankAccountName).HasMaxLength(Saas.Application.Billing.PaymentSettingsRules.MaxAccountName);
+        });
+        b.Entity<FeatureFlag>(e =>
+        {
+            e.HasKey(x => x.Key);
+            e.Property(x => x.Key).HasMaxLength(Saas.Application.Platform.FeatureFlagRules.MaxKey);
+            e.Property(x => x.Description).HasMaxLength(Saas.Application.Platform.FeatureFlagRules.MaxDescription);
+            e.Property(x => x.BusinessIds).HasColumnType("jsonb").HasConversion(JsonConverter<List<Guid>>(), JsonComparer<List<Guid>>());
+            // Wave 4: the demo flag the apps' flag helpers are documented with (PLATFORM_API.md "Feature flags"); off until someone tries it.
+            e.HasData(new FeatureFlag
+            {
+                Key = Saas.Application.Platform.FeatureFlagRules.DemoKey,
+                Description = "Demo flag: shows that GET /api/me/flags and the apps' flag helpers work. No feature reads it.",
+                State = FeatureFlagState.Off,
+                CreatedAt = new DateTimeOffset(2026, 11, 28, 0, 0, 0, TimeSpan.Zero),
+                UpdatedAt = new DateTimeOffset(2026, 11, 28, 0, 0, 0, TimeSpan.Zero),
+            });
         });
         b.Entity<ErrorEvent>(e =>
         {
