@@ -87,8 +87,10 @@ public sealed class PropertyPartnerTests(ApiFixture api)
 
         var lead = Assert.Single(await MailToAsync(lender));
         Assert.Equal("partner.lead", lead.TemplateKey);
-        Assert.Equal("Ada Opted", lead.Payload["name"]);
-        Assert.Equal("08031234567", lead.Payload["phone"]);
+        // The account's own details, not what was typed on the enquiry (this account has no confirmed phone).
+        Assert.Equal("Opted Seeker", lead.Payload["name"]);
+        Assert.Equal("", lead.Payload["phone"]);
+        Assert.NotEqual("ada@example.com", lead.Payload["email"]);
         Assert.Equal("2 bedroom flat in Lekki", lead.Payload["listing"]);
         Assert.Contains("Lekki", lead.Payload["area"]);
         Assert.Equal("₦4,000,000 a year", lead.Payload["budget"]);
@@ -98,9 +100,70 @@ public sealed class PropertyPartnerTests(ApiFixture api)
         var consent = Assert.Single((await Json(await seeker.GetAsync("/api/me/partner-offers", Ct))).GetProperty("consents").EnumerateArray());
         Assert.Equal("Enquiry", consent.GetProperty("source").GetString());
         Assert.Equal(["Mortgage", "Interior"], consent.GetProperty("categories").EnumerateArray().Select(c => c.GetString()));
-        Assert.Equal("ada@example.com", consent.GetProperty("shared").GetProperty("email").GetString());
+        Assert.Equal(lead.Payload["email"], consent.GetProperty("shared").GetProperty("email").GetString());
         Assert.Contains(consent.GetProperty("sharedWith").EnumerateArray(), w => w.GetProperty("partnerName").GetString() == "Opt Lender");
         Assert.DoesNotContain(consent.GetProperty("sharedWith").EnumerateArray(), w => w.GetProperty("partnerName").GetString() == "Sleeping Interiors");
+    }
+
+    private Task SetPhoneAsync(string email, string phone, bool confirmed) => api.WithDbAsync(db => db.Users.Where(u => u.Email == email)
+        .ExecuteUpdateAsync(s => s.SetProperty(u => u.PhoneNumber, phone).SetProperty(u => u.PhoneNumberConfirmed, confirmed), Ct));
+
+    [Fact]
+    public async Task A_partner_gets_the_accounts_own_details_never_the_ones_typed_on_an_enquiry()
+    {
+        var admin = await kit.AdminAsync();
+        var (_, lender) = await PartnerAsync(admin, "Consent Lender", ["Mortgage"]);
+        var listing = await LiveListingAsync("Consent Agency");
+        var email = $"consent-{Guid.NewGuid():N}@example.com";
+        var seeker = await kit.SeekerAsync("Consent", email);
+        await SetPhoneAsync(email, "+2348030000001", confirmed: true);
+
+        // Someone else's details typed on the form: the agent gets the enquiry as typed, the partner only the account's own.
+        (await seeker.PostAsJsonAsync($"/api/listings/{listing}/enquiries", new
+        {
+            name = "Third Party", phone = "08099999999", email = "third.party@example.com", partnerOffers = new[] { "Mortgage" },
+        }, Ct)).EnsureSuccessStatusCode();
+        var lead = Assert.Single(await MailToAsync(lender));
+        Assert.Equal(("Consent Seeker", "+2348030000001", email), (lead.Payload["name"], lead.Payload["phone"], lead.Payload["email"]));
+        Assert.DoesNotContain(lead.Payload.Values, v => v.Contains("Third Party") || v.Contains("08099999999") || v.Contains("third.party"));
+        var consent = Assert.Single((await Json(await seeker.GetAsync("/api/me/partner-offers", Ct))).GetProperty("consents").EnumerateArray());
+        Assert.Equal(("Consent Seeker", "+2348030000001", email), (consent.GetProperty("shared").GetProperty("name").GetString(),
+            consent.GetProperty("shared").GetProperty("phone").GetString(), consent.GetProperty("shared").GetProperty("email").GetString()));
+
+        // An unconfirmed phone on the account is not shared either.
+        var other = $"unconfirmed-{Guid.NewGuid():N}@example.com";
+        var unconfirmed = await kit.SeekerAsync("Unconfirmed", other);
+        await SetPhoneAsync(other, "+2348030000002", confirmed: false);
+        var (_, movers) = await PartnerAsync(admin, "Consent Movers", ["Movers"]);
+        (await unconfirmed.PostAsJsonAsync($"/api/listings/{listing}/enquiries", new { name = "Unconfirmed", phone = "08030000002", partnerOffers = new[] { "Movers" } }, Ct))
+            .EnsureSuccessStatusCode();
+        Assert.Equal("", Assert.Single(await MailToAsync(movers)).Payload["phone"]);
+    }
+
+    [Fact]
+    public async Task A_profile_opt_in_or_saved_search_shares_only_the_confirmed_account_phone()
+    {
+        var admin = await kit.AdminAsync();
+        var (_, designer) = await PartnerAsync(admin, "Phone Interiors", ["Interior"]);
+        var email = $"phone-{Guid.NewGuid():N}@example.com";
+        var seeker = await kit.SeekerAsync("Phone", email);
+
+        // A typed phone that isn't the account's confirmed one is refused, and nothing is sent.
+        var typed = await seeker.PostAsJsonAsync("/api/me/partner-offers", new { categories = new[] { "Interior" }, phone = "08012345678" }, Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, typed.StatusCode);
+        Assert.Contains("phone", (await Json(typed)).GetProperty("errors").EnumerateObject().Select(e => e.Name));
+        Assert.Empty(await MailToAsync(designer));
+
+        await SetPhoneAsync(email, "+2348031112222", confirmed: true);
+        (await seeker.PostAsJsonAsync("/api/me/partner-offers", new { categories = new[] { "Interior" }, phone = "+2348031112222" }, Ct)).EnsureSuccessStatusCode();
+        Assert.Equal("+2348031112222", Assert.Single(await MailToAsync(designer)).Payload["phone"]);
+
+        // A saved search with an unconfirmed account phone shares no phone.
+        var (_, movers) = await PartnerAsync(admin, "Phone Movers", ["Movers"]);
+        await SetPhoneAsync(email, "+2348031113333", confirmed: false);
+        (await seeker.PostAsJsonAsync("/api/me/saved-searches", new { name = "Yaba", frequency = "Daily", partnerOffers = new[] { "Movers" }, filter = new { purpose = "Rent" } }, Ct))
+            .EnsureSuccessStatusCode();
+        Assert.Equal("", Assert.Single(await MailToAsync(movers)).Payload["phone"]);
     }
 
     [Fact]
@@ -159,7 +222,7 @@ public sealed class PropertyPartnerTests(ApiFixture api)
         Assert.Equal(HttpStatusCode.BadRequest, (await seeker.PostAsJsonAsync("/api/me/partner-offers", new { categories = Array.Empty<string>() }, Ct)).StatusCode);
 
         var offers = await Json(await seeker.PostAsJsonAsync("/api/me/partner-offers",
-            new { categories = new[] { "Interior" }, phone = "+234 803 123 4567", area = "Yaba", budget = "₦2m" }, Ct));
+            new { categories = new[] { "Interior" }, area = "Yaba", budget = "₦2m" }, Ct));
         var consent = Assert.Single(offers.GetProperty("consents").EnumerateArray());
         Assert.Equal("partner.lead", Assert.Single(await MailToAsync(designer)).TemplateKey);
 

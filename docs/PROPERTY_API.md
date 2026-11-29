@@ -331,9 +331,11 @@ only ever built from a consent the seeker gave, and only active partners in the 
 - **Where the box is:** the enquiry form (listing and project), the save-search form and the account page `/me/offers`.
   `EnquiryRequest` and `SaveSearchRequest` gain `partnerOffers?: PartnerCategory[]` (empty or missing = no consent). On an enquiry it
   needs a signed-in seeker (signed out: 400 `partnerOffers`), so the consent can be listed and withdrawn.
-- **What is shared** (a snapshot when the box is ticked): enquiry → the name, phone and email typed, the listing or project title and
-  link, its area and price; saved search → the account's name, email and phone (if any), the search's area and price range; profile →
-  the account's name and email plus the optional phone, area and budget typed.
+- **What is shared** (a snapshot when the box is ticked): always the **account's own** name and email, and its phone only when it is
+  confirmed on the account. Details typed on an enquiry go to the agent only, never to partners (they may be someone else's). Plus:
+  enquiry → the listing or project title and link, its area and price; saved search → the search's area and price range; profile → the
+  optional area and budget typed. A `phone` sent to the profile opt-in must be the account's confirmed phone (400 `phone` otherwise); the
+  page no longer asks for one.
 - **Who gets it:** each active partner with a ticked category is emailed (`partner.lead`), except that a partner hears about the same
   seeker in a category at most once in 30 days (every tick is still recorded). A `PartnerLead` row records the partner, its name and email
   at the time, the categories and when.
@@ -343,7 +345,7 @@ only ever built from a consent the seeker gave, and only active partners in the 
 | Method | Path | Result |
 |---|---|---|
 | GET | `/api/me/partner-offers` | `PartnerOffersDto` (newest first, up to 200) |
-| POST | `/api/me/partner-offers` `{ categories, phone?, area? ≤ 100, budget? ≤ 100 }` | `PartnerOffersDto`; 400 `categories` when none |
+| POST | `/api/me/partner-offers` `{ categories, phone?, area? ≤ 100, budget? ≤ 100 }` | `PartnerOffersDto`; 400 `categories` when none; 400 `phone` unless it is the account's confirmed phone |
 | POST | `/api/me/partner-offers/{id}/withdraw` | `PartnerOffersDto` |
 | GET | `/api/admin/property/partners` | `PartnerDto[]` (Moderator) |
 | POST | `/api/admin/property/partners` `SavePartnerRequest` | `PartnerDto`; audited `partner.create` |

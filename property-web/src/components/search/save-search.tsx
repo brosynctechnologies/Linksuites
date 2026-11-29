@@ -100,7 +100,7 @@ function SaveForm({ state, onSaved }: { state: SearchState; onSaved: (s: SavedSe
           </label>
         ))}
       </fieldset>
-      <PartnerOffersField value={offers} onChange={setOffers} shares="your name, email, phone (if your account has one), and this search's area and price range" />
+      <PartnerOffersField value={offers} onChange={setOffers} shares="your account name and email, your phone if it is confirmed on your account, and this search's area and price range" />
       {error?.status === 409 || error?.status === 400 ? <Notice tone="warning">{error.message}</Notice> : <ErrorBox error={error} />}
       <Button type="submit" className="w-full" loading={busy}>
         Save search
