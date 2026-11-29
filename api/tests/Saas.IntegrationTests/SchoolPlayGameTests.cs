@@ -90,6 +90,28 @@ public sealed class SchoolPlayGameTests(ApiFixture api)
     }
 
     [Fact]
+    public async Task Concurrent_finishes_of_one_round_score_it_once()
+    {
+        var s = await SetupAsync("Finish Race School");
+        await Json(await s.Teacher.PostAsJsonAsync("/api/school/play/words", new { name = "Week one", words = new[] { "CAT", "DOG", "SUN", "HAT" } }, Ct));
+        var ada = await StudentAsync(s, "Ada");
+        for (var round = 0; round < 3; round++)
+        {
+            var dealt = await Json(await StartAsync(ada, "SpellingBee"));
+            var id = dealt.GetProperty("id").GetGuid();
+            var words = dealt.GetProperty("words").EnumerateArray().Select(w => w.GetString()!).ToArray();
+            // Different answers each time: 0 to 4 right.
+            var finishes = Enumerable.Range(0, 8).Select(k => FinishAsync(ada, id, new { answers = words.Select((w, i) => i < k % 5 ? w : "XYZ").ToArray() })).ToList();
+            await Task.WhenAll(finishes);
+            var won = finishes.Where(f => f.Result.IsSuccessStatusCode).ToList();
+            var single = Assert.Single(won);
+            Assert.All(finishes.Except(won), f => Assert.Equal(HttpStatusCode.Conflict, f.Result.StatusCode));
+            var score = (await Json(single.Result)).GetProperty("score").GetInt32();
+            Assert.Equal(score, await api.WithDbAsync(db => db.PlayRounds.IgnoreQueryFilters().Where(r => r.Id == id).Select(r => r.Score).SingleAsync(Ct)));
+        }
+    }
+
+    [Fact]
     public async Task The_times_tables_race_counts_right_answers_inside_the_minute()
     {
         var s = await SetupAsync("Times Race School");

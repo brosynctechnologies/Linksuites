@@ -107,7 +107,7 @@ public sealed class PlayGameService(IAppDbContext db, ITenantContext tenant, Sch
     /// <summary>Scores a round once, from what the server dealt. Only the pupil who started it can finish it, within 30 minutes.</summary>
     private async Task<PlayResultDto> FinishAsync(PlayPlace place, Guid id, FinishPlayRoundRequest r, CancellationToken ct)
     {
-        var round = await db.PlayRounds.FirstOrDefaultAsync(x => x.Id == id && x.StudentId == place.StudentId, ct) ?? throw new NotFoundException("This round");
+        var round = await db.PlayRounds.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.StudentId == place.StudentId, ct) ?? throw new NotFoundException("This round");
         if (round.FinishedAt is not null) throw new ConflictException(Finished, "round_finished");
         var now = clock.GetUtcNow();
         if (now - round.StartedAt > RoundLifetime) throw new ConflictException(Ended, "round_ended");
@@ -134,9 +134,10 @@ public sealed class PlayGameService(IAppDbContext db, ITenantContext tenant, Sch
                 (score, correct) = ScoreMatching(round.Items, r.Pairs);
                 break;
         }
-        round.FinishedAt = now;
-        round.Score = score;
-        await db.SaveChangesAsync(ct);
+        // Conditional on the round still being open, so of two finishes at the same moment only one scores it.
+        if (await db.PlayRounds.Where(x => x.Id == round.Id && x.FinishedAt == null)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.FinishedAt, (DateTimeOffset?)now).SetProperty(x => x.Score, (int?)score), ct) == 0)
+            throw new ConflictException(Finished, "round_finished");
 
         var best = await BestQuery(place.ClassId, round.Game, await ResetAtAsync(place.ClassId, ct))
             .Where(x => x.StudentId == place.StudentId).MaxAsync(x => x.Score, ct) ?? 0;
