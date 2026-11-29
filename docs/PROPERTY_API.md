@@ -432,7 +432,9 @@ places those sit in).
   links to `https://` or a site path (`/rent/lekki-lagos`; anything else stays text), and on a line of its own: `![alt](url)` (shown only
   for an uploaded guide image; any other image is dropped and its alt text kept), `[[listing:{id}]]` (a live listing's card; listings that
   aren't live drop out) and `[[area:{slug}]]` (the place and its four best live listings). The source is HTML-encoded before anything
-  else, so raw HTML and scripts show as text; the renderer only adds its own tags.
+  else, so raw HTML and scripts show as text; the renderer only adds its own tags. Control characters (other than tab and newline) are
+  stripped from the source first (the renderer's own placeholders use one), and a link target can never hold a quote, a tag or a
+  placeholder (such a link stays text), so an href can't break out of its attribute.
 - **Images:** uploaded once (JPEG/PNG/WebP ≤ 15 MB), resized by the photo processor to 960 and 1920 wide WebP (no watermark), original
   deleted. Use `url` (1920) or `cardUrl` (960) in the body; `coverImageId` sets the cover (1920).
 - **Audit:** `article.create`, `article.update` (before and after, body length only), `article.publish`, `article.unpublish`,
