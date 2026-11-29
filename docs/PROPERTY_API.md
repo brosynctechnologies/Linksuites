@@ -374,7 +374,9 @@ through the provider that took the payment; an unclear refund is marked pending 
 - **Creative:** upload the image first (`slot` + `file`, JPEG/PNG/WebP ≤ 15 MB). The photo processor cuts it to the slot's exact size as
   WebP (no watermark) and deletes the original; an image more than 5% off the slot's shape, or narrower than half its width, fails with a
   message naming the size. `linkUrl` must be an absolute `https://` URL (≤ 500); `altText` 3-150 characters. Both can change, and the
-  image can be replaced, while the booking is `Pending` or `InReview`; an approved banner is final (409).
+  image can be replaced, while the booking is `Pending` or `InReview`; an approved banner is final (409). Every change is a new
+  `creativeVersion`: a paid banner stays in review, and the change is a conditional update on the status, so one racing an approval gets
+  409 and never lands on the approved banner.
 - **Booking:** `startsOn` is a Monday from next Monday up to 11 weeks after it; 1-8 weeks; amount = weekly price × weeks. Under one
   advisory lock, every week must have room: paid bookings (`InReview`, `Approved`) and unpaid ones still in their 30-minute hold count
   (409 naming the first full week). Booking again releases the agency's own unpaid holds on those weeks.
@@ -382,7 +384,8 @@ through the provider that took the payment; an unclear refund is marked pending 
   room, otherwise it is refunded in full and the booking is `Cancelled` (`banner.refunded`); a payment for a booking the agency
   cancelled is refunded too. A wrong amount or currency leaves it `Pending` and alerts the buyer (`banner.payment_mismatch`) and Finance
   (`payments.mismatch`) once.
-- **Moderation:** a Moderator approves (`banner.approved`) or rejects with a note (3-500): rejecting refunds the full amount
+- **Moderation:** a Moderator approves (`banner.approved`) or rejects with a note (3-500), naming the `creativeVersion` the queue showed
+  (required to approve, 400 without it; 409 `banner_changed` if the agency changed the banner since, and the console reloads): rejecting refunds the full amount
   (`banner.rejected`); if the provider refuses the refund it's a 503 and the banner stays in review. Both are audited
   (`banner.approve`, `banner.reject`). Only approved banners within their weeks are shown.
 - **Showing and counting:** `/api/ads` returns at most one banner per slot, picked at random among the live ones. The page labels each
@@ -405,7 +408,7 @@ through the provider that took the payment; an unclear refund is marked pending 
 | PUT | `/api/property/banners/{id}/creative` `{ imageId?, linkUrl, altText }` | `BannerBookingDto`; 409 unless Pending or InReview |
 | POST | `/api/property/banners/{id}/cancel` | `BannerBookingDto`; 409 unless unpaid |
 | GET | `/api/admin/property/banners?status=` | `AdminBannerDto[]` (Moderator; without `status`, every paid booking) |
-| POST | `/api/admin/property/banners/{id}/decision` `{ approve, note? }` | 204; 409 unless InReview |
+| POST | `/api/admin/property/banners/{id}/decision` `{ approve, note?, creativeVersion }` | 204; 400 `creativeVersion` to approve without it; 409 unless InReview; 409 `banner_changed` if the creative changed since that version |
 
 ```ts
 BannerStatus = Pending | InReview | Approved | Rejected | Cancelled   // DTOs show "Expired" for an unpaid booking past its hold
@@ -414,7 +417,7 @@ BannerImageDto { id, slotCode, status: MediaStatus, url, width, height, error }
 BannerBookingDto { id, slotCode, slotName, citySlug, cityName, startsOn, endsOn (exclusive), weeks, imageId, imageUrl, linkUrl, altText,
   amountMinor, currency, status, moderationNote, holdExpiresAt, paidAt, refundMinor, refundPending, impressions, clicks, createdAt }
 AdminBannerDto { id, businessName, slotCode, slotName, width, height, cityName, startsOn, endsOn, weeks, imageUrl, linkUrl, altText,
-  amountMinor, currency, status, moderationNote, paidAt, refundMinor, refundPending, impressions, clicks, createdAt }
+  amountMinor, currency, status, moderationNote, paidAt, refundMinor, refundPending, impressions, clicks, createdAt, creativeVersion }
 AdDto { id, slotCode, width, height, imageUrl, linkUrl, altText, advertiser }
 ```
 

@@ -3,7 +3,7 @@
 import { RequireArea } from "@/components/console";
 import { Queue } from "@/components/queue";
 import { PageHeader, StatusBadge } from "@/components/ui";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { day, money, stamp } from "@/lib/format";
 import type { AdminBannerDto } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
@@ -38,7 +38,14 @@ function BannersQueue() {
           rejectLabel: "Reject and refund",
           rejectNote: { label: "Note to the agency", prompt: (b) => `Tell ${b.businessName} why this banner can't run. They are refunded in full.`, required: true },
           decide: async (b, approve, note) => {
-            await api(`/api/admin/property/banners/${b.id}/decision`, { method: "POST", body: { approve, note } });
+            // The decision names the creative version shown here: if the agency changed the banner since, the API refuses it (409
+            // banner_changed) and the queue reloads so the new version can be looked at.
+            try {
+              await api(`/api/admin/property/banners/${b.id}/decision`, { method: "POST", body: { approve, note, creativeVersion: b.creativeVersion } });
+            } catch (err) {
+              if (err instanceof ApiError && err.code === "banner_changed") reload();
+              throw err;
+            }
             setData((xs) => (xs ?? []).filter((x) => x.id !== b.id));
             return approve ? "Banner approved" : "Banner rejected and refunded";
           },

@@ -587,6 +587,8 @@ export interface AdminBannerDto {
   impressions: number;
   clicks: number;
   createdAt: string;
+  /** Goes up with every change the agency makes; a decision sends the version reviewed. */
+  creativeVersion: number;
 }
 
 export type ArticleStatus = "Draft" | "Published";

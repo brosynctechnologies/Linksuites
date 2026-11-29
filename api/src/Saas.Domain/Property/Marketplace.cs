@@ -121,6 +121,11 @@ public class BannerBooking : TenantEntity
     public int RefundAttempts { get; set; }
     public DateTimeOffset? RefundPendingSince { get; set; }
     public DateTimeOffset? RefundAlertedAt { get; set; }
+    /// <summary>
+    /// Goes up by one with every change to the image, link or alt text. The moderation queue shows it and a decision names it, so a
+    /// moderator approves only the creative they saw.
+    /// </summary>
+    public int CreativeVersion { get; set; }
 }
 
 /// <summary>Daily counters per banner: counts only, no visitor identifiers.</summary>

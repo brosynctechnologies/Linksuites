@@ -26,8 +26,10 @@ public sealed record BannerBookingDto(Guid Id, string SlotCode, string SlotName,
     DateTimeOffset HoldExpiresAt, DateTimeOffset? PaidAt, long RefundMinor, bool RefundPending, int Impressions, int Clicks, DateTimeOffset CreatedAt);
 public sealed record AdminBannerDto(Guid Id, string BusinessName, string SlotCode, string SlotName, int Width, int Height, string? CityName,
     DateOnly StartsOn, DateOnly EndsOn, int Weeks, string ImageUrl, string LinkUrl, string AltText, long AmountMinor, string Currency, string Status,
-    string? ModerationNote, DateTimeOffset? PaidAt, long RefundMinor, bool RefundPending, int Impressions, int Clicks, DateTimeOffset CreatedAt);
-public sealed record BannerDecisionRequest(bool Approve, string? Note);
+    string? ModerationNote, DateTimeOffset? PaidAt, long RefundMinor, bool RefundPending, int Impressions, int Clicks, DateTimeOffset CreatedAt,
+    int CreativeVersion);
+/// <param name="CreativeVersion">The creative version the moderator looked at (from the queue). Required to approve; a decision on an older version is 409.</param>
+public sealed record BannerDecisionRequest(bool Approve, string? Note, int? CreativeVersion = null);
 /// <summary>A live banner for a public page. The page labels it "Ad".</summary>
 public sealed record AdDto(Guid Id, string SlotCode, int Width, int Height, string ImageUrl, string LinkUrl, string AltText, string Advertiser);
 public sealed record AdEventRequest(string? Kind);
@@ -351,23 +353,38 @@ public sealed class BannerService(IAppDbContext db, ITenantContext tenant, ICurr
         return await GetAsync(id, ct);
     }
 
-    /// <summary>Changes the image, link or alt text while the booking waits for payment or review. An approved banner is final.</summary>
+    public const string NotEditable = "Only a banner waiting for payment or review can be changed.";
+
+    /// <summary>
+    /// Changes the image, link or alt text while the booking waits for payment or review. Every change is a new creative version; a paid
+    /// banner stays in review, and a moderator's decision on an earlier version is refused. An approved (or rejected) banner is final: the
+    /// change is conditional on the status, so one racing an approval can't land on the approved banner.
+    /// </summary>
     public async Task<BannerBookingDto> UpdateCreativeAsync(Guid id, BannerCreativeRequest r, CancellationToken ct)
     {
-        var booking = await db.BannerBookings.FirstOrDefaultAsync(b => b.Id == id, ct) ?? throw new NotFoundException("Banner");
-        if (booking.Status is not (BannerStatus.Pending or BannerStatus.InReview))
-            throw new ConflictException("Only a banner waiting for payment or review can be changed.");
-        var slot = BannerRules.Slot(booking.SlotCode)!;
+        var current = await db.BannerBookings.AsNoTracking().FirstOrDefaultAsync(b => b.Id == id, ct) ?? throw new NotFoundException("Banner");
+        if (current.Status is not (BannerStatus.Pending or BannerStatus.InReview)) throw new ConflictException(NotEditable);
+        var slot = BannerRules.Slot(current.SlotCode)!;
         var (link, alt) = Creative(r.LinkUrl, r.AltText);
-        if (r.ImageId is { } imageId && imageId != booking.ImageId)
+        var image = r.ImageId is { } imageId && imageId != current.ImageId ? await ReadyImageAsync(imageId, slot, ct) : null;
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // Claims the next version only while the banner is still editable and nobody changed it since it was read; this also holds the row
+        // until the commit, so an approval of the old version waits and then finds the version moved on.
+        var version = current.CreativeVersion;
+        if (await db.BannerBookings.Where(b => b.Id == id && (b.Status == BannerStatus.Pending || b.Status == BannerStatus.InReview) && b.CreativeVersion == version)
+                .ExecuteUpdateAsync(s => s.SetProperty(b => b.CreativeVersion, version + 1), ct) == 0)
+            throw new ConflictException("This banner was approved, rejected or changed meanwhile. Reload it and try again.");
+        var booking = await db.BannerBookings.FirstAsync(b => b.Id == id, ct);
+        if (image is not null)
         {
-            var image = await ReadyImageAsync(imageId, slot, ct);
             booking.ImageId = image.Id;
             booking.ImageUrl = image.Url!;
         }
         booking.LinkUrl = link;
         booking.AltText = alt;
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
         return await GetAsync(id, ct);
     }
 
@@ -477,23 +494,29 @@ public sealed class BannerAdminService(IAppDbContext db, PropertyCore core, Sale
             return new AdminBannerDto(b.Id, r.Name, b.SlotCode, slot?.Name ?? b.SlotCode, slot?.Width ?? 0, slot?.Height ?? 0,
                 b.CityId is { } c ? tree.Find(c)?.Name : null, b.StartsOn, b.EndsOn, b.Weeks, b.ImageUrl, b.LinkUrl, b.AltText, b.AmountMinor, b.Currency,
                 BannerService.StatusOf(b, now), b.ModerationNote, b.PaidAt, b.RefundMinor, b.RefundPendingSince is not null, st?.Impressions ?? 0,
-                st?.Clicks ?? 0, b.CreatedAt);
+                st?.Clicks ?? 0, b.CreatedAt, b.CreativeVersion);
         }).ToList();
     }
 
     public async Task DecideAsync(Guid id, BannerDecisionRequest r, CancellationToken ct)
     {
         var booking = await db.BannerBookings.IgnoreQueryFilters().AsNoTracking().FirstOrDefaultAsync(b => b.Id == id, ct) ?? throw new NotFoundException("Banner");
+        if (r.Approve && r.CreativeVersion is null)
+            throw BadRequestException.Field("creativeVersion", "Send the creative version you reviewed (reload the queue).");
         if (booking.Status != BannerStatus.InReview) throw new ConflictException("Only a paid banner waiting for review can be approved or rejected.");
+        // A decision is on the creative the moderator saw: the agency may have changed it since the queue was loaded.
+        var seen = r.CreativeVersion ?? booking.CreativeVersion;
+        if (seen != booking.CreativeVersion) throw new ConflictException(Changed, "banner_changed");
         var now = core.Now;
         var me = audit.ActorId;
         core.UseTenantOf(booking.TenantId);
         if (r.Approve)
         {
-            if (await db.BannerBookings.Where(b => b.Id == id && b.Status == BannerStatus.InReview)
+            if (await db.BannerBookings.Where(b => b.Id == id && b.Status == BannerStatus.InReview && b.CreativeVersion == seen)
                     .ExecuteUpdateAsync(s => s.SetProperty(b => b.Status, BannerStatus.Approved).SetProperty(b => b.ReviewedAt, (DateTimeOffset?)now)
                         .SetProperty(b => b.ReviewedBy, (Guid?)me).SetProperty(b => b.ModerationNote, (string?)null), ct) == 0)
-                throw new ConflictException("Someone else decided this banner first.");
+                throw await LostAsync(id, seen, ct);
+            booking = await db.BannerBookings.IgnoreQueryFilters().AsNoTracking().FirstAsync(b => b.Id == id, ct);
             audit.Log("banner.approve", nameof(BannerBooking), id.ToString(), booking.TenantId);
             await EmailAsync(booking, "banner.approved", new(), ct);
             await db.SaveChangesAsync(ct);
@@ -502,11 +525,11 @@ public sealed class BannerAdminService(IAppDbContext db, PropertyCore core, Sale
         var note = r.Note?.Trim() ?? "";
         if (note.Length is < 3 or > 500) throw BadRequestException.Field("note", "Tell the agency why (3 to 500 characters).");
         var attempts = booking.RefundAttempts;
-        if (await db.BannerBookings.Where(b => b.Id == id && b.Status == BannerStatus.InReview && b.RefundAttempts == attempts)
+        if (await db.BannerBookings.Where(b => b.Id == id && b.Status == BannerStatus.InReview && b.RefundAttempts == attempts && b.CreativeVersion == seen)
                 .ExecuteUpdateAsync(s => s.SetProperty(b => b.Status, BannerStatus.Rejected).SetProperty(b => b.ModerationNote, note)
                     .SetProperty(b => b.ReviewedAt, (DateTimeOffset?)now).SetProperty(b => b.ReviewedBy, (Guid?)me)
                     .SetProperty(b => b.RefundMinor, booking.AmountMinor).SetProperty(b => b.RefundAttempts, attempts + 1), ct) == 0)
-            throw new ConflictException("Someone else decided this banner first.");
+            throw await LostAsync(id, seen, ct);
         bool sent;
         try
         {
@@ -526,6 +549,17 @@ public sealed class BannerAdminService(IAppDbContext db, PropertyCore core, Sale
         audit.Log("banner.reject", nameof(BannerBooking), id.ToString(), booking.TenantId, after: new { note, refundMinor = booking.AmountMinor });
         await EmailAsync(booking, "banner.rejected", new() { ["note"] = note, ["amount"] = Money.Format(booking.AmountMinor, booking.Currency) }, ct);
         await db.SaveChangesAsync(ct);
+    }
+
+    public const string Changed = "The agency changed this banner after you opened it. Look at it again before deciding.";
+
+    /// <summary>Why a conditional decision changed nothing: the creative moved on, or someone else decided first.</summary>
+    private async Task<ConflictException> LostAsync(Guid id, int seen, CancellationToken ct)
+    {
+        var now = await db.BannerBookings.IgnoreQueryFilters().AsNoTracking().Where(b => b.Id == id).Select(b => new { b.Status, b.CreativeVersion }).FirstAsync(ct);
+        return now.Status == BannerStatus.InReview && now.CreativeVersion != seen
+            ? new ConflictException(Changed, "banner_changed")
+            : new ConflictException("Someone else decided this banner first.");
     }
 
     private async Task EmailAsync(BannerBooking b, string template, Dictionary<string, string> extra, CancellationToken ct)
