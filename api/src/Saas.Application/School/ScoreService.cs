@@ -200,6 +200,23 @@ public sealed class ScoreService(IAppDbContext db, ITenantContext tenant, ICurre
         await MarkStaleAsync(cls.Id, termId, ct);
     }
 
+    /// <summary>
+    /// Empties one score cell (a counted CBT attempt was reopened, so its score no longer stands). Runs in the caller's transaction, under
+    /// the same locks as a write; a locked term is 409 <c>term_locked</c>.
+    /// </summary>
+    internal async Task ClearAsync(Guid enrolmentId, Guid classSubjectId, Guid termId, Guid componentId, CancellationToken ct)
+    {
+        var (cs, cls, _) = await LoadAsync(classSubjectId, termId, ct);
+        await db.LockSharedAsync(AcademicService.AssessmentLockKey(TenantId), ct);
+        await db.LockAsync(LockKey(cls.Id, termId), ct);
+        await EnsureOpenAsync(cls.Id, termId, ct);
+        var row = await db.Scores.FirstOrDefaultAsync(s =>
+            s.EnrolmentId == enrolmentId && s.ClassSubjectId == cs.Id && s.TermId == termId && s.ComponentId == componentId, ct);
+        if (row is null) return;
+        db.Scores.Remove(row);
+        await MarkStaleAsync(cls.Id, termId, ct);
+    }
+
     private async Task WriteLockedAsync(Guid classId, Guid classSubjectId, Guid termId, Guid enrolmentId, Guid componentId, decimal value, CancellationToken ct)
     {
         await db.LockSharedAsync(AcademicService.AssessmentLockKey(TenantId), ct);

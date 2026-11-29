@@ -346,13 +346,36 @@ public sealed class CbtService(
     public async Task<CbtReopenDto> ReopenAsync(Guid id, CancellationToken ct)
     {
         RefuseBursar();
-        var attempt = await db.CbtAttempts.FirstOrDefaultAsync(a => a.Id == id, ct) ?? throw new NotFoundException("This test");
-        var paper = await db.CbtPapers.AsNoTracking().FirstOrDefaultAsync(p => p.Id == attempt.PaperId, ct) ?? throw new NotFoundException("This test");
+        var paperId = await db.CbtAttempts.AsNoTracking().Where(a => a.Id == id).Select(a => (Guid?)a.PaperId).FirstOrDefaultAsync(ct)
+            ?? throw new NotFoundException("This test");
+        var paper = await db.CbtPapers.AsNoTracking().FirstOrDefaultAsync(p => p.Id == paperId, ct) ?? throw new NotFoundException("This test");
         if (!access.IsLeadership && !await access.TeachesClassSubjectAsync(paper.ClassSubjectId, ct))
             throw new NotFoundException("This test");
-        attempt.ReopenedAt ??= clock.GetUtcNow();
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // The same lock as a hand-in, the timed-out marking and the teacher's marking: none of them writes a score after this reopen.
+        await db.LockAsync(AttemptLockKey(id), ct);
+        var attempt = await db.CbtAttempts.FirstAsync(a => a.Id == id, ct);
+        if (attempt.ReopenedAt is null)
+        {
+            // A counted attempt's score doesn't stand while the new sitting is unmarked: the cell is emptied (409 term_locked when the
+            // term is locked, since the sheet can't change then).
+            if (paper.AssessmentComponentId is Guid componentId && attempt.SubmittedAt is not null)
+            {
+                try
+                {
+                    await scores.ClearAsync(attempt.EnrolmentId, paper.ClassSubjectId, paper.TermId, componentId, ct);
+                }
+                catch (BadRequestException)
+                {
+                    // The class has moved to another session since the paper's term: there is no score cell of this term to clear.
+                }
+            }
+            attempt.ReopenedAt = clock.GetUtcNow();
+        }
         await db.SaveChangesAsync(ct);
-        return new CbtReopenDto(attempt.Id, attempt.ReopenedAt.Value);
+        await tx.CommitAsync(ct);
+        return new CbtReopenDto(attempt.Id, attempt.ReopenedAt!.Value);
     }
 
     public async Task<CbtStartDto> StartAsync(Guid id, CancellationToken ct)

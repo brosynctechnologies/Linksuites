@@ -86,8 +86,88 @@ public sealed class PropertyBannerTests(ApiFixture api)
         (await api.WithDbAsync(db => db.Notifications.IgnoreQueryFilters().AsNoTracking().Where(n => n.TemplateKey == template).ToListAsync(Ct)))
         .Count(n => n.Payload is { } p && p.TryGetValue("reference", out var r) && r == reference);
 
-    private static Task<HttpResponseMessage> DecideAsync(HttpClient admin, Guid id, bool approve, string? note = null) =>
-        admin.PostAsJsonAsync($"/api/admin/property/banners/{id}/decision", new { approve, note }, Ct);
+    /// <summary>The creative version the moderator's queue shows for the banner (null when it isn't in the queue).</summary>
+    private static async Task<int?> VersionAsync(HttpClient admin, Guid id)
+    {
+        var row = (await Json(await admin.GetAsync("/api/admin/property/banners", Ct))).EnumerateArray().FirstOrDefault(b => b.GetProperty("id").GetGuid() == id);
+        return row.ValueKind == JsonValueKind.Undefined ? null : row.GetProperty("creativeVersion").GetInt32();
+    }
+
+    /// <summary>Decides on the version the queue shows now, as the console does.</summary>
+    private static async Task<HttpResponseMessage> DecideAsync(HttpClient admin, Guid id, bool approve, string? note = null) =>
+        await DecideOnAsync(admin, id, approve, await VersionAsync(admin, id), note);
+
+    private static Task<HttpResponseMessage> DecideOnAsync(HttpClient admin, Guid id, bool approve, int? creativeVersion, string? note = null) =>
+        admin.PostAsJsonAsync($"/api/admin/property/banners/{id}/decision", new { approve, note, creativeVersion }, Ct);
+
+    private Task<HttpResponseMessage> EditAsync(HttpClient agency, Guid id, string link, string alt = "Changed creative") =>
+        agency.PutAsJsonAsync($"/api/property/banners/{id}/creative", new { linkUrl = link, altText = alt }, Ct);
+
+    [Fact]
+    public async Task An_edit_after_payment_goes_back_to_review_and_a_decision_on_the_old_version_is_refused()
+    {
+        var agency = await kit.AgencyAsync("Swapping Advertiser");
+        var purchase = await BookAsync(agency.Client, Body(await ImageAsync(agency.Client, "city-top"), Week(10), slot: "city-top", city: "abuja"));
+        var id = purchase.GetProperty("bannerId").GetGuid();
+        // Before payment: edits are free and the version moves on.
+        Assert.True((await EditAsync(agency.Client, id, "https://agency.example.com/first")).IsSuccessStatusCode);
+        await PayAsync(agency.Client, purchase);
+
+        var admin = await kit.AdminAsync();
+        var seen = await VersionAsync(admin, id);
+        Assert.NotNull(seen);
+        // The moderator looked at version `seen`; the agency swaps the link before the decision.
+        var edited = await EditAsync(agency.Client, id, "https://evil.example.com/swapped");
+        Assert.True(edited.IsSuccessStatusCode, await edited.Content.ReadAsStringAsync(Ct));
+        Assert.Equal("InReview", (await Json(edited)).GetProperty("status").GetString());
+        Assert.Equal(HttpStatusCode.Conflict, (await DecideOnAsync(admin, id, approve: true, seen)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await DecideOnAsync(admin, id, approve: true, null)).StatusCode);
+        Assert.Equal("InReview", (await Json(await agency.Client.GetAsync($"/api/property/banners/{id}", Ct))).GetProperty("status").GetString());
+
+        // Approving what the queue shows now approves the new link, and it is then final.
+        var now = await VersionAsync(admin, id);
+        Assert.True(now > seen);
+        (await DecideOnAsync(admin, id, approve: true, now)).EnsureSuccessStatusCode();
+        Assert.Equal("https://evil.example.com/swapped", (await Json(await agency.Client.GetAsync($"/api/property/banners/{id}", Ct))).GetProperty("linkUrl").GetString());
+        Assert.Equal(HttpStatusCode.Conflict, (await EditAsync(agency.Client, id, "https://agency.example.com/after")).StatusCode);
+    }
+
+    [Fact]
+    public async Task An_edit_racing_an_approval_never_lands_on_the_approved_banner()
+    {
+        var agency = await kit.AgencyAsync("Racing Advertiser");
+        var admin = await kit.AdminAsync();
+        for (var i = 0; i < 6; i++)
+        {
+            var purchase = await BookAsync(agency.Client, Body(await ImageAsync(agency.Client, "city-top"), Week(i % 3 + 9), slot: "city-top", city: "abuja"));
+            var id = purchase.GetProperty("bannerId").GetGuid();
+            await PayAsync(agency.Client, purchase);
+            var seen = await VersionAsync(admin, id);
+            var edit = EditAsync(agency.Client, id, $"https://agency.example.com/race-{i}");
+            var decide = DecideOnAsync(admin, id, approve: true, seen);
+            await Task.WhenAll(edit, decide);
+            var (edited, approved) = (edit.Result.IsSuccessStatusCode, decide.Result.IsSuccessStatusCode);
+            var row = await api.WithDbAsync(db => db.BannerBookings.IgnoreQueryFilters().AsNoTracking().SingleAsync(b => b.Id == id, Ct));
+            if (approved)
+            {
+                // ...but an approved banner is exactly what the moderator saw.
+                Assert.Equal(BannerStatus.Approved, row.Status);
+                Assert.Equal("https://agency.example.com/new-homes", row.LinkUrl);
+                Assert.Equal(seen, row.CreativeVersion);
+                Assert.Equal(HttpStatusCode.Conflict, edit.Result.StatusCode);
+            }
+            else
+            {
+                Assert.Equal(HttpStatusCode.Conflict, decide.Result.StatusCode);
+                Assert.True(edited);
+                Assert.Equal(BannerStatus.InReview, row.Status);
+                Assert.Equal($"https://agency.example.com/race-{i}", row.LinkUrl);
+            }
+            // Free the week for the next round.
+            await api.WithDbAsync(db => db.BannerBookings.IgnoreQueryFilters().Where(b => b.Id == id)
+                .ExecuteUpdateAsync(s => s.SetProperty(b => b.Status, BannerStatus.Cancelled), Ct));
+        }
+    }
 
     [Fact]
     public async Task Slots_cities_and_free_weeks_are_listed()
@@ -187,11 +267,22 @@ public sealed class PropertyBannerTests(ApiFixture api)
         Assert.Equal("https://agency.example.com/new-homes", ad.GetProperty("linkUrl").GetString());
         Assert.Equal("New homes in Lekki from Example Realty", ad.GetProperty("altText").GetString());
 
-        foreach (var kind in new[] { "Impression", "Impression", "Click" })
-            Assert.Equal(HttpStatusCode.NoContent, (await visitor.PostAsJsonAsync($"/api/ads/{id}/events", new { kind }, Ct)).StatusCode);
+        // Two visitors (two IPs). Each counts once per banner per day for each kind: repeats and reloads don't add up.
+        async Task<HttpStatusCode> EventAsync(string ip, string kind)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/ads/{id}/events") { Content = JsonContent.Create(new { kind }) };
+            request.Headers.Add("X-Forwarded-For", ip);
+            return (await visitor.SendAsync(request, Ct)).StatusCode;
+        }
+        foreach (var (ip, kind) in new[] { ("203.0.113.7", "Impression"), ("203.0.113.7", "Impression"), ("203.0.113.8", "Impression"),
+                     ("203.0.113.7", "Click"), ("203.0.113.7", "Click"), ("203.0.113.8", "Impression") })
+            Assert.Equal(HttpStatusCode.NoContent, await EventAsync(ip, kind));
         Assert.Equal(HttpStatusCode.BadRequest, (await visitor.PostAsJsonAsync($"/api/ads/{id}/events", new { kind = "Hover" }, Ct)).StatusCode);
         var mine = (await Json(await agency.Client.GetAsync("/api/property/banners", Ct)))[0];
         Assert.Equal(("Approved", 2, 1), (mine.GetProperty("status").GetString(), mine.GetProperty("impressions").GetInt32(), mine.GetProperty("clicks").GetInt32()));
+        // Only counts are stored: no IP anywhere in the banner's stats.
+        var stats = await api.WithDbAsync(db => db.BannerStats.IgnoreQueryFilters().AsNoTracking().Where(x => x.BookingId == id).ToListAsync(Ct));
+        Assert.DoesNotContain("203.0.113", System.Text.Json.JsonSerializer.Serialize(stats));
         Assert.Equal(HttpStatusCode.Conflict, (await agency.Client.PutAsJsonAsync($"/api/property/banners/{id}/creative",
             new { linkUrl = "https://agency.example.com/other", altText = "Changed after approval" }, Ct)).StatusCode);
     }

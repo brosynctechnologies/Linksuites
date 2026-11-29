@@ -94,7 +94,6 @@ export default function PartnerOffersPage() {
 
 function OptInForm({ onDone }: { onDone: (d: PartnerOffersDto) => void }) {
   const [offers, setOffers] = useState<PartnerCategory[]>([]);
-  const [phone, setPhone] = useState("");
   const [area, setArea] = useState("");
   const [budget, setBudget] = useState("");
   const [busy, setBusy] = useState(false);
@@ -109,7 +108,7 @@ function OptInForm({ onDone }: { onDone: (d: PartnerOffersDto) => void }) {
       onDone(
         await api<PartnerOffersDto>("/api/me/partner-offers", {
           method: "POST",
-          body: { categories: offers, phone: phone.trim() || null, area: area.trim() || null, budget: budget.trim() || null },
+          body: { categories: offers, area: area.trim() || null, budget: budget.trim() || null },
         }),
       );
       setOffers([]);
@@ -125,9 +124,8 @@ function OptInForm({ onDone }: { onDone: (d: PartnerOffersDto) => void }) {
     <section>
       <SectionTitle>Ask for offers</SectionTitle>
       <form onSubmit={submit} className="space-y-3">
-        <PartnerOffersField value={offers} onChange={setOffers} shares="your name, email and the details below" />
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Input label="Phone (optional)" type="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} error={error?.field("phone")} />
+        <PartnerOffersField value={offers} onChange={setOffers} shares="your account name and email, your phone if it is confirmed on your account, and the details below" />
+        <div className="grid gap-3 sm:grid-cols-2">
           <Input label="Area (optional)" value={area} onChange={(e) => setArea(e.target.value)} placeholder="Lekki, Lagos" error={error?.field("area")} />
           <Input label="Budget (optional)" value={budget} onChange={(e) => setBudget(e.target.value)} placeholder="₦3m a year" error={error?.field("budget")} />
         </div>

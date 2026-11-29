@@ -225,7 +225,11 @@ function PupilRow({ pupil, readOnly, onSaved }: { pupil: ClassDevicePupilDto; re
           {pupil.firstName} {pupil.lastName}
         </span>
         <span className="flex flex-wrap items-center gap-1.5">
-          {pupil.lockedUntil && <Badge tone="brick">Locked until {formatStamp(pupil.lockedUntil)}</Badge>}
+          {pupil.needsNewCode ? (
+            <Badge tone="brick">Locked: set a new code</Badge>
+          ) : (
+            pupil.lockedUntil && <Badge tone="brick">Locked until {formatStamp(pupil.lockedUntil)}</Badge>
+          )}
           <Badge tone={pupil.hasCode ? "pass" : "neutral"}>{pupil.hasCode ? "Has a code" : "No code"}</Badge>
           {!readOnly && !editing && (
             <Button variant="secondary" onClick={() => setEditing(true)}>

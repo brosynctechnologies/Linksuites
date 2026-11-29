@@ -331,9 +331,11 @@ only ever built from a consent the seeker gave, and only active partners in the 
 - **Where the box is:** the enquiry form (listing and project), the save-search form and the account page `/me/offers`.
   `EnquiryRequest` and `SaveSearchRequest` gain `partnerOffers?: PartnerCategory[]` (empty or missing = no consent). On an enquiry it
   needs a signed-in seeker (signed out: 400 `partnerOffers`), so the consent can be listed and withdrawn.
-- **What is shared** (a snapshot when the box is ticked): enquiry → the name, phone and email typed, the listing or project title and
-  link, its area and price; saved search → the account's name, email and phone (if any), the search's area and price range; profile →
-  the account's name and email plus the optional phone, area and budget typed.
+- **What is shared** (a snapshot when the box is ticked): always the **account's own** name and email, and its phone only when it is
+  confirmed on the account. Details typed on an enquiry go to the agent only, never to partners (they may be someone else's). Plus:
+  enquiry → the listing or project title and link, its area and price; saved search → the search's area and price range; profile → the
+  optional area and budget typed. A `phone` sent to the profile opt-in must be the account's confirmed phone (400 `phone` otherwise); the
+  page no longer asks for one.
 - **Who gets it:** each active partner with a ticked category is emailed (`partner.lead`), except that a partner hears about the same
   seeker in a category at most once in 30 days (every tick is still recorded). A `PartnerLead` row records the partner, its name and email
   at the time, the categories and when.
@@ -343,7 +345,7 @@ only ever built from a consent the seeker gave, and only active partners in the 
 | Method | Path | Result |
 |---|---|---|
 | GET | `/api/me/partner-offers` | `PartnerOffersDto` (newest first, up to 200) |
-| POST | `/api/me/partner-offers` `{ categories, phone?, area? ≤ 100, budget? ≤ 100 }` | `PartnerOffersDto`; 400 `categories` when none |
+| POST | `/api/me/partner-offers` `{ categories, phone?, area? ≤ 100, budget? ≤ 100 }` | `PartnerOffersDto`; 400 `categories` when none; 400 `phone` unless it is the account's confirmed phone |
 | POST | `/api/me/partner-offers/{id}/withdraw` | `PartnerOffersDto` |
 | GET | `/api/admin/property/partners` | `PartnerDto[]` (Moderator) |
 | POST | `/api/admin/property/partners` `SavePartnerRequest` | `PartnerDto`; audited `partner.create` |
@@ -374,7 +376,9 @@ through the provider that took the payment; an unclear refund is marked pending 
 - **Creative:** upload the image first (`slot` + `file`, JPEG/PNG/WebP ≤ 15 MB). The photo processor cuts it to the slot's exact size as
   WebP (no watermark) and deletes the original; an image more than 5% off the slot's shape, or narrower than half its width, fails with a
   message naming the size. `linkUrl` must be an absolute `https://` URL (≤ 500); `altText` 3-150 characters. Both can change, and the
-  image can be replaced, while the booking is `Pending` or `InReview`; an approved banner is final (409).
+  image can be replaced, while the booking is `Pending` or `InReview`; an approved banner is final (409). Every change is a new
+  `creativeVersion`: a paid banner stays in review, and the change is a conditional update on the status, so one racing an approval gets
+  409 and never lands on the approved banner.
 - **Booking:** `startsOn` is a Monday from next Monday up to 11 weeks after it; 1-8 weeks; amount = weekly price × weeks. Under one
   advisory lock, every week must have room: paid bookings (`InReview`, `Approved`) and unpaid ones still in their 30-minute hold count
   (409 naming the first full week). Booking again releases the agency's own unpaid holds on those weeks.
@@ -382,18 +386,21 @@ through the provider that took the payment; an unclear refund is marked pending 
   room, otherwise it is refunded in full and the booking is `Cancelled` (`banner.refunded`); a payment for a booking the agency
   cancelled is refunded too. A wrong amount or currency leaves it `Pending` and alerts the buyer (`banner.payment_mismatch`) and Finance
   (`payments.mismatch`) once.
-- **Moderation:** a Moderator approves (`banner.approved`) or rejects with a note (3-500): rejecting refunds the full amount
+- **Moderation:** a Moderator approves (`banner.approved`) or rejects with a note (3-500), naming the `creativeVersion` the queue showed
+  (required to approve, 400 without it; 409 `banner_changed` if the agency changed the banner since, and the console reloads): rejecting refunds the full amount
   (`banner.rejected`); if the provider refuses the refund it's a 503 and the banner stays in review. Both are audited
   (`banner.approve`, `banner.reject`). Only approved banners within their weeks are shown.
 - **Showing and counting:** `/api/ads` returns at most one banner per slot, picked at random among the live ones. The page labels each
   banner "Ad" with the advertiser's name and links with `rel="sponsored"`. Impressions (once, when half the banner is on screen) and clicks
-  are counted per banner per day; no IP, cookie or visitor id is stored and no third-party script is used. The events route has its own
+  are counted per banner per day, once per visitor (IP) per banner per kind per Lagos day (repeats answer 204 and are not counted; the
+  check is in the server's memory only, under a salted hash of the IP, for a day); no IP, cookie or visitor id is stored and no
+  third-party script is used. The events route has its own
   per-IP limit (`RateLimits:AdEventsPerMinute`, default 120).
 
 | Method | Path | Result |
 |---|---|---|
 | GET | `/api/ads?page=search\|city&location={slug}` | `AdDto[]` (public) |
-| POST | `/api/ads/{id}/events` `{ kind: "Impression" \| "Click" }` | 204; 404 unless the banner is live now; 400 for another kind |
+| POST | `/api/ads/{id}/events` `{ kind: "Impression" \| "Click" }` | 204 (counted once per IP, banner, kind and day); 404 unless the banner is live now; 400 for another kind |
 | GET | `/api/property/banner-options` | `{ slots: BannerSlotDto[], cities: [{ slug, name }] }` |
 | GET | `/api/property/banner-slots/{code}/weeks?city=` | `[{ startsOn, remaining }]` for the 12 bookable weeks; 400 `city` for `city-top` without a city |
 | POST | `/api/property/banner-images` multipart `slot`, `file` | `BannerImageDto` (Processing) |
@@ -405,7 +412,7 @@ through the provider that took the payment; an unclear refund is marked pending 
 | PUT | `/api/property/banners/{id}/creative` `{ imageId?, linkUrl, altText }` | `BannerBookingDto`; 409 unless Pending or InReview |
 | POST | `/api/property/banners/{id}/cancel` | `BannerBookingDto`; 409 unless unpaid |
 | GET | `/api/admin/property/banners?status=` | `AdminBannerDto[]` (Moderator; without `status`, every paid booking) |
-| POST | `/api/admin/property/banners/{id}/decision` `{ approve, note? }` | 204; 409 unless InReview |
+| POST | `/api/admin/property/banners/{id}/decision` `{ approve, note?, creativeVersion }` | 204; 400 `creativeVersion` to approve without it; 409 unless InReview; 409 `banner_changed` if the creative changed since that version |
 
 ```ts
 BannerStatus = Pending | InReview | Approved | Rejected | Cancelled   // DTOs show "Expired" for an unpaid booking past its hold
@@ -414,7 +421,7 @@ BannerImageDto { id, slotCode, status: MediaStatus, url, width, height, error }
 BannerBookingDto { id, slotCode, slotName, citySlug, cityName, startsOn, endsOn (exclusive), weeks, imageId, imageUrl, linkUrl, altText,
   amountMinor, currency, status, moderationNote, holdExpiresAt, paidAt, refundMinor, refundPending, impressions, clicks, createdAt }
 AdminBannerDto { id, businessName, slotCode, slotName, width, height, cityName, startsOn, endsOn, weeks, imageUrl, linkUrl, altText,
-  amountMinor, currency, status, moderationNote, paidAt, refundMinor, refundPending, impressions, clicks, createdAt }
+  amountMinor, currency, status, moderationNote, paidAt, refundMinor, refundPending, impressions, clicks, createdAt, creativeVersion }
 AdDto { id, slotCode, width, height, imageUrl, linkUrl, altText, advertiser }
 ```
 
@@ -432,7 +439,9 @@ places those sit in).
   links to `https://` or a site path (`/rent/lekki-lagos`; anything else stays text), and on a line of its own: `![alt](url)` (shown only
   for an uploaded guide image; any other image is dropped and its alt text kept), `[[listing:{id}]]` (a live listing's card; listings that
   aren't live drop out) and `[[area:{slug}]]` (the place and its four best live listings). The source is HTML-encoded before anything
-  else, so raw HTML and scripts show as text; the renderer only adds its own tags.
+  else, so raw HTML and scripts show as text; the renderer only adds its own tags. Control characters (other than tab and newline) are
+  stripped from the source first (the renderer's own placeholders use one), and a link target can never hold a quote, a tag or a
+  placeholder (such a link stays text), so an href can't break out of its attribute.
 - **Images:** uploaded once (JPEG/PNG/WebP ≤ 15 MB), resized by the photo processor to 960 and 1920 wide WebP (no watermark), original
   deleted. Use `url` (1920) or `cardUrl` (960) in the body; `coverImageId` sets the cover (1920).
 - **Audit:** `article.create`, `article.update` (before and after, body length only), `article.publish`, `article.unpublish`,

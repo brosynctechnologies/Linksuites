@@ -203,6 +203,65 @@ public sealed class SchoolClassDeviceTests(ApiFixture api)
         await Json(await anon.SendAsync(DeviceRequest(HttpMethod.Get, "/api/class-device", device), Ct));
     }
 
+    private Task<HttpResponseMessage> TryCodeAsync(string device, Guid studentId, int[] code) =>
+        api.CreateClient().SendAsync(DeviceRequest(HttpMethod.Post, "/api/class-device/sign-in", device, body: new { studentId, code }), Ct);
+
+    [Fact]
+    public async Task Too_many_wrong_codes_on_one_device_sign_it_out_and_tell_the_class_teacher()
+    {
+        var s = await SetupAsync("Device Budget School");
+        var device = await DeviceAsync(s);
+        var pupils = new List<Guid> { s.AdaId, s.BolaId, await kit.StudentAsync(s.School, s.ClassId, "Chidi"), await kit.StudentAsync(s.School, s.ClassId, "Dayo") };
+        foreach (var p in pupils) await Json(await s.Teacher.PutAsJsonAsync($"/api/school/students/{p}/picture-code", new { code = AdaCode }, Ct));
+
+        // Five wrong codes lock each pupil; across pupils the device keeps count.
+        var failures = 0;
+        foreach (var p in pupils)
+            for (var i = 0; i < Saas.Application.School.ClassDeviceService.MaxFailures && failures < Saas.Application.School.ClassDeviceService.DeviceFailureBudget - 1; i++, failures++)
+                Assert.True((await TryCodeAsync(device, p, [0, 0, 0, 0])).StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Conflict);
+        Assert.Equal(Saas.Application.School.ClassDeviceService.DeviceFailureBudget - 1, failures);
+        await Json(await api.CreateClient().SendAsync(DeviceRequest(HttpMethod.Get, "/api/class-device", device), Ct)); // still signed in
+
+        // The budget's last wrong code signs the device out, and the class teacher is told in the app.
+        var last = await ProblemAsync(await TryCodeAsync(device, pupils[^1], [0, 0, 0, 0]), HttpStatusCode.Unauthorized);
+        Assert.Equal("device_signed_out", last.GetProperty("code").GetString());
+        await ProblemAsync(await api.CreateClient().SendAsync(DeviceRequest(HttpMethod.Get, "/api/class-device", device), Ct), HttpStatusCode.Unauthorized);
+        Assert.NotNull(await api.WithDbAsync(db => db.ClassDevices.IgnoreQueryFilters().Where(d => d.ClassId == s.ClassId).Select(d => d.EndedAt).SingleAsync(Ct)));
+        var told = await api.WithDbAsync(db => db.UserNotifications.IgnoreQueryFilters()
+            .Where(n => n.TenantId == s.School.TenantId && n.Kind == "school.class_device_signed_out").ToListAsync(Ct));
+        Assert.NotEmpty(told);
+        Assert.All(told, n => Assert.StartsWith("/app/class-devices", n.Link));
+    }
+
+    [Fact]
+    public async Task After_a_second_lockout_the_teacher_must_set_a_new_code()
+    {
+        var s = await SetupAsync("Device Escalation School");
+        var device = await DeviceAsync(s);
+        Task ExpireLockAsync() => api.WithDbAsync(db => db.PupilSignInCodes.IgnoreQueryFilters().Where(p => p.StudentId == s.AdaId)
+            .ExecuteUpdateAsync(x => x.SetProperty(p => p.LockedUntil, DateTimeOffset.UtcNow.AddSeconds(-1)), Ct));
+        async Task LockOutAsync()
+        {
+            for (var i = 0; i < 4; i++) await ProblemAsync(await TryCodeAsync(device, s.AdaId, [0, 0, 0, 0]), HttpStatusCode.BadRequest);
+            await ProblemAsync(await TryCodeAsync(device, s.AdaId, [0, 0, 0, 0]), HttpStatusCode.Conflict);
+        }
+
+        // First lockout: it runs out by itself.
+        await LockOutAsync();
+        await ExpireLockAsync();
+        // Second lockout: running out is not enough, the right code is refused until the teacher sets a new one.
+        await LockOutAsync();
+        await ExpireLockAsync();
+        Assert.Equal("pupil_locked", (await ProblemAsync(await TryCodeAsync(device, s.AdaId, AdaCode), HttpStatusCode.Conflict)).GetProperty("code").GetString());
+        var ada = (await Json(await s.Teacher.GetAsync($"/api/school/classes/{s.ClassId}/device-sign-in", Ct))).GetProperty("pupils").EnumerateArray()
+            .Single(p => p.GetProperty("firstName").GetString() == "Ada");
+        Assert.True(ada.GetProperty("needsNewCode").GetBoolean());
+
+        await Json(await s.Teacher.PutAsJsonAsync($"/api/school/students/{s.AdaId}/picture-code", new { code = AdaCode }, Ct));
+        await SignInAsync(device, s.AdaId, AdaCode);
+        Assert.Equal(0, await api.WithDbAsync(db => db.PupilSignInCodes.IgnoreQueryFilters().Where(p => p.StudentId == s.AdaId).Select(p => p.Lockouts).SingleAsync(Ct)));
+    }
+
     [Fact]
     public async Task Nothing_works_outside_the_registered_device_and_the_teacher_can_end_it()
     {

@@ -76,8 +76,10 @@ public sealed class LeadService(IAppDbContext db, ICurrentUser user, PropertyCor
             {
                 PricePeriod.Year => " a year", PricePeriod.Month => " a month", PricePeriod.Night => " a night", _ => "",
             };
+            // Partners get the account's own details, never the ones typed on the enquiry (they may be someone else's).
+            var account = await partners.AccountDetailsAsync(user.UserId!.Value, ct);
             await partners.ConsentAsync(user.UserId!.Value, offers, ConsentSource.Enquiry, enquiry.Id,
-                new SharedDetailsDto(enquiry.Name, enquiry.Phone, enquiry.Email, listing.Title, core.ListingUrl(agencySlug, listing.Slug),
+                new SharedDetailsDto(account.Name, account.Phone, account.Email, listing.Title, core.ListingUrl(agencySlug, listing.Slug),
                     await AreaNameAsync(listing.LocationId, ct), price), listing.Id, ct);
         }
         await db.SaveChangesAsync(ct);
@@ -108,8 +110,9 @@ public sealed class LeadService(IAppDbContext db, ICurrentUser user, PropertyCor
         if (offers.Count > 0)
         {
             var agencySlug = await db.AgencyProfiles.Where(a => a.TenantId == project.TenantId).Select(a => a.Slug).FirstAsync(ct);
+            var account = await partners.AccountDetailsAsync(user.UserId!.Value, ct);
             await partners.ConsentAsync(user.UserId!.Value, offers, ConsentSource.Enquiry, enquiry.Id,
-                new SharedDetailsDto(enquiry.Name, enquiry.Phone, enquiry.Email, project.Name, core.ProjectUrl(agencySlug, project.Slug),
+                new SharedDetailsDto(account.Name, account.Phone, account.Email, project.Name, core.ProjectUrl(agencySlug, project.Slug),
                     await AreaNameAsync(project.LocationId, ct), null), null, ct);
         }
         await db.SaveChangesAsync(ct);

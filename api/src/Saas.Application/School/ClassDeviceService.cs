@@ -13,7 +13,8 @@ public sealed record SetClassDeviceSignInRequest(bool Enabled);
 /// <param name="Code">Four symbols, each 0 to 9: the pictures (or digits) the pupil taps on the class device.</param>
 public sealed record SetPictureCodeRequest(IReadOnlyList<int>? Code);
 public sealed record PupilCodeDto(Guid StudentId, bool HasCode);
-public sealed record ClassDevicePupilDto(Guid StudentId, string FirstName, string LastName, bool HasCode, DateTimeOffset? LockedUntil);
+/// <param name="NeedsNewCode">Locked out twice: only a new code from the teacher lets the pupil sign in again.</param>
+public sealed record ClassDevicePupilDto(Guid StudentId, string FirstName, string LastName, bool HasCode, DateTimeOffset? LockedUntil, bool NeedsNewCode = false);
 public sealed record ClassDeviceDto(Guid Id, string? Label, DateTimeOffset RegisteredAt, DateTimeOffset ExpiresAt, DateTimeOffset? LastSeenAt);
 public sealed record ClassDeviceSettingsDto(
     Guid ClassId, string ClassName, bool Enabled, bool Allowed, IReadOnlyList<ClassDevicePupilDto> Pupils, IReadOnlyList<ClassDeviceDto> Devices);
@@ -44,11 +45,16 @@ public sealed record DevicePupil(Guid DeviceId, PlayPlace Place, string FirstNam
 /// </summary>
 public sealed class ClassDeviceService(
     IAppDbContext db, ITenantContext tenant, ICurrentUser user, SchoolAccess access, PlayService play, SchoolPhotoSigner signer,
-    MediaOptions media, TimeProvider clock)
+    MediaOptions media, TimeProvider clock, SchoolFeed feed)
 {
     public const int CodeLength = 4;
     public const int MaxFailures = 5;
     public static readonly TimeSpan LockFor = TimeSpan.FromMinutes(15);
+    /// <summary>At this many lockouts (since the code was set or the pupil last signed in) the teacher must set a new code.</summary>
+    public const int MaxLockouts = 2;
+    /// <summary>Wrong codes one device may send in <see cref="DeviceFailureWindow"/>, whatever the pupils; the last one signs it out.</summary>
+    public const int DeviceFailureBudget = 20;
+    public static readonly TimeSpan DeviceFailureWindow = TimeSpan.FromHours(1);
     public static readonly TimeSpan LinkLifetime = TimeSpan.FromMinutes(10);
     public static readonly TimeSpan DeviceLifetime = TimeSpan.FromDays(7);
     public static readonly TimeSpan PupilLifetime = TimeSpan.FromMinutes(60);
@@ -145,6 +151,7 @@ public sealed class ClassDeviceService(
         }
         row.CodeHash = HashCode(studentId, code, RandomNumberGenerator.GetHexString(16, lowercase: true));
         row.FailedCount = 0;
+        row.Lockouts = 0;
         row.LockedUntil = null;
         row.SetBy = UserId;
         row.SetAt = clock.GetUtcNow();
@@ -162,13 +169,13 @@ public sealed class ClassDeviceService(
                             select new
                             {
                                 s.Id, s.FirstName, s.LastName,
-                                Code = db.PupilSignInCodes.Where(p => p.StudentId == s.Id).Select(p => new { p.LockedUntil }).FirstOrDefault(),
+                                Code = db.PupilSignInCodes.Where(p => p.StudentId == s.Id).Select(p => new { p.LockedUntil, p.Lockouts }).FirstOrDefault(),
                             }).ToListAsync(ct);
         var devices = await db.ClassDevices.AsNoTracking().Where(d => d.ClassId == cls.Id && d.EndedAt == null && d.ExpiresAt > now)
             .OrderByDescending(d => d.CreatedAt).ToListAsync(ct);
         return new ClassDeviceSettingsDto(cls.Id, cls.Name, cls.DeviceSignInEnabled, await AllowedAsync(cls, ct),
             pupils.Select(p => new ClassDevicePupilDto(p.Id, p.FirstName, p.LastName, p.Code is not null,
-                p.Code?.LockedUntil is { } until && until > now ? until : null)).ToList(),
+                p.Code?.LockedUntil is { } until && until > now ? until : null, p.Code is { Lockouts: >= MaxLockouts })).ToList(),
             devices.Select(d => new ClassDeviceDto(d.Id, d.Label, d.CreatedAt, d.ExpiresAt, d.LastSeenAt)).ToList());
     }
 
@@ -265,22 +272,31 @@ public sealed class ClassDeviceService(
                            where e.ClassId == cls.Id && s.Id == r.StudentId && s.Status == StudentStatus.Active
                            select new { s.Id, s.FirstName }).FirstOrDefaultAsync(ct);
         var row = pupil is null ? null : await db.PupilSignInCodes.FirstOrDefaultAsync(p => p.StudentId == pupil.Id, ct);
-        if (pupil is null || row is null) throw new BadRequestException(Wrong);
-        if (row.LockedUntil is { } until && until > now) throw new PupilLockedException();
+        if (pupil is null || row is null)
+        {
+            await CountFailureAsync(device, cls, now, tx, ct);
+            await tx.CommitAsync(ct);
+            throw new BadRequestException(Wrong);
+        }
+        if (row.Lockouts >= MaxLockouts || (row.LockedUntil is { } until && until > now)) throw new PupilLockedException();
         if (!Matches(row.CodeHash, pupil.Id, code))
         {
             row.FailedCount++;
             if (row.FailedCount >= MaxFailures)
             {
+                // Each lockout is longer to get past: the second one lasts until the teacher sets a new code.
                 row.FailedCount = 0;
+                row.Lockouts++;
                 row.LockedUntil = now.Add(LockFor);
             }
             await db.SaveChangesAsync(ct);
+            await CountFailureAsync(device, cls, now, tx, ct);
             await tx.CommitAsync(ct);
             if (row.LockedUntil is { } locked && locked > now) throw new PupilLockedException();
             throw new BadRequestException(Wrong);
         }
         row.FailedCount = 0;
+        row.Lockouts = 0;
         row.LockedUntil = null;
         // One child at a time on a device.
         foreach (var s in await db.PupilSessions.Where(s => s.DeviceId == device.Id && s.EndedAt == null).ToListAsync(ct)) s.EndedAt = now;
@@ -290,6 +306,37 @@ public sealed class ClassDeviceService(
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return new PupilSignedInDto(token, pupil.FirstName, session.ExpiresAt);
+    }
+
+    public const string DeviceTooManyWrong = "Too many wrong codes on this device. Ask the class teacher to set it up again.";
+
+    /// <summary>
+    /// Counts a wrong code against the device (a window of <see cref="DeviceFailureWindow"/> from its first wrong code). The
+    /// <see cref="DeviceFailureBudget"/>th signs the device out with every pupil session on it, tells the class teacher (and the teacher who
+    /// registered it) in the app, commits, and answers 401. The atomic update holds the device row, so concurrent wrong codes count once each.
+    /// </summary>
+    private async Task CountFailureAsync(ClassDevice device, SchoolClass cls, DateTimeOffset now, Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction tx,
+        CancellationToken ct)
+    {
+        var windowStart = now - DeviceFailureWindow;
+        await db.ClassDevices.IgnoreQueryFilters().Where(d => d.Id == device.Id).ExecuteUpdateAsync(s => s
+            .SetProperty(d => d.FailedCodes, d => d.FailedSince == null || d.FailedSince <= windowStart ? 1 : d.FailedCodes + 1)
+            .SetProperty(d => d.FailedSince, d => d.FailedSince == null || d.FailedSince <= windowStart ? now : d.FailedSince), ct);
+        var count = await db.ClassDevices.IgnoreQueryFilters().AsNoTracking().Where(d => d.Id == device.Id).Select(d => d.FailedCodes).FirstAsync(ct);
+        if (count < DeviceFailureBudget) return;
+
+        await EndDevicesAsync(db.ClassDevices.Where(d => d.Id == device.Id && d.EndedAt == null), ct);
+        var teacher = cls.ClassTeacherStaffId is { } staffId
+            ? await db.StaffProfiles.AsNoTracking().Where(p => p.Id == staffId).Select(p => (Guid?)p.UserId).FirstOrDefaultAsync(ct)
+            : null;
+        var label = device.Label is { Length: > 0 } l ? $"\"{l}\"" : "A class device";
+        feed.Notify(new[] { teacher, (Guid?)device.RegisteredBy }.OfType<Guid>(), "school.class_device_signed_out",
+            $"{cls.Name}: class device signed out",
+            $"{label} for {cls.Name} was signed out after {DeviceFailureBudget} wrong picture codes within an hour. Set it up again when you are ready.",
+            "/app/class-devices");
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        throw new ClassDeviceSignedOutException(DeviceTooManyWrong);
     }
 
     public async Task SignOutAsync(string? deviceToken, string? pupilToken, CancellationToken ct)
@@ -385,5 +432,17 @@ public sealed class ClassDeviceService(
         return CryptographicOperations.FixedTimeEquals(expected, Encoding.ASCII.GetBytes(stored));
     }
 
-    private byte[] Key => Encoding.UTF8.GetBytes(string.IsNullOrEmpty(media.SigningKey) ? "schoollink-pupil-codes" : media.SigningKey);
+    private byte[] Key => CodeKey(media);
+
+    /// <summary>
+    /// The HMAC key for pupil codes: <c>Media:SigningKey</c>, which DI fills from <c>Jwt:SigningKey</c> ("media:" + it) when unset. No
+    /// built-in fallback: a known constant would let a copy of the database alone give the four-digit codes away.
+    /// </summary>
+    public static byte[] CodeKey(MediaOptions media)
+    {
+        var key = media.SigningKey?.Trim() ?? "";
+        if (key.Length == 0 || key == "media:")
+            throw new InvalidOperationException("Media:SigningKey (or Jwt:SigningKey) must be set to key pupil sign-in codes.");
+        return Encoding.UTF8.GetBytes(media.SigningKey!);
+    }
 }

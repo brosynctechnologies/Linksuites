@@ -123,6 +123,8 @@ public class PupilSignInCode : TenantEntity
     public required string CodeHash { get; set; }
     public int FailedCount { get; set; }
     public DateTimeOffset? LockedUntil { get; set; }
+    /// <summary>Lockouts since the code was set or the pupil last signed in; at the second, the teacher must set a new code.</summary>
+    public int Lockouts { get; set; }
     public Guid SetBy { get; set; }
     public DateTimeOffset SetAt { get; set; }
 }
@@ -151,6 +153,9 @@ public class ClassDevice : TenantEntity
     /// <summary>The teacher whose code registered it.</summary>
     public Guid RegisteredBy { get; set; }
     public DateTimeOffset? LastSeenAt { get; set; }
+    /// <summary>Wrong pupil codes tapped on this device since <see cref="FailedSince"/> (a rolling hour); too many sign the device out.</summary>
+    public int FailedCodes { get; set; }
+    public DateTimeOffset? FailedSince { get; set; }
 }
 
 /// <summary>Wave 4: the scored Play games.</summary>

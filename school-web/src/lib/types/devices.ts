@@ -7,6 +7,8 @@ export interface ClassDevicePupilDto {
   hasCode: boolean;
   /** Set while the pupil is locked out after too many wrong codes. */
   lockedUntil: string | null;
+  /** Locked out twice: the pupil can't sign in until the teacher sets a new code. */
+  needsNewCode: boolean;
 }
 export interface ClassDeviceDto {
   id: string;

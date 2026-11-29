@@ -79,9 +79,9 @@ public sealed class SeekerService(IAppDbContext db, ICurrentUser user, LocationT
         saved.Frequency = r.Frequency;
         if (offers.Count > 0)
         {
-            var account = await db.Users.Where(u => u.Id == me).Select(u => new { u.FullName, u.Email, u.PhoneNumber }).FirstAsync(ct);
+            var account = await partners.AccountDetailsAsync(me, ct); // the phone only when confirmed
             await partners.ConsentAsync(me, offers, ConsentSource.SavedSearch, saved.Id,
-                new SharedDetailsDto(account.FullName, account.PhoneNumber, account.Email, null, null, await AreaAsync(filter, ct), Budget(filter)), null, ct);
+                new SharedDetailsDto(account.Name, account.Phone, account.Email, null, null, await AreaAsync(filter, ct), Budget(filter)), null, ct);
         }
         await db.SaveChangesAsync(ct);
         return ToDto(saved);

@@ -182,7 +182,7 @@ export function EnquiryForm({ listing, endpoint, greeting }: { listing: ContactL
       <Input label="Phone" type="tel" autoComplete="tel" required value={form.phone} onChange={set("phone")} placeholder="0803 123 4567" error={error?.field("phone")} />
       <Input label="Email (optional)" type="email" autoComplete="email" value={email} onChange={set("email")} error={error?.field("email")} />
       <Textarea label="Message" rows={3} value={form.message} onChange={set("message")} error={error?.field("message")} />
-      {auth && <PartnerOffersField value={offers} onChange={setOffers} shares={`your name, phone, email and "${listing.title}"`} />}
+      {auth && <PartnerOffersField value={offers} onChange={setOffers} shares={`your account name and email (not the details typed above), your phone if it is confirmed on your account, and "${listing.title}"`} />}
       <ErrorBox error={error} />
       <Button type="submit" loading={busy} className="w-full">
         Send enquiry

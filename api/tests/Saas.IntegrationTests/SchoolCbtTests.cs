@@ -571,6 +571,69 @@ public sealed class SchoolCbtTests(ApiFixture api)
         Assert.Equal(scoreId, typedId);
     }
 
+    private Task<int> ScoreCellsAsync(Setup s, Guid examId) => api.WithDbAsync(db => db.Scores.IgnoreQueryFilters()
+        .CountAsync(score => score.TenantId == s.School.TenantId && score.ComponentId == examId && score.ClassSubjectId == s.MathsId, Ct));
+
+    [Fact]
+    public async Task Reopening_a_counted_attempt_clears_its_score_until_the_new_sitting_is_marked()
+    {
+        var s = await SetupAsync("Reopen Counted School");
+        var examId = await ExamIdAsync(s);
+        var questionId = (await Json(await s.Teacher.PostAsJsonAsync("/api/school/questions",
+            Question(s.MathsSubjectId, "Which letter is the answer?", marks: 60, options: ["w", "x", "y", "z"]), Ct))).GetProperty("id").GetGuid();
+        var paperId = await PublishSittingAsync(s, SittingPaper(s, 0, [questionId], examId));
+        var student = await PupilAsync(s, "Ada");
+        var started = await Json(await student.PostAsync($"/api/student/cbt/papers/{paperId}/start", null, Ct));
+        var attemptId = started.GetProperty("attemptId").GetGuid();
+        await AnswerAsync(student, attemptId, Assert.Single(started.GetProperty("items").EnumerateArray()), "x");
+        await Json(await student.PostAsync($"/api/student/cbt/attempts/{attemptId}/submit", null, Ct));
+        Assert.Equal(1, await ScoreCellsAsync(s, examId));
+
+        // The old score doesn't stand while the new sitting is unmarked.
+        await Json(await s.Teacher.PostAsync($"/api/school/cbt/attempts/{attemptId}/reopen", null, Ct));
+        Assert.Equal(0, await ScoreCellsAsync(s, examId));
+
+        // The new sitting writes the new score.
+        var again = await Json(await student.PostAsync($"/api/student/cbt/papers/{paperId}/start", null, Ct));
+        var second = again.GetProperty("attemptId").GetGuid();
+        await AnswerAsync(student, second, Assert.Single(again.GetProperty("items").EnumerateArray()), "w");
+        await Json(await student.PostAsync($"/api/student/cbt/attempts/{second}/submit", null, Ct));
+        Assert.Equal(0m, await api.WithDbAsync(db => db.Scores.IgnoreQueryFilters()
+            .Where(score => score.TenantId == s.School.TenantId && score.ComponentId == examId).Select(score => score.Value).SingleAsync(Ct)));
+
+        // In a locked term the score sheet can't change, so a counted attempt can't be reopened.
+        await Json(await s.Teacher.PostAsync($"/api/school/cbt/attempts/{second}/reopen", null, Ct));
+        var third = (await Json(await student.PostAsync($"/api/student/cbt/papers/{paperId}/start", null, Ct))).GetProperty("attemptId").GetGuid();
+        await Json(await student.PostAsync($"/api/student/cbt/attempts/{third}/submit", null, Ct));
+        (await s.School.Owner.PostAsync($"/api/school/results/{s.ClassId}/{s.TermId}/lock", null, Ct)).EnsureSuccessStatusCode();
+        Assert.Equal("term_locked", (await ProblemAsync(await s.Teacher.PostAsync($"/api/school/cbt/attempts/{third}/reopen", null, Ct), HttpStatusCode.Conflict))
+            .GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task A_reopen_racing_a_hand_in_never_leaves_the_old_score_standing()
+    {
+        var s = await SetupAsync("Reopen Race School");
+        var examId = await ExamIdAsync(s);
+        var questionId = (await Json(await s.Teacher.PostAsJsonAsync("/api/school/questions",
+            Question(s.MathsSubjectId, "Which letter is the answer?", marks: 60, options: ["w", "x", "y", "z"]), Ct))).GetProperty("id").GetGuid();
+        var paperId = await PublishSittingAsync(s, SittingPaper(s, 0, [questionId], examId));
+        for (var i = 0; i < 4; i++)
+        {
+            var student = await PupilAsync(s, $"Racer{i}");
+            var started = await Json(await student.PostAsync($"/api/student/cbt/papers/{paperId}/start", null, Ct));
+            var attemptId = started.GetProperty("attemptId").GetGuid();
+            await AnswerAsync(student, attemptId, Assert.Single(started.GetProperty("items").EnumerateArray()), "x");
+            var submit = student.PostAsync($"/api/student/cbt/attempts/{attemptId}/submit", null, Ct);
+            var reopen = s.Teacher.PostAsync($"/api/school/cbt/attempts/{attemptId}/reopen", null, Ct);
+            await Task.WhenAll(submit, reopen);
+            Assert.True(reopen.Result.IsSuccessStatusCode, await reopen.Result.Content.ReadAsStringAsync(Ct));
+            var enrolmentId = await api.WithDbAsync(db => db.CbtAttempts.IgnoreQueryFilters().Where(a => a.Id == attemptId).Select(a => a.EnrolmentId).SingleAsync(Ct));
+            // Whichever came first, the attempt is reopened and its score is not on the sheet.
+            Assert.False(await api.WithDbAsync(db => db.Scores.IgnoreQueryFilters().AnyAsync(score => score.EnrolmentId == enrolmentId && score.ComponentId == examId, Ct)));
+        }
+    }
+
     [Fact]
     public async Task Counted_cbt_scales_onto_the_component()
     {

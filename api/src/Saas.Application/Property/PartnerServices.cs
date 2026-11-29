@@ -108,7 +108,22 @@ public sealed partial class PartnerLeadService(IAppDbContext db, ICurrentUser us
             leads[c.Id].Select(l => new SharedWithDto(l.PartnerName, l.Categories, l.CreatedAt)).ToList(), c.CreatedAt, c.WithdrawnAt)).ToList());
     }
 
-    /// <summary>An opt-in from the profile page: the account's name and email, plus what the seeker typed.</summary>
+    /// <summary>
+    /// The contact details a partner may get for a seeker: the account's own name and email, and its phone only when confirmed. Never
+    /// details typed on a form, which may be someone else's.
+    /// </summary>
+    public async Task<(string Name, string? Phone, string? Email)> AccountDetailsAsync(Guid userId, CancellationToken ct)
+    {
+        var account = await db.Users.Where(u => u.Id == userId).Select(u => new { u.FullName, u.Email, u.PhoneNumber, u.PhoneNumberConfirmed }).FirstAsync(ct);
+        return (account.FullName, account.PhoneNumberConfirmed && !string.IsNullOrWhiteSpace(account.PhoneNumber) ? account.PhoneNumber : null, account.Email);
+    }
+
+    public const string PhoneNotConfirmed = "Partners only get the phone number confirmed on your account. Leave this blank, or confirm the number in your account first.";
+
+    /// <summary>
+    /// An opt-in from the profile page: the account's name, email and confirmed phone, plus the area and budget typed. A typed phone must be
+    /// the account's confirmed one (400 otherwise): a number nobody confirmed may be someone else's.
+    /// </summary>
     public async Task<PartnerOffersDto> OptInAsync(PartnerOptInRequest r, CancellationToken ct)
     {
         var me = Me;
@@ -116,9 +131,10 @@ public sealed partial class PartnerLeadService(IAppDbContext db, ICurrentUser us
         if (categories.Count == 0) throw BadRequestException.Field("categories", "Choose at least one kind of offer.");
         var phone = Optional(r.Phone, 30, "phone");
         if (phone is not null && !PhonePattern().IsMatch(phone)) throw BadRequestException.Field("phone", "Enter a phone number we can call.");
-        var account = await db.Users.Where(u => u.Id == me).Select(u => new { u.FullName, u.Email }).FirstAsync(ct);
+        var account = await AccountDetailsAsync(me, ct);
+        if (phone is not null && !SamePhone(phone, account.Phone)) throw BadRequestException.Field("phone", PhoneNotConfirmed);
         await ConsentAsync(me, categories, ConsentSource.Profile, null,
-            new SharedDetailsDto(account.FullName, phone, account.Email, null, null, Optional(r.Area, 100, "area"), Optional(r.Budget, 100, "budget")), null, ct);
+            new SharedDetailsDto(account.Name, account.Phone, account.Email, null, null, Optional(r.Area, 100, "area"), Optional(r.Budget, 100, "budget")), null, ct);
         await db.SaveChangesAsync(ct);
         return await MineAsync(ct);
     }
@@ -146,6 +162,12 @@ public sealed partial class PartnerLeadService(IAppDbContext db, ICurrentUser us
         await db.SaveChangesAsync(ct);
         return await MineAsync(ct);
     }
+
+    /// <summary>The same number once spaces, brackets and dashes are dropped.</summary>
+    private static bool SamePhone(string typed, string? account) =>
+        account is not null && Digits(typed) == Digits(account);
+
+    private static string Digits(string phone) => new(phone.Where(c => char.IsDigit(c) || c == '+').ToArray());
 
     private static string? Optional(string? value, int max, string field)
     {

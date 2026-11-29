@@ -48,8 +48,13 @@ public static partial class GuideMarkdown
     [GeneratedRegex(@"^!\[([^\]\r\n]*)\]\((https?://[^\s)]+)\)$")]
     private static partial Regex ImageLine();
     // A site path can't start with // or /\ (browsers read both as another host).
-    [GeneratedRegex(@"\[([^\]\r\n]+)\]\(((?:https://|/(?![/\\]))[^\s)\\]*)\)")]
+    // Placeholder characters (U+0001, never left in the source) can't be part of a link target.
+    [GeneratedRegex(@"\[([^\]\r\n]+)\]\(((?:https://|/(?![/\\]))[^\s)\\\u0001]*)\)")]
     private static partial Regex Link();
+    // C0 control characters other than tab and newline, and DEL: stripped from the source before rendering, so the renderer's
+    // U+0001 placeholders can't be typed.
+    [GeneratedRegex(@"[\u0000-\u0008\u000B-\u001F\u007F]")]
+    private static partial Regex Controls();
     [GeneratedRegex(@"\*\*(.+?)\*\*")]
     private static partial Regex Bold();
     [GeneratedRegex(@"(?<![\w])_(.+?)_(?![\w])")]
@@ -90,7 +95,7 @@ public static partial class GuideMarkdown
             html.Clear();
         }
 
-        foreach (var raw in (markdown ?? "").Replace("\r\n", "\n").Split('\n'))
+        foreach (var raw in Controls().Replace((markdown ?? "").Replace("\r\n", "\n").Replace('\r', '\n'), "").Split('\n'))
         {
             var line = raw.Trim();
             if (line.Length == 0) { Flush(); continue; }
@@ -149,13 +154,16 @@ public static partial class GuideMarkdown
         encoded = Link().Replace(encoded, m =>
         {
             var href = m.Groups[2].Value;
+            // The href is encoded text, so it can't hold a quote, a tag or a placeholder; if it somehow does, the link stays text.
+            if (href.IndexOfAny(['"', '\'', '<', '>', '\u0001']) >= 0) return m.Value;
             var external = href.StartsWith("https://", StringComparison.Ordinal);
             return Keep(external ? $"<a href=\"{href}\" rel=\"noopener\" target=\"_blank\">{m.Groups[1].Value}</a>" : $"<a href=\"{href}\">{m.Groups[1].Value}</a>");
         });
         encoded = Bold().Replace(encoded, "<strong>$1</strong>");
         encoded = Italic().Replace(encoded, "<em>$1</em>");
         for (var i = kept.Count - 1; i >= 0; i--) encoded = encoded.Replace($"\u0001{i}\u0001", kept[i]);
-        return encoded;
+        // Placeholders are never in the source (control characters are stripped), so none can be left; drop any just in case.
+        return encoded.Replace("\u0001", "");
     }
 }
 
