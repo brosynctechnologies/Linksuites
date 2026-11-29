@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Saas.Application.Billing;
@@ -77,7 +78,8 @@ public static class BannerRules
 
 /// <summary>Agencies book, pay for and track banners; the public pages fetch live ones and count impressions and clicks.</summary>
 public sealed class BannerService(IAppDbContext db, ITenantContext tenant, ICurrentUser user, PropertyCore core, SalesGateways gateways,
-    LocationTree locations, IFileStorage storage, NotificationQueue notifications, Auth.PlatformOptions platform, ILogger<BannerService> logger)
+    LocationTree locations, IFileStorage storage, NotificationQueue notifications, Auth.PlatformOptions platform, ILogger<BannerService> logger,
+    IMemoryCache cache)
 {
     private DateOnly Today => StayService.Today(core.Now);
 
@@ -451,7 +453,14 @@ public sealed class BannerService(IAppDbContext db, ITenantContext tenant, ICurr
         return ads;
     }
 
-    /// <summary>Counts an impression or a click on a live banner. Only the count is kept: no IP, cookie or visitor id.</summary>
+    /// <summary>Per-process salt for the in-memory duplicate check, so even the memory holds no plain IP.</summary>
+    private static readonly byte[] EventSalt = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+
+    /// <summary>
+    /// Counts an impression or a click on a live banner, once per visitor (IP) per banner per kind per Lagos day: repeats are answered the
+    /// same (204) and not counted. The duplicate check lives in this server's memory only, under a salted hash of the IP, for up to a day;
+    /// only the count is stored: no IP, cookie or visitor id.
+    /// </summary>
     public async Task RecordAsync(Guid id, AdEventRequest r, CancellationToken ct)
     {
         var click = r.Kind switch
@@ -464,6 +473,11 @@ public sealed class BannerService(IAppDbContext db, ITenantContext tenant, ICurr
         var booking = await db.BannerBookings.IgnoreQueryFilters().AsNoTracking()
             .Where(b => b.Id == id && b.Status == BannerStatus.Approved && b.StartsOn <= today && b.EndsOn > today)
             .Select(b => new { b.TenantId }).FirstOrDefaultAsync(ct) ?? throw new NotFoundException("Banner");
+        var visitor = Convert.ToHexString(System.Security.Cryptography.HMACSHA256.HashData(EventSalt,
+            System.Text.Encoding.UTF8.GetBytes(user.IpAddress ?? "unknown")))[..32];
+        var key = $"ad-event:{id:N}:{today:yyyyMMdd}:{(click ? "c" : "i")}:{visitor}";
+        if (cache.TryGetValue(key, out _)) return;
+        cache.Set(key, true, TimeSpan.FromHours(25));
         await db.AddBannerStatAsync(booking.TenantId, id, today, click, ct);
     }
 }

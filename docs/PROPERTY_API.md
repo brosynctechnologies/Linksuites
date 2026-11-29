@@ -392,13 +392,15 @@ through the provider that took the payment; an unclear refund is marked pending 
   (`banner.approve`, `banner.reject`). Only approved banners within their weeks are shown.
 - **Showing and counting:** `/api/ads` returns at most one banner per slot, picked at random among the live ones. The page labels each
   banner "Ad" with the advertiser's name and links with `rel="sponsored"`. Impressions (once, when half the banner is on screen) and clicks
-  are counted per banner per day; no IP, cookie or visitor id is stored and no third-party script is used. The events route has its own
+  are counted per banner per day, once per visitor (IP) per banner per kind per Lagos day (repeats answer 204 and are not counted; the
+  check is in the server's memory only, under a salted hash of the IP, for a day); no IP, cookie or visitor id is stored and no
+  third-party script is used. The events route has its own
   per-IP limit (`RateLimits:AdEventsPerMinute`, default 120).
 
 | Method | Path | Result |
 |---|---|---|
 | GET | `/api/ads?page=search\|city&location={slug}` | `AdDto[]` (public) |
-| POST | `/api/ads/{id}/events` `{ kind: "Impression" \| "Click" }` | 204; 404 unless the banner is live now; 400 for another kind |
+| POST | `/api/ads/{id}/events` `{ kind: "Impression" \| "Click" }` | 204 (counted once per IP, banner, kind and day); 404 unless the banner is live now; 400 for another kind |
 | GET | `/api/property/banner-options` | `{ slots: BannerSlotDto[], cities: [{ slug, name }] }` |
 | GET | `/api/property/banner-slots/{code}/weeks?city=` | `[{ startsOn, remaining }]` for the 12 bookable weeks; 400 `city` for `city-top` without a city |
 | POST | `/api/property/banner-images` multipart `slot`, `file` | `BannerImageDto` (Processing) |

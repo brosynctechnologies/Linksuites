@@ -267,11 +267,22 @@ public sealed class PropertyBannerTests(ApiFixture api)
         Assert.Equal("https://agency.example.com/new-homes", ad.GetProperty("linkUrl").GetString());
         Assert.Equal("New homes in Lekki from Example Realty", ad.GetProperty("altText").GetString());
 
-        foreach (var kind in new[] { "Impression", "Impression", "Click" })
-            Assert.Equal(HttpStatusCode.NoContent, (await visitor.PostAsJsonAsync($"/api/ads/{id}/events", new { kind }, Ct)).StatusCode);
+        // Two visitors (two IPs). Each counts once per banner per day for each kind: repeats and reloads don't add up.
+        async Task<HttpStatusCode> EventAsync(string ip, string kind)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/ads/{id}/events") { Content = JsonContent.Create(new { kind }) };
+            request.Headers.Add("X-Forwarded-For", ip);
+            return (await visitor.SendAsync(request, Ct)).StatusCode;
+        }
+        foreach (var (ip, kind) in new[] { ("203.0.113.7", "Impression"), ("203.0.113.7", "Impression"), ("203.0.113.8", "Impression"),
+                     ("203.0.113.7", "Click"), ("203.0.113.7", "Click"), ("203.0.113.8", "Impression") })
+            Assert.Equal(HttpStatusCode.NoContent, await EventAsync(ip, kind));
         Assert.Equal(HttpStatusCode.BadRequest, (await visitor.PostAsJsonAsync($"/api/ads/{id}/events", new { kind = "Hover" }, Ct)).StatusCode);
         var mine = (await Json(await agency.Client.GetAsync("/api/property/banners", Ct)))[0];
         Assert.Equal(("Approved", 2, 1), (mine.GetProperty("status").GetString(), mine.GetProperty("impressions").GetInt32(), mine.GetProperty("clicks").GetInt32()));
+        // Only counts are stored: no IP anywhere in the banner's stats.
+        var stats = await api.WithDbAsync(db => db.BannerStats.IgnoreQueryFilters().AsNoTracking().Where(x => x.BookingId == id).ToListAsync(Ct));
+        Assert.DoesNotContain("203.0.113", System.Text.Json.JsonSerializer.Serialize(stats));
         Assert.Equal(HttpStatusCode.Conflict, (await agency.Client.PutAsJsonAsync($"/api/property/banners/{id}/creative",
             new { linkUrl = "https://agency.example.com/other", altText = "Changed after approval" }, Ct)).StatusCode);
     }
