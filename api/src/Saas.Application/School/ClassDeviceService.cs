@@ -432,5 +432,17 @@ public sealed class ClassDeviceService(
         return CryptographicOperations.FixedTimeEquals(expected, Encoding.ASCII.GetBytes(stored));
     }
 
-    private byte[] Key => Encoding.UTF8.GetBytes(string.IsNullOrEmpty(media.SigningKey) ? "schoollink-pupil-codes" : media.SigningKey);
+    private byte[] Key => CodeKey(media);
+
+    /// <summary>
+    /// The HMAC key for pupil codes: <c>Media:SigningKey</c>, which DI fills from <c>Jwt:SigningKey</c> ("media:" + it) when unset. No
+    /// built-in fallback: a known constant would let a copy of the database alone give the four-digit codes away.
+    /// </summary>
+    public static byte[] CodeKey(MediaOptions media)
+    {
+        var key = media.SigningKey?.Trim() ?? "";
+        if (key.Length == 0 || key == "media:")
+            throw new InvalidOperationException("Media:SigningKey (or Jwt:SigningKey) must be set to key pupil sign-in codes.");
+        return Encoding.UTF8.GetBytes(media.SigningKey!);
+    }
 }
