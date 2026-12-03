@@ -25,6 +25,12 @@ public sealed class CareBrandingService(IAppDbContext db, ITenantContext tenant,
 
     private Guid TenantId => tenant.TenantId ?? throw new ForbiddenException();
 
+    /// <summary>
+    /// Serialises one member's signature: a paper being signed holds it from reading the current file until it commits, and replacing or
+    /// removing the signature holds it while it checks whether a signed paper uses the old file, so that file is never deleted under a signing.
+    /// </summary>
+    public static long SignatureLockKey(Guid userId) => BitConverter.ToInt64(userId.ToByteArray(), 8) ^ 0x0C51_6EA7;
+
     // ---------- Logo (leadership) ----------
 
     /// <summary>Saves a new logo (the medical director or an admin; 403 otherwise). 400 <c>file</c> for anything but a JPEG, PNG or WebP image of at most 5 MB.</summary>
@@ -67,24 +73,48 @@ public sealed class CareBrandingService(IAppDbContext db, ITenantContext tenant,
         var caller = await access.CallerAsync(ct);
         if (caller.IsSupportView) throw new ForbiddenException();
         var key = await StoreAsync(upload, $"signatures/{caller.UserId:N}-{Guid.NewGuid():N}", SignatureMaxWidth, SignatureMaxHeight, ct);
-        var profile = await OwnProfileAsync(caller, ct);
-        var old = profile.SignatureKey;
-        profile.SignatureKey = key;
-        await db.SaveChangesAsync(ct);
-        if (old is not null && !await SignatureInUseAsync(old, ct)) await DeleteQuietlyAsync(old, ct);
+        string? unused;
+        await using (var tx = await BeginSignatureChangeAsync(caller.UserId, ct))
+        {
+            var profile = await OwnProfileAsync(caller, ct);
+            var old = profile.SignatureKey;
+            profile.SignatureKey = key;
+            await db.SaveChangesAsync(ct);
+            unused = old is not null && !await SignatureInUseAsync(old, ct) ? old : null;
+            if (tx is not null) await tx.CommitAsync(ct);
+        }
+        await DeleteQuietlyAsync(unused, ct);
         return new CareSignatureDto(true);
     }
 
-    /// <summary>Removes the caller's own signature and deletes its file.</summary>
+    /// <summary>Removes the caller's own signature and deletes its file, unless a signed paper still prints it.</summary>
     public async Task DeleteSignatureAsync(CancellationToken ct)
     {
         var caller = await access.CallerAsync(ct);
         if (caller.IsSupportView) throw new ForbiddenException();
-        var profile = await db.CareStaffProfiles.FirstOrDefaultAsync(p => p.UserId == caller.UserId, ct);
-        if (profile?.SignatureKey is not { } old) return;
-        profile.SignatureKey = null;
-        await db.SaveChangesAsync(ct);
-        if (!await SignatureInUseAsync(old, ct)) await DeleteQuietlyAsync(old, ct);
+        string? unused;
+        await using (var tx = await BeginSignatureChangeAsync(caller.UserId, ct))
+        {
+            var profile = await db.CareStaffProfiles.FirstOrDefaultAsync(p => p.UserId == caller.UserId, ct);
+            if (profile?.SignatureKey is not { } old) return;
+            profile.SignatureKey = null;
+            await db.SaveChangesAsync(ct);
+            unused = !await SignatureInUseAsync(old, ct) ? old : null;
+            if (tx is not null) await tx.CommitAsync(ct);
+        }
+        await DeleteQuietlyAsync(unused, ct);
+    }
+
+    /// <summary>
+    /// Opens a transaction holding the member's signature lock (<see cref="SignatureLockKey"/>). A signing that read the old file holds the
+    /// same lock until it commits, so the "still used?" check below sees its paper; one that starts after the change reads the new file. The
+    /// file itself is deleted only after the commit.
+    /// </summary>
+    private async Task<Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction?> BeginSignatureChangeAsync(Guid userId, CancellationToken ct)
+    {
+        var tx = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
+        await db.LockAsync(SignatureLockKey(userId), ct);
+        return tx;
     }
 
     /// <summary>The caller's own signature image; 404 when they have none. Nobody reads another member's signature.</summary>
@@ -97,12 +127,17 @@ public sealed class CareBrandingService(IAppDbContext db, ITenantContext tenant,
 
     /// <summary>
     /// Wave 2: the staff member's signature file now, to freeze on a record as it is signed (a consultation, a discharge summary, a
-    /// prescription outside a consultation, a desk payment). Null when they have none.
+    /// prescription outside a consultation, a desk payment). Null when they have none. Every caller signs inside a transaction: this takes
+    /// the member's signature lock (<see cref="SignatureLockKey"/>) for the rest of it, so a replace or remove can't delete the file read
+    /// here before the signed paper that names it commits.
     /// </summary>
-    internal static Task<string?> CurrentSignatureKeyAsync(IAppDbContext db, Guid? userId, CancellationToken ct) =>
-        userId is not { } id
-            ? Task.FromResult<string?>(null)
-            : db.CareStaffProfiles.AsNoTracking().Where(p => p.UserId == id).Select(p => p.SignatureKey).FirstOrDefaultAsync(ct);
+    internal static async Task<string?> CurrentSignatureKeyAsync(IAppDbContext db, Guid? userId, CancellationToken ct)
+    {
+        if (userId is not { } id) return null;
+        if (db.Database.CurrentTransaction is null) throw new InvalidOperationException("A signature is frozen inside the signing transaction.");
+        await db.LockAsync(SignatureLockKey(id), ct);
+        return await db.CareStaffProfiles.AsNoTracking().Where(p => p.UserId == id).Select(p => p.SignatureKey).FirstOrDefaultAsync(ct);
+    }
 
     /// <summary>The bytes of a signature frozen on a record, or null when it had none (or the file is gone).</summary>
     internal static Task<byte[]?> FrozenSignatureAsync(IFileStorage storage, string? key, CancellationToken ct) => PrescriptionService.LogoAsync(storage, key, ct);
