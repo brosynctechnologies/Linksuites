@@ -59,6 +59,7 @@ public static class DependencyInjection
         // Demo data (demo seed / demo remove, the admin console's Demo data page): one IDemoSeeder per product.
         services.AddScoped<Saas.Infrastructure.Demo.DemoDataService>();
         services.AddScoped<Saas.Infrastructure.Demo.IDemoSeeder, Saas.Infrastructure.Demo.CareDemoSeeder>();
+        services.AddScoped<Saas.Infrastructure.Demo.IDemoSeeder, Saas.Infrastructure.Demo.SchoolDemoSeeder>();
         services.AddScoped<ViewAsService>();
         services.AddScoped<AccountActivityService>();
 
