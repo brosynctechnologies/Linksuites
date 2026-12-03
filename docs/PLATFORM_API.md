@@ -364,6 +364,15 @@ such sales are Finance's (see "Refunds of directly settled sales" above): the se
 - **Hidden plans** aren't offered at checkout. A business that has (or had) a paid subscription to a hidden plan can still check out
   that plan to renew it; anyone else gets 404. A comp doesn't count.
 
+- **Every limit key and feature, in one place.** The plan editor reads `GET /api/platform/features/catalogue` (see "Feature switches"):
+  each product's limit keys with labels and units (switches as checkboxes; `-1` = unlimited where allowed) and each catalogue feature's
+  membership (its plan switch, or `feature:<key>` = 0 in `limits` to leave it out; `PUT /api/platform/plans/{id}` accepts those only
+  for a feature of the plan's product or `platform`, with 0 or 1, and refuses values below -1).
+- **Apply to current subscribers** (Finance): `POST /api/platform/plans/{id}/apply-to-subscribers { reason }` (10-300 characters) copies
+  the plan's current limits (feature membership included) and feature lines onto every running subscription to it, comps included, now
+  rather than at their next payment. Their price stays what they paid. Answers `{ updated }`. Audit `plan.apply_to_subscribers` with the
+  count, the copied limits and features and the reason.
+
 Limit keys per product are listed in `docs/API.md`, `INVOICES_API.md`, `BOOKINGS_API.md`, `COURSES_API.md`, `PROPERTY_API.md`,
 `SCHOOL_API.md`; `-1` = unlimited, 0/1 = feature off/on. School usage on a business is students and staff seats. School fee
 payments go to the school's own Paystack account and are not platform payments; school **subscription** payments appear in
@@ -453,6 +462,73 @@ server for 30 seconds; a save drops this server's cache at once, so another serv
 `useFlags()` → `{ has(key), loaded }`; every flag reads as off while loading, on an error or signed out. Nothing is wired to a flag
 yet. **Demo flag:** `demo` ships in the migration, off; turn it on (for everyone, or name your own test business) and
 `GET /api/me/flags` lists `demo`, and `useFlags().has(DEMO_FLAG)` is true in the apps, which shows the whole path works. No feature reads it.
+
+### Feature switches (SuperAdmin edits, Support reads)
+
+Flags (above) are for rolling out new code. **Feature switches** cover every user-facing feature of every app that already exists:
+the catalogue in code (`FeatureCatalogue`, `api/src/Saas.Application/Platform/FeatureCatalogue.cs`) lists each module or page group of
+each app with a stable key (`orders.inventory`, `invoices.recurring`, `bookings.deposits`, `courses.marketplace`, `property.short_lets`,
+`school.library`, `school.theory_cbt`, `care.maternity`, `platform.sms`, ...), its product (`platform` = every app), name, description,
+the API routes and app pages it gates, and optionally a **plan switch** (an on/off plan limit such as `inventory`) and a **plan limit**
+(a numeric limit that still applies, such as `projects`). 105 features: OrderLink 9, InvoiceLink 14, BookLink 9, LearnLink 11,
+PropertyLink 11, SchoolLink 32, CareLink 17, every app 2.
+
+**The rule per feature** (no row = Default with no overrides):
+
+| Mode | Who has it |
+|---|---|
+| `Default` | Follows the plans, as before: the plan switch (`inventory` = 0 means not included) and the plan's feature membership (`feature:<key>` = 0 in the plan's limits means left out; missing means included). |
+| `Off` / `On` | Everyone off / on. |
+| `Plans` | On only for businesses whose current plan is one of `planIds` (plans of the feature's product; any product's for a platform feature). |
+
+Plus four override lists: businesses forced on, businesses forced off, users forced on, users forced off (up to 500 each; a business
+must be of the feature's product; a user override applies in every business the user works in, and to a student account in its
+school). **Precedence: user override > business override > the mode.** An id can't be in both lists of a pair.
+
+**Enforcement.** One middleware (`FeatureGateMiddleware`, after authorization) decides the features gating each route: those of the
+catalogue whose routes cover the route template, plus any `.RequireFeature("key")` on the endpoint or its group. It uses the token's
+business (a student token: the student's school) and user, and only features of that business's product or `platform`:
+
+- turned off by an admin (Off, a business or user forced off) → **403** `{ code: "feature_off", feature, detail }`;
+- left out by the plan (Default with `feature:<key>` = 0, or `Plans` mode and not on a chosen plan) → **402** `{ code: "plan_limit", feature }`;
+- a feature with a plan switch left on Default isn't refused here: the services check the switch themselves as they always have (402).
+
+An explicit decision (a mode other than Default, or an override) also rewrites the plan switch for that business in
+`PlanService.GetCurrentPlanAsync`, so the services' existing checks (`HasFeatureAsync`), background jobs (reminders) and public pages
+(storefront payments, booking deposits) follow it, and `GET /api/billing` shows the plan as the business has it. **Numeric limits are
+never rewritten**: a feature on by rule is still limited by `team_seats`, `projects`, `beds`, ... (a limit of 0 still means none).
+Routes nobody signed in to a business reaches (public pages, the parent and patient portals, class devices) aren't gated by the
+middleware; for features with a plan switch they follow it through the services. Rules and plans are cached per server for 30 seconds;
+a save drops this server's cache at once.
+
+| Method | Path | Role | Notes |
+|---|---|---|---|
+| GET | `/api/platform/features` | Support | `FeatureAdminDto[]`, catalogue order. |
+| GET | `/api/platform/features/{key}` | Support | `FeatureAdminDto`; 404 unknown key. The key is trimmed and lowercased (also on PUT). |
+| PUT | `/api/platform/features/{key}` `{ mode, planIds?, businessesOn?, businessesOff?, usersOn?, usersOff?, note? }` | SuperAdmin | `FeatureAdminDto`. The lists replace the current ones. 400: no mode, `Plans` without plans or with another product's plan, an unknown or other-product business, an unknown user, an id in both lists of a pair, a note over 300. Default with no overrides and no note deletes the row. Audit `feature.update` (entity `FeatureRule`) with before and after. |
+| GET | `/api/platform/features/effective?businessId&userId` | Support | `EffectiveFeaturesDto`: every feature of the business's product (and `platform`), decided for the business and, when given, the user, with the reason. `userId` alone works for a user in exactly one business. |
+| GET | `/api/platform/features/catalogue` | Support, Finance | `CatalogueProductDto[]`: per product, every plan limit key (label, kind, unit, whether -1 = unlimited) and every feature with its current mode. The plan editor reads it. |
+| GET | `/api/me/features` | any signed-in user (support view, student account too) | `{ product, on: string[], off: string[], upgrade: string[] }` for the current business (a student: its school); all empty without one. |
+
+```ts
+FeatureAdminDto { key, product, name, description, routes: string[], pages: string[], gateKey: string | null, countKey: string | null,
+  core: boolean, mode: "Default" | "Off" | "On" | "Plans", plans: [{ id, product, code, name }], businessesOn: [{ id, name, product }],
+  businessesOff: [...], usersOn: [{ id, name, email }], usersOff: [...], note, updatedAt, updatedByName }
+EffectiveFeaturesDto { business: { id, name, product }, user: { id, name, email } | null, plan: { id, product, code, name },
+  members: [{ userId, name, email, role }], features: [{ key, product, name, state: "On" | "Off" | "Upgrade", reason, explanation }] }
+// reason: user_on | user_off | business_on | business_off | rule_on | rule_off | plan_listed | plan_not_listed | plan_includes | plan_excludes
+CatalogueProductDto { product, limits: [{ key, label, kind: "Switch" | "Count" | "Number", unit, description, allowsUnlimited }],
+  features: [{ key, name, description, gateKey, countKey, core, mode }] }
+```
+
+**In the apps** (`web`, `invoice-web`, `booking-web`, `course-web`, `property-web`, `school-web` staff and student apps, `care-web`),
+`src/lib/features.tsx` has `useFeatures()` → `{ isOff(key), isUpgrade(key), loaded }`, `featureFor(path)` (the app's page groups and
+their feature keys) and `FeatureOffNotice`. The shells hide the nav items of features that are off and show the notice instead of
+their pages. While loading or on an error nothing is hidden (the API refuses anyway). `upgrade` features stay visible with the pages'
+own upgrade prompts. Add a page group to `FEATURE_PAGES` when an app gains one, and the feature to the catalogue.
+
+**Console:** "Features" lists every feature by app with its rule and overrides; a super admin edits them in a side panel (business and
+user search); "Why is a feature on or off?" picks a business and, optionally, one of its people and shows each feature's state and reason.
 
 ### SMS (Finance; Wave 4)
 The admin console's SMS page. All four routes: Finance or SuperAdmin.

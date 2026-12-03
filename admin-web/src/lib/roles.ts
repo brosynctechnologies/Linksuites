@@ -16,6 +16,9 @@ export type Area =
   | "errors" // crashes in the API and the web apps
   | "flags" // read feature flags
   | "flags.edit" // turn features on and off for businesses
+  | "features" // read feature switches and why a feature is on or off
+  | "features.edit" // switch features on and off for everyone, plans, businesses and users
+  | "plans.catalogue" // the feature and limit catalogue the plan editor reads
   | "admins"
   | "account";
 
@@ -34,6 +37,9 @@ export const AREA_ROLES: Record<Area, PlatformRole[] | "any"> = {
   errors: ["Support"],
   flags: ["Support"],
   "flags.edit": ["SuperAdmin"],
+  features: ["Support"],
+  "features.edit": ["SuperAdmin"],
+  "plans.catalogue": ["Support", "Finance"],
   admins: ["SuperAdmin"],
   account: "any",
 };

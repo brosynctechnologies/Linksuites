@@ -8,8 +8,8 @@ import { useToast } from "@/components/toast";
 import { Button, Checkbox, EmptyState, ErrorPanel, FormErrors, Input, Loading, Mono, PageHeader, Panel, SidePanel, StatusBadge, TableScroll, cx } from "@/components/ui";
 import { api, toApiError, type ApiError } from "@/lib/api";
 import { money, num } from "@/lib/format";
-import { limitLabel, PRODUCT_LIMIT_KEYS, PRODUCTS, productName } from "@/lib/products";
-import type { PlanDto, SavePlanRequest } from "@/lib/types";
+import { limitLabel, PRODUCTS, productName } from "@/lib/products";
+import type { CatalogueProductDto, LimitDef, PlanDto, SavePlanRequest } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 
 const PRICE_NOTE = "A new price or new limits apply to new subscriptions, and to current subscribers when they next pay (nothing renews automatically). Current paid periods keep what they paid for. The default free plan is different: its businesses have no subscription, so edits to it apply to all of them at once.";
@@ -27,15 +27,22 @@ export default function PlansPage() {
 
 function Plans() {
   const { data, error, reload } = useApi<PlanDto[]>("/api/platform/plans");
+  const catalogue = useApi<CatalogueProductDto[]>("/api/platform/features/catalogue");
   const [editing, setEditing] = useState<Editing | null>(null);
+  const [applying, setApplying] = useState<PlanDto | null>(null);
+  const toast = useToast();
   const plans = data ?? [];
   const known = PRODUCTS.map((p) => p.key as string);
   const products = [...known, ...[...new Set(plans.map((p) => p.product))].filter((p) => !known.includes(p))];
 
   return (
     <>
-      <PageHeader title="Plans" subtitle={`Plans per product. Plans are never deleted: hide one to stop new sign-ups. ${PRICE_NOTE}`} />
+      <PageHeader
+        title="Plans"
+        subtitle={`Plans per product, with every limit and feature each product has. Plans are never deleted: hide one to stop new sign-ups. ${PRICE_NOTE} "Apply to current subscribers" copies a plan's limits and features onto its running subscriptions too.`}
+      />
       {error && <ErrorPanel error={error} onRetry={reload} className="mb-4" />}
+      {catalogue.error && <ErrorPanel error={catalogue.error} onRetry={catalogue.reload} className="mb-4" />}
       {!data && !error && <Loading />}
       {data && (
         <div className="space-y-4">
@@ -90,10 +97,15 @@ function Plans() {
                               </span>
                             </td>
                             <td className="num">{p.sortOrder}</td>
-                            <td className="!py-1">
+                            <td className="!py-1 whitespace-nowrap">
                               <Button variant="ghost" className="px-2" onClick={() => setEditing({ plan: p, product })} aria-label={`Edit ${p.name}`}>
                                 <EditIcon className="h-4 w-4" /> <span className="hidden sm:inline">Edit</span>
                               </Button>
+                              {p.activeSubscribers + p.compSubscribers > 0 && (
+                                <Button variant="ghost" className="px-2" onClick={() => setApplying(p)}>
+                                  Apply to current subscribers
+                                </Button>
+                              )}
                             </td>
                           </tr>
                         ))}
@@ -113,6 +125,8 @@ function Plans() {
             key={editing.plan?.id ?? `new-${editing.product}`}
             editing={editing}
             siblings={plans.filter((p) => p.product === editing.product)}
+            catalogue={catalogue.data?.find((c) => c.product === editing.product)}
+            platform={catalogue.data?.find((c) => c.product === "platform")}
             onSaved={() => {
               setEditing(null);
               reload();
@@ -120,18 +134,100 @@ function Plans() {
           />
         )}
       </SidePanel>
+
+      <ConfirmDialog
+        open={!!applying}
+        onClose={() => setApplying(null)}
+        title={applying ? `Apply ${productName(applying.product)} ${applying.name} to current subscribers` : ""}
+        customer
+        reason
+        effect={
+          applying && (
+            <>
+              Copies the plan&apos;s current limits, feature membership and feature lines onto its {num(applying.activeSubscribers)} paying and{" "}
+              {num(applying.compSubscribers)} comped running {applying.activeSubscribers + applying.compSubscribers === 1 ? "subscription" : "subscriptions"} now,
+              instead of at their next payment. Their price stays what they paid. Lowering a limit can block their next publish or upload.
+            </>
+          )
+        }
+        confirmLabel="Apply to current subscribers"
+        onConfirm={async (reason) => {
+          if (!applying) return;
+          const result = await api<{ updated: number }>(`/api/platform/plans/${applying.id}/apply-to-subscribers`, { method: "POST", body: { reason } });
+          setApplying(null);
+          toast(`Applied to ${num(result.updated)} ${result.updated === 1 ? "subscription" : "subscriptions"}`);
+          reload();
+        }}
+      />
     </>
+  );
+}
+
+const FEATURE_PREFIX = "feature:";
+
+/** A limit input: a switch for on/off limits, a number (with its unit) otherwise. */
+function LimitField({ def, value, onChange, error }: { def: LimitDef; value: string; onChange: (v: string) => void; error?: string }) {
+  if (def.kind === "Switch")
+    return (
+      <Checkbox
+        checked={value !== "" && value !== "0"}
+        onChange={(v) => onChange(v ? "1" : "0")}
+        label={def.label}
+        hint={
+          <>
+            {def.description} <Mono>{def.key}</Mono>
+            {value === "" && " (not set: off)"}
+            {error && <span className="block font-medium text-stop">{error}</span>}
+          </>
+        }
+      />
+    );
+  return (
+    <Input
+      label={`${def.label}${def.unit ? ` (${def.unit})` : ""}`}
+      type="number"
+      min={def.allowsUnlimited ? -1 : 0}
+      step={1}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      error={error}
+      hint={
+        <>
+          {def.description} {def.allowsUnlimited && "-1 = unlimited. "}
+          <Mono>{def.key}</Mono>
+        </>
+      }
+      className="tnum"
+    />
   );
 }
 
 const FIELDS = ["product", "code", "name", "priceMinor", "isHidden", "sortOrder", "limits", "features"];
 
-function PlanForm({ editing, siblings, onSaved }: { editing: Editing; siblings: PlanDto[]; onSaved: () => void }) {
+function PlanForm({
+  editing,
+  siblings,
+  catalogue,
+  platform,
+  onSaved,
+}: {
+  editing: Editing;
+  siblings: PlanDto[];
+  catalogue: CatalogueProductDto | undefined;
+  platform: CatalogueProductDto | undefined;
+  onSaved: () => void;
+}) {
   const toast = useToast();
   const plan = editing.plan;
   const currency = plan?.currency ?? siblings[0]?.currency ?? "NGN";
-  // Limit inputs: the plan's own keys, plus every key its product's plans or the docs use.
-  const keySet = new Set<string>([...Object.keys(plan?.limits ?? {}), ...siblings.flatMap((s) => Object.keys(s.limits ?? {})), ...(PRODUCT_LIMIT_KEYS[editing.product] ?? [])]);
+  // Limit inputs: every key the product uses (the API's registry), the plan's own keys and its siblings' (feature membership included).
+  const defs = catalogue?.limits ?? [];
+  const keySet = new Set<string>([
+    ...defs.map((d) => d.key),
+    ...Object.keys(plan?.limits ?? {}),
+    ...siblings.flatMap((s) => Object.keys(s.limits ?? {}).filter((k) => !k.startsWith(FEATURE_PREFIX))),
+  ]);
+  const features = [...(catalogue?.features ?? []), ...(platform?.features ?? [])];
   const [code, setCode] = useState(plan?.code ?? "");
   const [name, setName] = useState(plan?.name ?? "");
   const [price, setPrice] = useState(plan ? String(plan.priceMinor / 100) : "");
@@ -139,7 +235,7 @@ function PlanForm({ editing, siblings, onSaved }: { editing: Editing; siblings: 
   const [sortOrder, setSortOrder] = useState(String(plan?.sortOrder ?? (siblings.length ? Math.max(...siblings.map((s) => s.sortOrder)) + 1 : 0)));
   const [limits, setLimits] = useState<Record<string, string>>(() => Object.fromEntries([...keySet].map((k) => [k, plan?.limits?.[k] !== undefined ? String(plan.limits[k]) : ""])));
   const [newKey, setNewKey] = useState("");
-  const [features, setFeatures] = useState<string[]>(plan?.features?.length ? [...plan.features] : [""]);
+  const [lines, setLines] = useState<string[]>(plan?.features?.length ? [...plan.features] : [""]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const [localErrors, setLocalErrors] = useState<Record<string, string>>({});
@@ -155,7 +251,9 @@ function PlanForm({ editing, siblings, onSaved }: { editing: Editing; siblings: 
     for (const [k, v] of Object.entries(limits)) {
       if (v.trim() === "") continue;
       const n = Number(v);
+      const def = defs.find((d) => d.key === k);
       if (!Number.isInteger(n) || n < -1) errs[`limits.${k}`] = "Whole number, -1 for unlimited.";
+      else if (def && !def.allowsUnlimited && n < 0) errs[`limits.${k}`] = "Enter 0 or more.";
       else limitValues[k] = n;
     }
     setLocalErrors(errs);
@@ -168,7 +266,7 @@ function PlanForm({ editing, siblings, onSaved }: { editing: Editing; siblings: 
       isHidden,
       sortOrder: Number(sortOrder) || 0,
       limits: limitValues,
-      features: features.map((f) => f.trim()).filter(Boolean),
+      features: lines.map((f) => f.trim()).filter(Boolean),
     };
   }
 
@@ -239,9 +337,12 @@ function PlanForm({ editing, siblings, onSaved }: { editing: Editing; siblings: 
 
       <fieldset className="space-y-3">
         <legend className="text-sm font-semibold">Limits</legend>
-        <p className="text-xs text-muted">-1 = unlimited. For on/off features, 0 = off and 1 = on. Leave empty to leave the limit out.</p>
+        <p className="text-xs text-muted">Every limit {productName(editing.product)} uses. -1 = unlimited. Leave a number empty to leave the limit out (read as 0).</p>
         <div className="grid gap-3 sm:grid-cols-2">
-          {Object.keys(limits).map((k) => (
+          {defs.map((d) => (
+            <LimitField key={d.key} def={d} value={limits[d.key] ?? ""} onChange={(v) => setLimits((l) => ({ ...l, [d.key]: v }))} error={fieldError(`limits.${d.key}`)} />
+          ))}
+          {Object.keys(limits).filter((k) => !k.startsWith(FEATURE_PREFIX) && !defs.some((d) => d.key === k)).map((k) => (
             <Input
               key={k}
               label={limitLabel(k)}
@@ -272,11 +373,45 @@ function PlanForm({ editing, siblings, onSaved }: { editing: Editing; siblings: 
         {error?.field("limits") && <p className="text-xs font-medium text-stop">{error.field("limits")}</p>}
       </fieldset>
 
+      <fieldset className="space-y-1">
+        <legend className="text-sm font-semibold">Features in this plan</legend>
+        <p className="text-xs text-muted">
+          Which of the app&apos;s features this plan includes (when a feature is on Default on the Features page). A feature with a plan switch follows that
+          switch above; the others are stored as <Mono>feature:&lt;key&gt;</Mono>. Numeric limits still apply.
+        </p>
+        {!catalogue && <Loading />}
+        {features.map((f) => {
+          const viaGate = !!f.gateKey;
+          const key = f.gateKey ?? `${FEATURE_PREFIX}${f.key}`;
+          const raw = limits[key] ?? "";
+          const included = viaGate ? raw !== "" && raw !== "0" : raw !== "0";
+          return (
+            <Checkbox
+              key={f.key}
+              checked={included}
+              onChange={(v) => setLimits((l) => ({ ...l, [key]: viaGate ? (v ? (raw !== "" && raw !== "0" ? raw : "1") : "0") : v ? "" : "0" }))}
+              label={
+                <>
+                  {f.name} <Mono className="text-xs">{f.key}</Mono>
+                </>
+              }
+              hint={
+                <>
+                  {viaGate && `Plan switch ${f.gateKey}. `}
+                  {f.countKey && `Limited by ${f.countKey}. `}
+                  {f.mode !== "Default" && <span className="font-medium text-wait">The Features page overrides the plans for this feature ({f.mode === "Plans" ? "selected plans" : `${f.mode.toLowerCase()} for everyone`}).</span>}
+                </>
+              }
+            />
+          );
+        })}
+      </fieldset>
+
       <fieldset className="space-y-2">
-        <legend className="text-sm font-semibold">Features</legend>
+        <legend className="text-sm font-semibold">Feature lines</legend>
         <p className="text-xs text-muted">One line each, shown on the pricing page in this order.</p>
         <ol className="space-y-2">
-          {features.map((f, i) => (
+          {lines.map((f, i) => (
             <li key={i} className="flex items-center gap-1">
               <span className="tnum w-5 text-right text-xs text-muted">{i + 1}</span>
               <label className="sr-only" htmlFor={`feature-${i}`}>
@@ -285,22 +420,22 @@ function PlanForm({ editing, siblings, onSaved }: { editing: Editing; siblings: 
               <input
                 id={`feature-${i}`}
                 value={f}
-                onChange={(e) => setFeatures((xs) => xs.map((x, j) => (j === i ? e.target.value : x)))}
+                onChange={(e) => setLines((xs) => xs.map((x, j) => (j === i ? e.target.value : x)))}
                 className="block min-h-10 w-full min-w-0 rounded-control border border-line bg-surface px-3 text-base"
               />
-              <IconButton label={`Move feature ${i + 1} up`} disabled={i === 0} onClick={() => setFeatures((xs) => move(xs, i, i - 1))}>
+              <IconButton label={`Move feature ${i + 1} up`} disabled={i === 0} onClick={() => setLines((xs) => move(xs, i, i - 1))}>
                 <ArrowUpIcon className="h-4 w-4" />
               </IconButton>
-              <IconButton label={`Move feature ${i + 1} down`} disabled={i === features.length - 1} onClick={() => setFeatures((xs) => move(xs, i, i + 1))}>
+              <IconButton label={`Move feature ${i + 1} down`} disabled={i === lines.length - 1} onClick={() => setLines((xs) => move(xs, i, i + 1))}>
                 <ArrowDownIcon className="h-4 w-4" />
               </IconButton>
-              <IconButton label={`Remove feature ${i + 1}`} onClick={() => setFeatures((xs) => (xs.length === 1 ? [""] : xs.filter((_, j) => j !== i)))}>
+              <IconButton label={`Remove feature ${i + 1}`} onClick={() => setLines((xs) => (xs.length === 1 ? [""] : xs.filter((_, j) => j !== i)))}>
                 <TrashIcon className="h-4 w-4" />
               </IconButton>
             </li>
           ))}
         </ol>
-        <Button variant="ghost" onClick={() => setFeatures((xs) => [...xs, ""])}>
+        <Button variant="ghost" onClick={() => setLines((xs) => [...xs, ""])}>
           <PlusIcon className="h-4 w-4" /> Add feature
         </Button>
         {error?.field("features") && <p className="text-xs font-medium text-stop">{error.field("features")}</p>}
