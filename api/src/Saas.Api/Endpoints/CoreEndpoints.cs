@@ -250,6 +250,13 @@ public static class RateLimits
     public const string ClientError = "client-error";
     /// <summary>Banner impressions and clicks: per IP, apart from other public writes so browsing never uses up the enquiry budget (RateLimits:AdEventsPerMinute, default 120).</summary>
     public const string AdEvent = "ad-event";
+
+    /// <summary>
+    /// The public sitemap lists (store and booking page slugs): kept a minute per page and page size, so paging through them can't keep
+    /// the database busy. They are also limited per IP with <see cref="Preview"/>, the public read policy.
+    /// </summary>
+    public static void PublicListCache(Microsoft.AspNetCore.OutputCaching.OutputCachePolicyBuilder p) =>
+        p.Expire(TimeSpan.FromMinutes(1)).SetVaryByQuery("page", "pageSize");
 }
 
 public static class Policies

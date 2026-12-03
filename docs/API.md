@@ -260,7 +260,7 @@ with, never a save of a stale copy, so nothing can bring a cancelled order (whos
 
 | Method | Path | Body | Returns |
 |---|---|---|---|
-| GET | `/api/public/stores?page=1&pageSize=500` | — | `Paged<{ slug, updatedAt }>` — stores for the sitemap: active businesses with at least one product for sale, ordered by slug; `pageSize` up to 1000 |
+| GET | `/api/public/stores?page=1&pageSize=500` | — | `Paged<{ slug, updatedAt }>` — stores for the sitemap: active businesses with at least one product for sale, ordered by slug; `pageSize` up to 1000. Rate limited per IP (the public read policy, `RateLimits:PreviewPerMinute`, 30 a minute) and cached on the server for a minute per `page` and `pageSize`, so a new store can take up to a minute to appear |
 | GET | `/api/public/stores/{slug}` | — | `PublicStoreDto` |
 | GET | `/api/public/stores/{slug}/products` | — | `PublicProductDto[]` (active only) |
 | GET | `/api/public/stores/{slug}/products/{productSlug}` | — | `PublicProductDto` |

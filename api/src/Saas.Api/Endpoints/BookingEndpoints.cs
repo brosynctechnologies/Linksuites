@@ -94,7 +94,8 @@ public static class BookingEndpoints
 
         // Public: booking page slugs for the sitemap, the booking page and the customer's manage link.
         app.MapGet("/api/public/book", (int? page, int? pageSize, PublicBookingService s, CancellationToken ct) =>
-            s.ListPagesAsync(page ?? 1, pageSize ?? 500, ct)).WithTags("Bookings: public");
+            s.ListPagesAsync(page ?? 1, pageSize ?? 500, ct)).WithTags("Bookings: public")
+            .RequireRateLimiting(RateLimits.Preview).CacheOutput(RateLimits.PublicListCache);
         var book = app.MapGroup("/api/public/book/{slug}").WithTags("Bookings: public");
         book.MapGet("/", (string slug, PublicBookingService s, CancellationToken ct) => s.PageAsync(slug, ct));
         book.MapGet("/days", (string slug, Guid serviceId, Guid? staffId, string month, string? excludeToken, PublicBookingService s, CancellationToken ct) =>
