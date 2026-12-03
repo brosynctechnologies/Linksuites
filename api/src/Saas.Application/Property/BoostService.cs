@@ -69,8 +69,10 @@ public sealed class BoostService(IAppDbContext db, ICurrentUser user, PropertyCo
     /// </summary>
     private async Task AlertMismatchAsync(Boost boost, long paidMinor, string paidCurrency, CancellationToken ct)
     {
-        // Claim the alert with a conditional update: of a webhook and a return page arriving together, only one gets the row.
+        // Claim the alert with a conditional update: of a webhook and a return page arriving together, only one gets the row. The claim
+        // and the queued emails commit together, so a failure in between leaves the alert unclaimed for the next retry to send.
         var now = core.Now;
+        await using var tx = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         var claimed = await db.Boosts.IgnoreQueryFilters().Where(b => b.Id == boost.Id && b.MismatchAlertedAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(b => b.MismatchAlertedAt, now), ct);
         if (claimed == 0) return;
@@ -94,6 +96,7 @@ public sealed class BoostService(IAppDbContext db, ICurrentUser user, PropertyCo
                 ["kind"] = "Listing boost", ["listing"] = title, ["paid"] = paid, ["expected"] = expected, ["reference"] = boost.Reference,
             });
         await db.SaveChangesAsync(ct);
+        if (tx is not null) await tx.CommitAsync(ct);
     }
 
     /// <summary>
