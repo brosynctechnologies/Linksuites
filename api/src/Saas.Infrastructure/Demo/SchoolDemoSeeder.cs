@@ -117,29 +117,24 @@ public sealed class SchoolDemoSeeder : IDemoSeeder
 
         public async Task RunAsync(CancellationToken ct)
         {
-            await SetUpAsync(ct);
-            await StaffAsync(ct);
-            await ClassesAsync(ct);
-            await StudentsAsync(ct);
-            await FamiliesAsync(ct);
-            await TimetableAsync(ct);
-            await AttendanceAsync(ct);
-            await ScoresAndResultsAsync(ct);
-            if (plan.Full)
+            var steps = new List<(string Name, Func<CancellationToken, Task> Run)>
             {
-                await TransportAndHostelAsync(ct);
-                await LibraryAsync(ct);
-            }
-            await FeesAsync(ct);
+                ("setup", SetUpAsync), ("staff", StaffAsync), ("classes", ClassesAsync), ("students", StudentsAsync), ("families", FamiliesAsync),
+                ("timetable", TimetableAsync), ("attendance", AttendanceAsync), ("results", ScoresAndResultsAsync),
+            };
+            if (plan.Full) steps.AddRange([("transport and hostel", TransportAndHostelAsync), ("library", LibraryAsync)]);
+            steps.Add(("fees", FeesAsync));
             if (plan.Full)
+                steps.AddRange([("homework and CBT", HomeworkAndCbtAsync), ("lesson plans and exams", LessonPlansAndExamsAsync), ("payroll", PayrollAsync),
+                    ("play", PlayAsync), ("messages", CommunicationAsync), ("class device", ClassDeviceAsync)]);
+            var timings = new List<string>();
+            foreach (var (name, run) in steps)
             {
-                await HomeworkAndCbtAsync(ct);
-                await LessonPlansAndExamsAsync(ct);
-                await PayrollAsync(ct);
-                await PlayAsync(ct);
-                await CommunicationAsync(ct);
-                await ClassDeviceAsync(ct);
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                await run(ct);
+                timings.Add($"{name} {watch.Elapsed.TotalSeconds:0.0}s");
             }
+            await kit.Log.WriteLineAsync($"  {tenant.Name}: {string.Join(", ", timings)}");
         }
 
         // ---------- School, levels, subjects ----------
@@ -254,23 +249,29 @@ public sealed class SchoolDemoSeeder : IDemoSeeder
         {
             var students = sp.GetRequiredService<StudentService>();
             var number = 0;
-            foreach (var cls in classes)
+            // One transaction for the whole roll (the service saves each student; this only saves the commits).
+            await using (var tx = await db.Database.BeginTransactionAsync(ct))
             {
-                var level = levelOf[cls.Id];
-                for (var i = 1; i <= plan.PerArm; i++)
+                foreach (var cls in classes)
                 {
-                    number++;
-                    var gender = Rng.NextDouble() < 0.5 ? Gender.Female : Gender.Male;
-                    var first = kit.Pick(gender == Gender.Female ? DemoNames.Female : DemoNames.Male);
-                    var middle = Rng.NextDouble() < 0.6 ? kit.Pick(gender == Gender.Female ? DemoNames.Female : DemoNames.Male) : null;
-                    var last = kit.Pick(DemoNames.Surnames);
-                    var born = new DateOnly(session.StartDate.Year - AgeFor(level), 1, 1).AddDays(Rng.Next(0, 365));
-                    var admittedYear = session.StartDate.Year - Math.Min(level.Order - 1, Rng.Next(0, level.Order));
-                    var dto = await students.CreateAsync(new CreateStudentRequest($"{plan.Prefix}/{admittedYear}/{number:0000}", first, middle == first ? null : middle,
-                        last, gender, born, cls.Id, new DateOnly(admittedYear, 9, 1) > kit.Today ? session.StartDate : new DateOnly(admittedYear, 9, 1)), ct);
-                    var enrolment = await db.Enrolments.AsNoTracking().Where(e => e.StudentId == dto.Id && e.SessionId == session.Id).Select(e => e.Id).FirstAsync(ct);
-                    pupils.Add(new Pupil(dto.Id, enrolment, cls, level, first, last, gender, i));
+                    var level = levelOf[cls.Id];
+                    for (var i = 1; i <= plan.PerArm; i++)
+                    {
+                        number++;
+                        var gender = Rng.NextDouble() < 0.5 ? Gender.Female : Gender.Male;
+                        var first = kit.Pick(gender == Gender.Female ? DemoNames.Female : DemoNames.Male);
+                        var middle = Rng.NextDouble() < 0.6 ? kit.Pick(gender == Gender.Female ? DemoNames.Female : DemoNames.Male) : null;
+                        var last = kit.Pick(DemoNames.Surnames);
+                        var born = new DateOnly(session.StartDate.Year - AgeFor(level), 1, 1).AddDays(Rng.Next(0, 365));
+                        var admittedYear = session.StartDate.Year - Math.Min(level.Order - 1, Rng.Next(0, level.Order));
+                        var dto = await students.CreateAsync(new CreateStudentRequest($"{plan.Prefix}/{admittedYear}/{number:0000}", first, middle == first ? null : middle,
+                            last, gender, born, cls.Id, new DateOnly(admittedYear, 9, 1) > kit.Today ? session.StartDate : new DateOnly(admittedYear, 9, 1)), ct);
+                        var enrolment = await db.Enrolments.AsNoTracking().Where(e => e.StudentId == dto.Id && e.SessionId == session.Id).Select(e => e.Id).FirstAsync(ct);
+                        pupils.Add(new Pupil(dto.Id, enrolment, cls, level, first, last, gender, i));
+                    }
+                    db.ChangeTracker.Clear(); // keep each save small: the service saves through this context
                 }
+                await tx.CommitAsync(ct);
             }
             report.Count("students", pupils.Count);
 
@@ -302,6 +303,7 @@ public sealed class SchoolDemoSeeder : IDemoSeeder
             var guardians = new List<Guardian>();
             var links = new List<StudentGuardian>();
             var plusParents = 0;
+            var parentWithTwo = false;
             var byFamily = new List<(Guardian G, List<Pupil> Kids)>();
             var remaining = pupils.ToList();
             var familyNo = 0;
@@ -313,8 +315,9 @@ public sealed class SchoolDemoSeeder : IDemoSeeder
                 // About one family in five has a second child in another level of the school.
                 if (Rng.NextDouble() < 0.2)
                 {
+                    // (The first pupil of each class with a plus-address teacher heads a family of their own: that family gets a plus-address.)
                     var sibling = remaining.FirstOrDefault(p => p.Level.Id != first.Level.Id && Math.Abs(p.Level.Order - first.Level.Order) is >= 2 and <= 6
-                        && Rng.NextDouble() < 0.15);
+                        && !(p.Index == 1 && plan.PlusClassTeachers.Contains(p.Class.Name)) && Rng.NextDouble() < 0.15);
                     if (sibling is not null)
                     {
                         kids.Add(sibling);
@@ -324,8 +327,10 @@ public sealed class SchoolDemoSeeder : IDemoSeeder
                 familyNo++;
                 var mother = Rng.NextDouble() < 0.55;
                 var name = $"{(mother ? "Mrs." : "Mr.")} {kit.Pick(mother ? DemoNames.Female : DemoNames.Male)} {first.LastName}";
-                var plus = plan.PlusParents > 0 && plusParents < plan.PlusParents && (first.Index == 1 || kids.Count > 1) && first.Class.Arm == "A"
-                    && (first.Level.Order % 3 == 1 || kids.Count > 1);
+                // Plus-address parents: the first family of the classes whose teachers have plus-addresses, and one family with two children.
+                var plus = plan.PlusParents > 0 && plusParents < plan.PlusParents
+                    && ((first.Index == 1 && plan.PlusClassTeachers.Contains(first.Class.Name)) || (kids.Count > 1 && !parentWithTwo));
+                parentWithTwo |= plus && kids.Count > 1;
                 string email;
                 Guid? userId = null;
                 if (plus)
@@ -690,6 +695,8 @@ public sealed class SchoolDemoSeeder : IDemoSeeder
                 var invoices = await db.StudentInvoices.AsNoTracking().Where(i => i.TermId == term.Id).OrderBy(i => i.Number).Select(i => new { i.Id, i.Balance }).ToListAsync(ct);
                 string[] methods = ["Transfer", "Transfer", "Cash", "Pos"];
                 int full = 0, part = 0;
+                // One transaction for the lot, as the payments import does (RecordAsync joins an open transaction).
+                await using var tx = await db.Database.BeginTransactionAsync(ct);
                 foreach (var inv in invoices)
                 {
                     var r = Rng.NextDouble();
@@ -699,8 +706,10 @@ public sealed class SchoolDemoSeeder : IDemoSeeder
                     var amount = r < 0.55 ? inv.Balance : inv.Balance / 100 * Rng.Next(30, 70) / 1000 * 1000;
                     if (amount <= 0) continue;
                     await payments.RecordAsync(inv.Id, new RecordPaymentRequest(amount, kit.Pick(methods), $"DEMO-{Rng.Next(100000, 999999)}", paidOn), ct);
+                    db.ChangeTracker.Clear();
                     if (amount == inv.Balance) full++; else part++;
                 }
+                await tx.CommitAsync(ct);
                 report.Count("fee payments", full + part);
                 report.Count("invoices owing", invoices.Count - full);
             });
