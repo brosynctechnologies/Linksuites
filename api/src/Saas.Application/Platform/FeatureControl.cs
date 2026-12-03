@@ -306,13 +306,21 @@ public sealed class FeatureGate(IAppDbContext db, FeatureControlCache cache, Tim
 /// <see cref="Upgrade"/> ones with their upgrade prompt.</summary>
 public sealed record MyFeaturesDto(string? Product, IReadOnlyList<string> On, IReadOnlyList<string> Off, IReadOnlyList<string> Upgrade);
 
-public sealed class MyFeaturesService(FeatureGate gate, ITenantContext tenant, IFeatureActor actor)
+/// <summary>The signed-in business's features; for a student account (no business in its token), its school's.</summary>
+public sealed class MyFeaturesService(FeatureGate gate, ITenantContext tenant, IFeatureActor actor, IAppDbContext db, ICurrentUser user)
 {
     public async Task<MyFeaturesDto> GetAsync(CancellationToken ct)
     {
-        if (tenant.TenantId is not { } id) return new(null, [], [], []);
-        var product = await gate.ProductAsync(id, ct);
-        var all = await gate.DecideAllAsync(id, actor.UserIdFor(id), ct);
+        var id = tenant.TenantId;
+        var userId = id is { } t ? actor.UserIdFor(t) : null;
+        if (id is null && user.UserId is { } student && user.Role is null)
+        {
+            id = await db.Students.IgnoreQueryFilters().Where(s => s.UserId == student).Select(s => (Guid?)s.TenantId).FirstOrDefaultAsync(ct);
+            userId = student;
+        }
+        if (id is not { } tenantId) return new(null, [], [], []);
+        var product = await gate.ProductAsync(tenantId, ct);
+        var all = await gate.DecideAllAsync(tenantId, userId, ct);
         List<string> Of(FeatureState s) => all.Where(d => d.State == s).Select(d => d.Key).Order(StringComparer.Ordinal).ToList();
         return new(product, Of(FeatureState.On), Of(FeatureState.Off), Of(FeatureState.Upgrade));
     }

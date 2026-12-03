@@ -48,7 +48,8 @@ public sealed class FeatureSwitchTests(ApiFixture api)
     {
         HttpClient client;
         JsonElement auth;
-        if (product == Products.WhatsAppOrders) (client, auth) = await api.SignupAsync(name);
+        name = new string(name.Where(c => char.IsLetterOrDigit(c) || c == ' ').ToArray());
+        if (product == Products.WhatsAppOrders) (client, auth) = await api.SignupAsync(name.Replace(" ", ""));
         else
         {
             client = api.CreateClient();
@@ -237,16 +238,16 @@ public sealed class FeatureSwitchTests(ApiFixture api)
         var super = await SuperAsync();
         var (owner, tenantId, _) = await BusinessAsync(Products.WhatsAppOrders, "SwitchStock");
         // Free OrderLink has no stock tracking: the services' own plan check, unchanged under Default.
-        Assert.False((await Json(await owner.GetAsync("/api/inventory", Ct))).GetProperty("tracking").GetBoolean());
+        Assert.False((await Json(await owner.GetAsync("/api/inventory", Ct))).GetProperty("enabled").GetBoolean());
         Assert.Equal("plan_limit", await CodeOf(await owner.PutAsJsonAsync("/api/inventory/settings", new { lowStockThreshold = 4 }, Ct), HttpStatusCode.PaymentRequired));
         Assert.Contains("orders.inventory", List(await FeaturesAsync(owner), "upgrade"));
 
         await Json(await SetRuleAsync(super, "orders.inventory", businessesOn: [tenantId]));
-        Assert.True((await Json(await owner.GetAsync("/api/inventory", Ct))).GetProperty("tracking").GetBoolean());
+        Assert.True((await Json(await owner.GetAsync("/api/inventory", Ct))).GetProperty("enabled").GetBoolean());
         await Json(await owner.PutAsJsonAsync("/api/inventory/settings", new { lowStockThreshold = 4 }, Ct));
         Assert.Contains("orders.inventory", List(await FeaturesAsync(owner), "on"));
         var billing = await Json(await owner.GetAsync("/api/billing", Ct));
-        Assert.Contains("1", billing.ToString()); // the plan the app reads says stock is included
+        Assert.Equal(1, billing.GetProperty("currentPlan").GetProperty("limits").GetProperty("inventory").GetInt64()); // the plan the app reads includes stock
         await Json(await SetRuleAsync(super, "orders.inventory"));
 
         // Projects on for a free agency: still no project pages, because the plan's projects limit is 0.
@@ -315,6 +316,7 @@ public sealed class FeatureSwitchTests(ApiFixture api)
         try
         {
             Assert.Equal("feature_off", await CodeOf(await student.GetAsync("/api/student/timetable", Ct), HttpStatusCode.Forbidden));
+            Assert.Contains("school.timetable", List(await FeaturesAsync(student), "off")); // the student app hides it too
         }
         finally
         {
