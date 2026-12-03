@@ -43,7 +43,7 @@ export const secondaryNav: NavItem[] = [
 /** Links out of the studio. */
 export const elsewhereNav: NavItem[] = [{ href: "/learn", label: "My learning", icon: AwardIcon }];
 
-/** Nav items visible to a role. */
-export function navFor(items: NavItem[], role: string | null | undefined): NavItem[] {
-  return items.filter((i) => !i.requires || can(role, i.requires));
+/** Nav items visible to a role, less those `hidden` says are switched off (lib/features.tsx). */
+export function navFor(items: NavItem[], role: string | null | undefined, hidden?: (href: string) => boolean): NavItem[] {
+  return items.filter((i) => (!i.requires || can(role, i.requires)) && !hidden?.(i.href));
 }

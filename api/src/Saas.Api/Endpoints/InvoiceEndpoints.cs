@@ -112,7 +112,7 @@ public static class InvoiceEndpoints
         quotes.MapPost("/{id:guid}/convert", (Guid id, QuoteService s, CancellationToken ct) => s.ConvertAsync(id, ct));
         quotes.MapGet("/{id:guid}/pdf", async (Guid id, QuoteService s, CancellationToken ct) => Pdf(await s.PdfAsync(id, ct)));
 
-        var recurring = api.MapGroup("/recurring").WithTags("Recurring invoices").WritableBy(MemberRole.Owner, MemberRole.Admin, MemberRole.Staff);
+        var recurring = api.MapGroup("/recurring").WithTags("Recurring invoices").WritableBy(MemberRole.Owner, MemberRole.Admin, MemberRole.Staff).RequireFeature("invoices.recurring");
         recurring.MapGet("/", (RecurringService s, CancellationToken ct) => s.ListAsync(ct));
         recurring.MapPost("/", (SaveRecurringRequest r, RecurringService s, CancellationToken ct) => s.SaveAsync(null, r, ct))
             .Validate<SaveRecurringRequest>();
@@ -127,7 +127,7 @@ public static class InvoiceEndpoints
         api.MapGet("/exchange-rates", async (InvoiceWorkspace ws, ExchangeRateService fx, CancellationToken ct) =>
             await fx.RatesAsync((await ws.BusinessAsync(ct)).Currency, ct)).WithTags("Invoices: settings");
 
-        var expenses = api.MapGroup("/expenses").WithTags("Expenses").WritableBy(MemberRole.Owner, MemberRole.Admin, MemberRole.Staff);
+        var expenses = api.MapGroup("/expenses").WithTags("Expenses").WritableBy(MemberRole.Owner, MemberRole.Admin, MemberRole.Staff).RequireFeature("invoices.expenses");
         expenses.MapGet("/", (DateOnly? from, DateOnly? to, string? category, string? q, int? page, int? pageSize, ExpenseService s,
             CancellationToken ct) => s.ListAsync(from, to, category, q, page ?? 1, pageSize ?? 20, ct));
         expenses.MapGet("/categories", (ExpenseService s, CancellationToken ct) => s.CategoriesAsync(ct));
@@ -154,7 +154,7 @@ public static class InvoiceEndpoints
             return Results.File(file.Content, file.ContentType, file.FileName, enableRangeProcessing: false);
         }).RequireAuthorization(Policies.Reports);
 
-        var reports = api.MapGroup("/reports").WithTags("Reports").RequireAuthorization(Policies.Reports);
+        var reports = api.MapGroup("/reports").WithTags("Reports").RequireAuthorization(Policies.Reports).RequireFeature("invoices.reports");
         reports.MapGet("/profit", (DateOnly? from, DateOnly? to, ReportService s, CancellationToken ct) => s.ProfitAsync(from, to, ct));
         reports.MapGet("/profit.csv", async (DateOnly? from, DateOnly? to, ReportService s, CancellationToken ct) =>
             Results.File(await s.ProfitCsvAsync(from, to, ct), "text/csv", "profit-and-loss.csv"));

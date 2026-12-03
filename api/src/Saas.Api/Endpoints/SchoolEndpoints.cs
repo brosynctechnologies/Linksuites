@@ -173,7 +173,7 @@ public static class SchoolEndpoints
         school.MapPut("/library/loans/{id:guid}/fine", (Guid id, LibraryFineRequest r, LibraryService s, CancellationToken ct) => s.SetFineAsync(id, r, ct));
 
         // Transport: leadership. A route's fee goes on the invoices of the students assigned to it under the managed "Transport" item.
-        var transport = school.MapGroup("/transport").RequireAuthorization(admin);
+        var transport = school.MapGroup("/transport").RequireAuthorization(admin).RequireFeature("school.transport");
         transport.MapGet("/buses", (TransportService s, CancellationToken ct) => s.ListBusesAsync(ct));
         transport.MapPost("/buses", (SaveBusRequest r, TransportService s, CancellationToken ct) => s.CreateBusAsync(r, ct));
         transport.MapPut("/buses/{id:guid}", (Guid id, SaveBusRequest r, TransportService s, CancellationToken ct) => s.UpdateBusAsync(id, r, ct));
@@ -198,7 +198,7 @@ public static class SchoolEndpoints
 
         // Hostel: leadership sets up hostels, rooms and beds and allocates beds per term (the hostel fee goes on the invoice). Exeats: a
         // house master (a duty leadership gives) or leadership; anyone else is refused by the service before anything is looked up.
-        var hostels = school.MapGroup("").RequireAuthorization(admin);
+        var hostels = school.MapGroup("").RequireAuthorization(admin).RequireFeature("school.hostel");
         hostels.MapGet("/hostels", (Guid? termId, HostelService s, CancellationToken ct) => s.ListAsync(termId, ct));
         hostels.MapPost("/hostels", (SaveHostelRequest r, HostelService s, CancellationToken ct) => s.CreateAsync(r, ct));
         hostels.MapGet("/hostels/{id:guid}", (Guid id, Guid? termId, HostelService s, CancellationToken ct) => s.GetAsync(id, termId, ct));
@@ -220,7 +220,7 @@ public static class SchoolEndpoints
         school.MapPost("/exeats/{id:guid}/decision", (Guid id, DecideExeatRequest r, HostelService s, CancellationToken ct) => s.DecideAsync(id, r, ct));
 
         // Payroll: the proprietor and the bursar only (not the principal). Every member reads their own finalised payslips.
-        var payroll = school.MapGroup("/payroll").RequireAuthorization(p => p.RequireRole("Owner", "Accountant"));
+        var payroll = school.MapGroup("/payroll").RequireAuthorization(p => p.RequireRole("Owner", "Accountant")).RequireFeature("school.payroll");
         payroll.MapGet("/salaries", (PayrollService s, CancellationToken ct) => s.ListSalariesAsync(ct));
         payroll.MapPut("/salaries/{staffId:guid}", (Guid staffId, SaveSalaryRequest r, PayrollService s, CancellationToken ct) => s.SaveSalaryAsync(staffId, r, ct));
         payroll.MapDelete("/salaries/{staffId:guid}", async (Guid staffId, PayrollService s, CancellationToken ct) => { await s.RemoveSalaryAsync(staffId, ct); return Results.NoContent(); });

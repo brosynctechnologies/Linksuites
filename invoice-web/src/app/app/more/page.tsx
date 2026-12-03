@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { logout } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { featureFor, useFeatures } from "@/lib/features";
 import { navFor, secondaryNav } from "@/components/app-nav";
 import { BusinessSwitcher } from "@/components/business-switcher";
 import { AddBusiness } from "@/components/add-business";
@@ -12,6 +13,7 @@ import { ChevronRightIcon, LogoutIcon } from "@/components/icons";
 
 export default function MorePage() {
   const auth = useAuth();
+  const features = useFeatures(!!auth);
   const router = useRouter();
 
   return (
@@ -30,7 +32,7 @@ export default function MorePage() {
         </div>
       )}
       <ul className="divide-y divide-rule-soft overflow-hidden rounded-panel border border-rule bg-paper">
-        {navFor(secondaryNav, auth?.tenant.role).map((item) => (
+        {navFor(secondaryNav, auth?.tenant.role, (href) => features.isOff(featureFor(href))).map((item) => (
           <li key={item.href}>
             <Link href={item.href} className="flex items-center gap-3 px-4 py-3.5 text-graphite hover:bg-slate-50">
               <item.icon className="text-muted" />

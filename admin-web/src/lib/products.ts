@@ -11,10 +11,11 @@ export const PRODUCTS = [
 
 export function productName(key: string | null | undefined): string {
   if (!key) return "—";
+  if (key === "platform") return "Every app";
   return PRODUCTS.find((p) => p.key === key)?.name ?? key;
 }
 
-/** Known plan limit keys and labels (docs/*_API.md). Plans may carry other keys; those show their key. */
+/** Labels for plan limit keys outside the API registry (GET /api/platform/features/catalogue lists every key a product uses). */
 export const LIMIT_LABELS: Record<string, string> = {
   // shared
   team_seats: "Team seats",
@@ -43,17 +44,6 @@ export const LIMIT_LABELS: Record<string, string> = {
   // care
   beds: "Active beds",
   online_payments: "Online patient payments (0/1)",
-};
-
-/** Limit keys documented per product, so a new plan starts with the right inputs. */
-export const PRODUCT_LIMIT_KEYS: Record<string, string[]> = {
-  bookings: ["staff_members", "bookings_per_month", "deposits", "reminders", "remove_branding", "team_seats"],
-  courses: ["courses", "video_storage_mb", "academy_fee_pct", "coupons", "certificates", "remove_branding", "team_seats"],
-  property: ["listings", "listing_expiry_days", "listing_stats", "team_seats"],
-  invoices: ["expenses", "reports", "team_seats"],
-  school: ["students", "team_seats", "remove_branding", "online_fees"],
-  care: ["team_seats", "beds", "online_payments", "remove_branding"],
-  "whatsapp-orders": [],
 };
 
 export function limitLabel(key: string): string {

@@ -10,6 +10,7 @@ import { PageLoader, cx } from "@/components/ui";
 import { logout } from "@/lib/api";
 import { firstName, lastSchoolSlug, useAuth } from "@/lib/auth";
 import { useApi } from "@/lib/use-api";
+import { FeatureOffNotice, featureFor, useFeatures } from "@/lib/features";
 import type { StudentMe } from "@/lib/types";
 import { AttendanceIcon, ExamsIcon, HomeworkIcon, PlayIcon, PortalBlocked, ResultsIcon, TestsIcon, TimetableIcon } from "../parent/_shared";
 
@@ -49,8 +50,10 @@ export function StudentShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const me = useApi<StudentMe>("/api/student/me");
+  const features = useFeatures(!!auth);
+  const nav = NAV.filter((n) => !features.isOff(featureFor(n.href)));
   if (!auth) return null;
-  const moreActive = pathname === "/student/more" || NAV.some((n) => !BOTTOM.includes(n.href) && isActive(pathname, n));
+  const moreActive = pathname === "/student/more" || nav.some((n) => !BOTTOM.includes(n.href) && isActive(pathname, n));
 
   async function signOut() {
     const slug = lastSchoolSlug();
@@ -90,7 +93,7 @@ export function StudentShell({ children }: { children: ReactNode }) {
             <NotificationBell href="/student/notifications" align="start" className="-mt-2" />
           </div>
           <nav className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-3" aria-label="Student">
-            {NAV.map((n) => {
+            {nav.map((n) => {
               const active = isActive(pathname, n);
               return (
                 <Link
@@ -132,7 +135,7 @@ export function StudentShell({ children }: { children: ReactNode }) {
               <NotificationBell href="/student/notifications" className="-mr-2" />
             </div>
           </header>
-          <main className="mx-auto w-full max-w-5xl px-4 pt-5 pb-28 sm:px-6 lg:px-8 lg:pt-8 lg:pb-12">{children}</main>
+          <main className="mx-auto w-full max-w-5xl px-4 pt-5 pb-28 sm:px-6 lg:px-8 lg:pt-8 lg:pb-12">{features.isOff(featureFor(pathname)) ? <FeatureOffNotice /> : children}</main>
         </div>
 
         <nav
@@ -140,7 +143,7 @@ export function StudentShell({ children }: { children: ReactNode }) {
           style={{ gridTemplateColumns: `repeat(${BOTTOM.length + 1}, minmax(0, 1fr))` }}
           aria-label="Student"
         >
-          {NAV.filter((n) => BOTTOM.includes(n.href)).map((n) => {
+          {nav.filter((n) => BOTTOM.includes(n.href)).map((n) => {
             const active = isActive(pathname, n);
             return (
               <Link
@@ -177,7 +180,8 @@ export function StudentShell({ children }: { children: ReactNode }) {
 /** The phone "More" page: the rest of the nav and sign out. */
 export function StudentMoreMenu() {
   const router = useRouter();
-  const items = NAV.filter((n) => !BOTTOM.includes(n.href));
+  const features = useFeatures();
+  const items = NAV.filter((n) => !BOTTOM.includes(n.href) && !features.isOff(featureFor(n.href)));
   return (
     <div className="ruled-sheet">
       <ul className="ruled-rows">

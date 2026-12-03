@@ -267,6 +267,89 @@ export interface SaveFeatureFlagRequest {
   businessIds?: string[];
 }
 
+/** Feature switches (GET /api/platform/features): every feature of every app, with who has it. */
+export type FeatureRuleMode = "Default" | "Off" | "On" | "Plans";
+export type FeatureState = "On" | "Off" | "Upgrade";
+
+export interface FeatureBusinessRef {
+  id: string;
+  name: string;
+  product: string;
+}
+
+export interface FeatureUserRef {
+  id: string;
+  name: string;
+  email: string;
+}
+
+export interface FeaturePlanRef {
+  id: string;
+  product: string;
+  code: string;
+  name: string;
+}
+
+export interface FeatureAdminDto {
+  key: string;
+  /** A product key, or "platform" for features of every app. */
+  product: string;
+  name: string;
+  description: string;
+  routes: string[];
+  pages: string[];
+  /** The on/off plan limit that includes it in a plan (Default rule). */
+  gateKey: string | null;
+  /** A numeric plan limit that still applies when it is on. */
+  countKey: string | null;
+  core: boolean;
+  mode: FeatureRuleMode;
+  plans: FeaturePlanRef[];
+  businessesOn: FeatureBusinessRef[];
+  businessesOff: FeatureBusinessRef[];
+  usersOn: FeatureUserRef[];
+  usersOff: FeatureUserRef[];
+  note: string | null;
+  updatedAt: string | null;
+  updatedByName: string | null;
+}
+
+export interface SaveFeatureRuleRequest {
+  mode: FeatureRuleMode;
+  planIds: string[];
+  businessesOn: string[];
+  businessesOff: string[];
+  usersOn: string[];
+  usersOff: string[];
+  note: string | null;
+}
+
+export interface EffectiveFeaturesDto {
+  business: FeatureBusinessRef;
+  user: FeatureUserRef | null;
+  plan: FeaturePlanRef;
+  members: { userId: string; name: string; email: string; role: string }[];
+  features: { key: string; product: string; name: string; state: FeatureState; reason: string; explanation: string }[];
+}
+
+export type LimitKind = "Switch" | "Count" | "Number";
+
+export interface LimitDef {
+  key: string;
+  label: string;
+  kind: LimitKind;
+  unit: string | null;
+  description: string;
+  allowsUnlimited: boolean;
+}
+
+/** GET /api/platform/features/catalogue: per product, every plan limit key and every feature. */
+export interface CatalogueProductDto {
+  product: string;
+  limits: LimitDef[];
+  features: { key: string; name: string; description: string; gateKey: string | null; countKey: string | null; core: boolean; mode: FeatureRuleMode }[];
+}
+
 /** POST /api/platform/payments/{id}/refund: what happened to the payment and the plan. */
 export interface PlanRefundResult {
   paymentId: string;

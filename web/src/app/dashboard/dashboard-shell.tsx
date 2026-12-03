@@ -7,6 +7,7 @@ import { logout } from "@/lib/api";
 import { useAuth, useHydrated } from "@/lib/auth";
 import { APP_NAME, storeLink } from "@/lib/config";
 import { useApi } from "@/lib/use-api";
+import { FeatureOffNotice, featureFor, useFeatures } from "@/lib/features";
 import type { DashboardDto } from "@/lib/types";
 import { NoAccess, PageHeader, Skeleton, cx } from "@/components/ui";
 import { BoxIcon, ExternalIcon, HomeIcon, LogoutIcon, MenuIcon, OrdersIcon } from "@/components/icons";
@@ -60,6 +61,8 @@ export function DashboardShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { data: summary, reload } = useApi<DashboardDto>(hydrated && auth ? "/api/dashboard" : null);
+  const features = useFeatures(hydrated && !!auth);
+  const hidden = (href: string) => features.isOff(featureFor(href));
 
   useEffect(() => {
     if (hydrated && !auth) {
@@ -83,7 +86,8 @@ export function DashboardShell({ children }: { children: ReactNode }) {
   }
 
   const role = toRole(auth.tenant.role);
-  const nav = navFor(role);
+  const nav = navFor(role, hidden);
+  const primaryNav = primary.filter((item) => !hidden(item.href));
   // Staff opening a settings page directly: a short note instead of forms the API would refuse (403).
   const blocked = isSettingsPath(pathname) && !canManageSettings(role);
   const newCount = summary?.newOrders ?? 0;
@@ -126,7 +130,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
 
         <nav className="flex-1 overflow-y-auto px-3" aria-label="Dashboard">
           <ul className="space-y-0.5">
-            {primary.map((item) => {
+            {primaryNav.map((item) => {
               const active = isActive(pathname, item.href, item.exact);
               const isOrders = item.href === "/dashboard/orders";
               return (
@@ -192,6 +196,8 @@ export function DashboardShell({ children }: { children: ReactNode }) {
               <PageHeader title={secondaryNav.find((n) => isActive(pathname, n.href))?.label ?? "Settings"} back="/dashboard/more" />
               <NoAccess />
             </div>
+          ) : hidden(pathname) ? (
+            <FeatureOffNotice />
           ) : (
             children
           )}
@@ -204,7 +210,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
         aria-label="Dashboard"
       >
         <ul className="mx-auto grid max-w-lg grid-cols-4">
-          {[...primary, { href: "/dashboard/more", label: "More", icon: MenuIcon, exact: false }].map((item) => {
+          {[...primaryNav, { href: "/dashboard/more", label: "More", icon: MenuIcon, exact: false }].map((item) => {
             const active = item.href === "/dashboard/more" ? moreActive : isActive(pathname, item.href, item.exact);
             const isOrders = item.href === "/dashboard/orders";
             return (

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { logout } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { featureFor, useFeatures } from "@/lib/features";
 import { ADMIN_URL } from "@/lib/config";
 import { AcademySwitcher } from "@/components/academy-switcher";
 import { AddBusiness } from "@/components/add-business";
@@ -13,10 +14,12 @@ import { PageHeader } from "@/components/ui";
 
 export default function StudioMorePage() {
   const auth = useAuth();
+  const features = useFeatures(!!auth?.tenant);
   const router = useRouter();
   const role = auth?.tenant?.role;
   // Anything the bottom bar couldn't fit, plus the secondary pages.
-  const items = [...navFor(primaryNav, role).slice(4), ...navFor(secondaryNav, role), ...elsewhereNav];
+  const hidden = (href: string) => features.isOff(featureFor(href));
+  const items = [...navFor(primaryNav, role, hidden).slice(4), ...navFor(secondaryNav, role, hidden), ...elsewhereNav];
 
   return (
     <div>

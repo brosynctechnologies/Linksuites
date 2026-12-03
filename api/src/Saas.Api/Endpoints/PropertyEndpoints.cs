@@ -158,7 +158,7 @@ public static class PropertyEndpoints
         });
 
         // Developer projects: the plan's "projects" limit applies (free plans have none).
-        var projects = studio.MapGroup("/projects").WritableBy(editors);
+        var projects = studio.MapGroup("/projects").WritableBy(editors).RequireFeature("property.projects");
         projects.MapGet("/", (ProjectService s, CancellationToken ct) => s.ListAsync(ct));
         projects.MapPost("/", (SaveProjectRequest r, ProjectService s, CancellationToken ct) => s.CreateAsync(r, ct)).Validate<SaveProjectRequest>();
         projects.MapGet("/{id:guid}", (Guid id, ProjectService s, CancellationToken ct) => s.GetAsync(id, ct));
@@ -247,7 +247,7 @@ public static class PropertyEndpoints
 
         studio.MapGet("/stats", (int? days, ListingEventsService s, CancellationToken ct) => s.StatsAsync(days ?? 30, ct));
 
-        var verification = studio.MapGroup("/verification").WritableBy([MemberRole.Owner, MemberRole.Admin]);
+        var verification = studio.MapGroup("/verification").WritableBy([MemberRole.Owner, MemberRole.Admin]).RequireFeature("property.verification");
         verification.MapGet("/", async (VerificationService s, CancellationToken ct) => await s.LatestAsync(ct) is { } v ? Results.Ok(v) : Results.NoContent());
         verification.MapPost("/", (IFormFile idDocument, IFormFile? businessDocument, [Microsoft.AspNetCore.Mvc.FromForm] string? licenceNo,
                 VerificationService s, CancellationToken ct) => s.SubmitAsync(idDocument.ToUpload(), businessDocument?.ToUpload(), licenceNo, ct))

@@ -283,6 +283,12 @@ public static class DependencyInjection
         services.AddScoped<Platform.IFeatureFlags, Platform.FeatureFlags>();
         services.AddScoped<Platform.MyFlagsService>();
         services.AddScoped<Platform.PlatformFlagsService>();
+        // Feature switches: the catalogue's rules, cached per process; the API replaces the actor with one that reads the token.
+        services.AddSingleton<Platform.FeatureControlCache>();
+        services.AddScoped<Platform.FeatureGate>();
+        services.AddScoped<Platform.IFeatureActor, Platform.NoFeatureActor>();
+        services.AddScoped<Platform.MyFeaturesService>();
+        services.AddScoped<Platform.PlatformFeaturesService>();
         services.AddScoped<Platform.PlatformOverviewService>();
         services.AddScoped<Platform.PlatformAuditService>();
         services.AddScoped<Platform.PlatformAdminsService>();

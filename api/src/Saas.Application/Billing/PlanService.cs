@@ -106,7 +106,7 @@ public static class CurrentSubscription
             .ThenByDescending(s => s.CurrentPeriodEnd == null).ThenByDescending(s => s.CurrentPeriodEnd).ThenByDescending(s => s.CurrentPeriodStart);
 }
 
-public sealed class PlanService(IAppDbContext db, ITenantContext tenant, TimeProvider clock)
+public sealed class PlanService(IAppDbContext db, ITenantContext tenant, TimeProvider clock, Platform.FeatureGate features, Platform.IFeatureActor actor)
 {
     /// <summary>The current tenant's current subscription (see <see cref="CurrentSubscription"/>), with its plan; null on the free plan.</summary>
     public async Task<Subscription?> GetCurrentSubscriptionAsync(CancellationToken ct = default) => await CurrentSubscriptionAsync(await ProductAsync(ct), ct);
@@ -121,22 +121,18 @@ public sealed class PlanService(IAppDbContext db, ITenantContext tenant, TimePro
         db.Subscriptions.AsNoTracking().Include(s => s.Plan).Where(s => s.Plan!.Product == product)
             .Current(clock.GetUtcNow()).FirstOrDefaultAsync(ct);
 
-    /// <summary>The plan the current tenant is on: its current subscription, or the product's free plan.</summary>
+    /// <summary>
+    /// The plan the current tenant is on: its current subscription (what it paid for this period), or the product's free plan. Its on/off
+    /// limits follow the admin console's feature switches (<see cref="Platform.FeatureGate.EffectiveLimitsAsync"/>): a feature an admin
+    /// turned on or off for the business, its user or everyone reads as included or not; numeric limits are the plan's.
+    /// </summary>
     public async Task<Plan> GetCurrentPlanAsync(CancellationToken ct = default)
     {
+        var tenantId = tenant.TenantId ?? throw new ForbiddenException();
         var product = await ProductAsync(ct);
-        var sub = await CurrentSubscriptionAsync(product, ct);
-        if (sub?.Plan is { } plan)
-            // The business gets what it paid for this period; later plan edits apply when it next pays (there is no automatic renewal).
-            return new Plan
-            {
-                Id = plan.Id, Product = plan.Product, Code = plan.Code, Name = plan.Name, Interval = plan.Interval, IsDefault = plan.IsDefault,
-                IsHidden = plan.IsHidden, SortOrder = plan.SortOrder, CreatedAt = plan.CreatedAt,
-                PriceMinor = sub.PriceMinor ?? plan.PriceMinor, Currency = sub.Currency ?? plan.Currency,
-                Limits = sub.Limits ?? plan.Limits, Features = sub.Features ?? plan.Features,
-            };
-
-        return await db.Plans.AsNoTracking().FirstAsync(p => p.Product == product && p.IsDefault, ct);
+        var plan = await Platform.PlanLookup.CurrentAsync(db, tenantId, product, clock.GetUtcNow(), ct);
+        plan.Limits = await features.EffectiveLimitsAsync(plan, tenantId, product, actor.UserIdFor(tenantId), ct);
+        return plan;
     }
 
     /// <summary>Throws a 402 when adding one more item would exceed the plan's limit.</summary>

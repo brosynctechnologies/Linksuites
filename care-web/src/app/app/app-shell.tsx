@@ -8,6 +8,7 @@ import { useAuth } from "@/lib/auth";
 import { CareMeProvider, useCare } from "@/lib/care-me";
 import { careRoleLabel, meets, type CareAccess, type NavNeed } from "@/lib/roles";
 import { useApi } from "@/lib/use-api";
+import { FeatureOffNotice, featureFor, useFeatures } from "@/lib/features";
 import type { CareMeDto } from "@/lib/types";
 import {
   AccountIcon,
@@ -83,8 +84,8 @@ export const NAV: NavItem[] = [
 /** On phones the tab bar holds the first four of these the member has; the rest live under More. */
 const BOTTOM = ["/app", "/app/queue", "/app/lab", "/app/pharmacy", "/app/patients", "/app/bills", "/app/beds", "/app/appointments", "/app/price-list", "/app/staff"];
 
-export function navFor(access: CareAccess): NavItem[] {
-  return NAV.filter((n) => meets(access, n.needs));
+export function navFor(access: CareAccess, hidden?: (href: string) => boolean): NavItem[] {
+  return NAV.filter((n) => meets(access, n.needs) && !hidden?.(n.href));
 }
 
 /** The member's phone tab bar: up to four items, in BOTTOM order. */
@@ -120,7 +121,9 @@ function Shell({ clinicName, children }: { clinicName: string; children: ReactNo
   const { me, access } = useCare();
   const pathname = usePathname();
   const router = useRouter();
-  const items = navFor(access);
+  const features = useFeatures();
+  const hidden = (href: string) => features.isOff(featureFor(href));
+  const items = navFor(access, hidden);
   const bottom = bottomFor(items);
   const overflow = items.filter((n) => !bottom.includes(n));
   const moreActive = pathname === "/app/more" || overflow.some((n) => isActive(pathname, n));
@@ -187,7 +190,7 @@ function Shell({ clinicName, children }: { clinicName: string; children: ReactNo
             <NotificationBell href="/app/notifications" className="-mr-2" />
           </div>
         </header>
-        <main className="mx-auto w-full max-w-5xl px-4 pt-5 pb-28 sm:px-6 lg:px-8 lg:pt-8 lg:pb-12">{children}</main>
+        <main className="mx-auto w-full max-w-5xl px-4 pt-5 pb-28 sm:px-6 lg:px-8 lg:pt-8 lg:pb-12">{hidden(pathname) ? <FeatureOffNotice /> : children}</main>
       </div>
 
       <nav
@@ -226,7 +229,8 @@ function Shell({ clinicName, children }: { clinicName: string; children: ReactNo
 export function MoreMenu() {
   const { access } = useCare();
   const router = useRouter();
-  const all = navFor(access);
+  const features = useFeatures();
+  const all = navFor(access, (href) => features.isOff(featureFor(href)));
   const bottom = bottomFor(all);
   const items = all.filter((n) => !bottom.includes(n));
   return (

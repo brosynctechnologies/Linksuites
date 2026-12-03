@@ -24,7 +24,7 @@ public static class OrderSystemEndpoints
             .DisableAntiforgery().RequireAuthorization(Policies.Admin);
 
         // Custom domain (Wave 3, plans with custom_domain): the owner sets or removes it; owner and admins can ask for a DNS check now.
-        var domain = store.MapGroup("/domain").WithTags("Custom domain").RequireAuthorization(Policies.Admin);
+        var domain = store.MapGroup("/domain").WithTags("Custom domain").RequireAuthorization(Policies.Admin).RequireFeature("orders.custom_domain");
         domain.MapGet("/", (CustomDomainService s, CancellationToken ct) => s.GetAsync(ct));
         domain.MapPut("/", (SetCustomDomainRequest r, CustomDomainService s, CancellationToken ct) => s.SetAsync(r, ct))
             .RequireAuthorization(Policies.Owner).RequireRateLimiting(RateLimits.Admin);
@@ -102,7 +102,7 @@ public static class OrderSystemEndpoints
         api.MapGet("/dashboard", (OrderAdminService s, CancellationToken ct) => s.DashboardAsync(ct)).WithTags("Orders");
 
         // Stock (Pro): staff see and adjust stock; the low-stock threshold is a setting.
-        var inventory = api.MapGroup("/inventory").WithTags("Stock");
+        var inventory = api.MapGroup("/inventory").WithTags("Stock").RequireFeature("orders.inventory");
         inventory.MapGet("/", (string? filter, string? q, InventoryService s, CancellationToken ct) => s.GetAsync(filter, q, ct));
         inventory.MapPut("/settings", (InventorySettingsRequest r, InventoryService s, CancellationToken ct) => s.SaveSettingsAsync(r, ct))
             .Validate<InventorySettingsRequest>().RequireAuthorization(Policies.Admin);
@@ -112,7 +112,7 @@ public static class OrderSystemEndpoints
             s.HistoryAsync(productId, variantId, page ?? 1, pageSize ?? 50, ct));
 
         // Online order payments (Pro) into the store's own Paystack: admins see the settings, only the owner sets the key.
-        var payments = store.MapGroup("/payments").WithTags("Online payments").RequireAuthorization(Policies.Admin);
+        var payments = store.MapGroup("/payments").WithTags("Online payments").RequireAuthorization(Policies.Admin).RequireFeature("orders.online_payments");
         payments.MapGet("/", (OrderPaymentService s, CancellationToken ct) => s.GetSettingsAsync(ct));
         payments.MapPut("/", (StorePaystackKeyRequest r, OrderPaymentService s, CancellationToken ct) => s.SetKeyAsync(r, ct))
             .RequireAuthorization(Policies.Owner).RequireRateLimiting(RateLimits.Admin);

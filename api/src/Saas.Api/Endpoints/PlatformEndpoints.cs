@@ -96,6 +96,8 @@ public static class PlatformEndpoints
         plans.MapGet("/", (PlatformPlansService s, CancellationToken ct) => s.ListAsync(ct));
         plans.MapPost("/", (SavePlanRequest r, PlatformPlansService s, CancellationToken ct) => s.CreateAsync(r, ct));
         plans.MapPut("/{id:guid}", (Guid id, SavePlanRequest r, PlatformPlansService s, CancellationToken ct) => s.UpdateAsync(id, r, ct));
+        // Copies the plan's current limits and feature lines onto its running subscriptions (their price stays what they paid).
+        plans.MapPost("/{id:guid}/apply-to-subscribers", (Guid id, ReasonRequest r, PlatformPlansService s, CancellationToken ct) => s.ApplyToSubscribersAsync(id, r, ct));
 
         platform.MapGet("/payments", (string? product, string? status, DateTimeOffset? from, DateTimeOffset? to, int? page, int? pageSize,
             PlatformMoneyService s, CancellationToken ct) => s.PaymentsAsync(product, status, from, to, page ?? 1, pageSize ?? 50, ct))
@@ -127,6 +129,20 @@ public static class PlatformEndpoints
         }).RequireAuthorization(Policies.PlatformSuper);
         // The flags on for the signed-in business, for the product apps (no admin role needed).
         app.MapGet("/api/me/flags", (MyFlagsService s, CancellationToken ct) => s.GetAsync(ct)).RequireAuthorization().WithTags("Account");
+
+        // Feature switches: every feature of every app (FeatureCatalogue). Support reads the rules and asks why a feature is on or off;
+        // only a super admin changes who has a feature. The catalogue (with every plan limit key) also feeds Finance's plan editor.
+        var features = platform.MapGroup("/features");
+        features.MapGet("/", (PlatformFeaturesService s, CancellationToken ct) => s.ListAsync(ct)).RequireAuthorization(Policies.PlatformSupport);
+        features.MapGet("/catalogue", (PlatformFeaturesService s, CancellationToken ct) => s.CatalogueAsync(ct))
+            .RequireAuthorization(Policies.PlatformSupportOrFinance);
+        features.MapGet("/effective", (Guid? businessId, Guid? userId, PlatformFeaturesService s, CancellationToken ct) => s.EffectiveAsync(businessId, userId, ct))
+            .RequireAuthorization(Policies.PlatformSupport);
+        features.MapGet("/{key}", (string key, PlatformFeaturesService s, CancellationToken ct) => s.GetAsync(key, ct)).RequireAuthorization(Policies.PlatformSupport);
+        features.MapPut("/{key}", (string key, SaveFeatureRuleRequest r, PlatformFeaturesService s, CancellationToken ct) => s.UpdateAsync(key, r, ct))
+            .RequireAuthorization(Policies.PlatformSuper);
+        // The signed-in business's features by state (on, off, upgrade), for the product apps' nav.
+        app.MapGet("/api/me/features", (MyFeaturesService s, CancellationToken ct) => s.GetAsync(ct)).RequireAuthorization().WithTags("Account");
 
         // Errors seen in production (API crashes and web app crash reports), grouped by kind. Support reads them and marks them fixed.
         var errors = platform.MapGroup("/errors").RequireAuthorization(Policies.PlatformSupport);
