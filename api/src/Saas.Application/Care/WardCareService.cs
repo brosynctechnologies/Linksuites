@@ -348,14 +348,14 @@ public sealed class WardCareService(
             text.Read(i.Dose) ?? "", i.Frequency, i.DurationDays, i.Quantity, text.Read(i.Route), text.Read(i.Instructions), i.PriceItemId)).ToList());
     }
 
+    /// <summary>Wave 2: how long before its due time a dose may be recorded as Given (409 <c>dose_not_due</c> earlier).</summary>
+    public static readonly TimeSpan EarlyGivenWindow = TimeSpan.FromHours(1);
+
     /// <summary>
     /// Records a dose as Given, Held or Refused (400 <c>status</c> otherwise; 400 <c>note</c> over 500 characters): nurses, doctors and
     /// the director. 404; 409 discharged; 403 not on the ward; 409 "This dose was stopped." for a Stopped dose; 409 "This dose is already
     /// recorded." unless it is still Due (or Missed: a late dose). The record is one conditional update, so of two racing records exactly one wins.
     /// </summary>
-    /// <summary>Wave 2: how long before its due time a dose may be recorded as Given (409 <c>dose_not_due</c> earlier).</summary>
-    public static readonly TimeSpan EarlyGivenWindow = TimeSpan.FromHours(1);
-
     public async Task<DoseRecordedDto> RecordDoseAsync(Guid doseId, RecordDoseRequest r, CancellationToken ct)
     {
         var caller = await access.CallerAsync(ct);
