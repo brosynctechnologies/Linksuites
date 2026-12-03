@@ -109,4 +109,71 @@ public sealed class PlanReminderTests(ApiFixture api)
         await RunAsync(DateTimeOffset.UtcNow);
         Assert.Empty(await RemindersAsync(tenantId));
     }
+
+    private Task AddSubscriptionAsync(Guid tenantId, string planCode, DateTimeOffset? end, string? provider, long snapshotPrice) => api.WithDbAsync(async db =>
+    {
+        var plan = await db.Plans.FirstAsync(p => p.Product == Products.WhatsAppOrders && p.Code == planCode, Ct);
+        var sub = new Subscription
+        {
+            TenantId = tenantId, PlanId = plan.Id, Status = SubscriptionStatus.Active,
+            CurrentPeriodStart = DateTimeOffset.UtcNow, CurrentPeriodEnd = end, Provider = provider,
+        };
+        sub.Snapshot(plan, snapshotPrice, plan.Currency);
+        db.Subscriptions.Add(sub);
+        return await db.SaveChangesAsync(Ct);
+    });
+
+    [Fact]
+    public async Task An_open_ended_comp_does_not_hide_the_paid_plans_reminder_and_the_email_names_the_comp_plan()
+    {
+        var (tenantId, _) = await BusinessOnProAsync("RemindComp");
+        var now = DateTimeOffset.UtcNow;
+        await SetEndAsync(tenantId, now.AddDays(3));
+        await AddSubscriptionAsync(tenantId, "pro", end: null, provider: CurrentSubscription.CompProvider, snapshotPrice: 300_000);
+
+        await RunAsync(now);
+        var reminder = Assert.Single(await RemindersAsync(tenantId));
+        Assert.Equal("Pro", reminder.Payload!["plan"]);
+        Assert.Equal("Pro", reminder.Payload["fallback"]);
+    }
+
+    [Fact]
+    public async Task A_comp_running_past_the_paid_end_is_named_as_the_fallback()
+    {
+        var (tenantId, _) = await BusinessOnProAsync("RemindCompDated");
+        var now = DateTimeOffset.UtcNow;
+        await SetEndAsync(tenantId, now.AddDays(3));
+        await AddSubscriptionAsync(tenantId, "pro", end: now.AddDays(90), provider: CurrentSubscription.CompProvider, snapshotPrice: 1);
+
+        await RunAsync(now);
+        var reminder = Assert.Single(await RemindersAsync(tenantId));
+        Assert.Equal("Pro", reminder.Payload!["fallback"]);
+    }
+
+    [Fact]
+    public async Task The_price_check_uses_the_price_paid_not_the_plans_current_price()
+    {
+        var now = DateTimeOffset.UtcNow;
+        // A period paid for (snapshot price above zero) is reminded even when the plan has since been made free...
+        var (paid, _) = await BusinessOnProAsync("RemindSnapPaid");
+        await api.WithDbAsync(db => db.Subscriptions.IgnoreQueryFilters().Where(s => s.TenantId == paid)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.CurrentPeriodEnd, now.AddDays(3)).SetProperty(x => x.PriceMinor, 500_00L), Ct));
+        // ...and a period that cost nothing (snapshot zero) isn't, though the plan's list price is above zero.
+        var (free, _) = await BusinessOnProAsync("RemindSnapFree");
+        await api.WithDbAsync(db => db.Subscriptions.IgnoreQueryFilters().Where(s => s.TenantId == free)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.CurrentPeriodEnd, now.AddDays(3)).SetProperty(x => x.PriceMinor, 0L), Ct));
+
+        var plan = await api.WithDbAsync(db => db.Plans.FirstAsync(p => p.Product == Products.WhatsAppOrders && p.Code == "pro", Ct));
+        try
+        {
+            await api.WithDbAsync(db => db.Plans.Where(p => p.Id == plan.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.PriceMinor, 0L), Ct));
+            await RunAsync(now);
+        }
+        finally
+        {
+            await api.WithDbAsync(db => db.Plans.Where(p => p.Id == plan.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.PriceMinor, plan.PriceMinor), Ct));
+        }
+        Assert.Single(await RemindersAsync(paid));
+        Assert.Empty(await RemindersAsync(free));
+    }
 }

@@ -221,6 +221,9 @@ of 10-300 characters (how and when; 400 `note` without it).
   takes a third of a month off the end); a period that would end in the past ends now. When this payment paid the current period, the
   subscription's price snapshot becomes what was kept (payment less refund), so MRR counts it. `unchanged` when that plan had already
   ended or changed. The "plan ends soon" emails follow the new date.
+- **"Plan ends soon" emails** (`plan.ending`, 7 days and 1 day before) are about paid time only: a period counts as paid by its price
+  snapshot (what was paid), not the plan's price today, and a comp never does. A comp (dated or open-ended) running on past the paid end
+  no longer hides the reminder; the email names it as the plan the business falls back to.
 - **Plan step failed.** If the plan change (or saving it) fails after the provider took the refund, the refund still stands: the answer is
   200 with `planOutcome: "failed"` (not a 500), the plan is left as it was, `plan.refund` is still audited (outcome `failed`), the owner
   isn't emailed, and Finance (and super admins) get `plan.refund_plan_failed` with the business, payment reference, provider, amount and
