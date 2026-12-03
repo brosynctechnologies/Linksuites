@@ -154,6 +154,15 @@ public static class PlatformEndpoints
             return Results.NoContent();
         });
 
+        // Wave 4 (4e item 5): support edits a business's public content when it asks (reason required, audited, owner emailed).
+        var content = platform.MapGroup("/content").RequireAuthorization(Policies.PlatformSupport);
+        content.MapGet("/businesses/{id:guid}/listings", (Guid id, ContentEditService s, CancellationToken ct) => s.ListingsAsync(id, ct));
+        content.MapGet("/listings/{id:guid}", (Guid id, ContentEditService s, CancellationToken ct) => s.ListingAsync(id, ct));
+        content.MapPut("/listings/{id:guid}", (Guid id, EditListingContentRequest r, ContentEditService s, CancellationToken ct) => s.EditListingAsync(id, r, ct));
+        content.MapGet("/stores/{id:guid}", (Guid id, ContentEditService s, CancellationToken ct) => s.StoreAsync(id, ct));
+        content.MapPut("/stores/{id:guid}", (Guid id, EditStoreContentRequest r, ContentEditService s, CancellationToken ct) => s.EditStoreAsync(id, r, ct));
+        content.MapPut("/products/{id:guid}", (Guid id, EditProductContentRequest r, ContentEditService s, CancellationToken ct) => s.EditProductAsync(id, r, ct));
+
         var users = platform.MapGroup("/users").RequireAuthorization(Policies.PlatformSupport);
         users.MapGet("/", (string? q, PlatformUserService s, CancellationToken ct) => s.SearchAsync(q, ct));
         users.MapGet("/{id:guid}", (Guid id, PlatformUserService s, CancellationToken ct) => s.DetailAsync(id, ct));

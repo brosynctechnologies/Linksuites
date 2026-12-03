@@ -200,6 +200,8 @@ public class ListingMedia : TenantEntity
     public long? Phash { get; set; }
     public Guid? DuplicateOfMediaId { get; set; }
     public DateTimeOffset? ClaimedAt { get; set; }
+    /// <summary>Wave 4 (admin content edits): hidden from the public listing by support at the business's request; the studio still shows it.</summary>
+    public bool Hidden { get; set; }
 }
 
 public enum EnquiryStatus { New, Replied, Closed }

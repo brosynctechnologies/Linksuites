@@ -268,6 +268,7 @@ public static class DependencyInjection
         services.AddScoped<Platform.PlatformViewer>();
         services.AddScoped<Platform.AuthSessions>();
         services.AddScoped<Platform.PlatformMeService>();
+        services.AddScoped<Platform.ContentEditService>();
         services.AddScoped<Platform.HealthService>();
         services.AddSingleton<Platform.TenantStatusCache>();
         services.AddScoped<Platform.PlatformAudit>();

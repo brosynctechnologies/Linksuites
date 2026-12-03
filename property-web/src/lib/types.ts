@@ -387,6 +387,8 @@ export interface ListingMediaDto {
   error: string | null;
   duplicateOfListingId: string | null;
   duplicateOfAgency: string | null;
+  /** Hidden from the public listing by LinkSuite support at your request (Wave 4). */
+  hidden?: boolean;
 }
 export interface StudioListingDto {
   id: string;

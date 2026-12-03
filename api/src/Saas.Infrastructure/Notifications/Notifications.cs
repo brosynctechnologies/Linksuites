@@ -182,6 +182,10 @@ public static class EmailTemplates
             "business.suspended" => ($"{P("business")} has been suspended on {appName}",
                 $"We've suspended {P("business")}. Its public pages are hidden and its team can't sign in for now.\n\n" +
                 $"Reason: {P("reason")}\n\nReply to this email to talk to support. Payments already made are safe."),
+            "content.edited_by_support" => ($"LinkSuite support edited {P("what")}",
+                $"Hi {P("name")},\n\n{P("admin")} from LinkSuite support edited {P("what")} for {P("business")} on {P("productName")}, " +
+                $"as you asked.\n\nWhat changed: {P("changes")}\nReason: {P("reason")}\n\nPrices and payments were not touched. " +
+                $"See it here: {P("link")}\n\nIf you didn't ask for this, reply to this email."),
             "business.reactivated" => ($"{P("business")} is active again on {appName}",
                 $"{P("business")} is active again. Your public pages are back and your team can sign in.\n\nNote from support: {P("reason")}"),
             "welcome" => ($"Welcome to {appName}, {P("name")}",

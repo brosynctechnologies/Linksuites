@@ -497,7 +497,7 @@ public sealed class StayService(IAppDbContext db, ICurrentUser user, PropertyCor
                               join g in db.AgentProfiles.IgnoreQueryFilters() on l.AgentProfileId equals g.Id
                               where ids.Contains(l.Id)
                               select new { L = l, AgencySlug = a.Slug, g.DisplayName, g.Phone }).ToDictionaryAsync(x => x.L.Id, ct);
-        var covers = (await db.ListingMedia.IgnoreQueryFilters().Where(m => ids.Contains(m.ListingId) && m.Status == MediaStatus.Ready)
+        var covers = (await db.ListingMedia.IgnoreQueryFilters().Where(m => ids.Contains(m.ListingId) && m.Status == MediaStatus.Ready && !m.Hidden)
             .Select(m => new { m.ListingId, m.Position, m.CardUrl }).ToListAsync(ct)).GroupBy(m => m.ListingId)
             .ToDictionary(g => g.Key, g => g.OrderBy(m => m.Position).First().CardUrl);
         var tree = await locations.GetAsync(ct);

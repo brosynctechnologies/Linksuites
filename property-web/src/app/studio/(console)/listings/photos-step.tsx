@@ -271,6 +271,7 @@ export function PhotosStep({ listing, onListing }: { listing: StudioListingDto; 
                     This photo matches a listing by {m.duplicateOfAgency}. The listing will go to a moderator. Delete it if it isn&apos;t yours.
                   </p>
                 )}
+                {m.hidden && <p className="text-xs font-medium text-muted">Hidden from your public listing by LinkSuite support, as you asked.</p>}
               </div>
             </li>
           ))}

@@ -157,7 +157,7 @@ unless noted (money: Owner/Admin; payouts and payout account: Owner).
 | POST | `/api/property/listings/{id}/renew` | Active: extends expiry; Expired/Rented/Sold: republishes (plan limit applies) |
 | POST | `/api/property/listings/{id}/status` `{ status: Rented\|Sold\|Draft }` | `StudioListingDto` |
 | POST | `/api/property/listings/{id}/media` | multipart `file` (JPEG/PNG/WebP ≤ 15 MB, ≤ 30 per listing) → `ListingMediaDto` (Processing; poll the listing until Ready) |
-| PUT | `/api/property/listings/{id}/media/order` `{ ids }` | 204 (every photo once) |
+| PUT | `/api/property/listings/{id}/media/order` `{ ids }` | 204 (every photo once). Wave 4: support may hide a photo from the public listing at the agency's request (`hidden: true` on the studio's `ListingMediaDto`; see PLATFORM_API.md, Customer content) |
 | DELETE | `/api/property/listings/{id}/media/{mediaId}` | 204 |
 | GET / POST | `/api/property/listings/{id}/blocks` | `BlockDto[]` / `{ start, end (exclusive), note? }` → `BlockDto`; 409 over booked nights |
 | DELETE | `/api/property/listings/{id}/blocks/{blockId}` | 204 |

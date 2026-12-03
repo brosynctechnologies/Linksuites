@@ -3444,6 +3444,16 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(40)")
                         .HasColumnName("next_of_kin_relationship");
 
+                    b.Property<string>("NhiaNumber")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("nhia_number");
+
+                    b.Property<string>("Nin")
+                        .HasMaxLength(11)
+                        .HasColumnType("character varying(11)")
+                        .HasColumnName("nin");
+
                     b.Property<string>("Number")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -3477,6 +3487,16 @@ namespace Saas.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_patients");
+
+                    b.HasIndex("TenantId", "NhiaNumber")
+                        .IsUnique()
+                        .HasDatabaseName("ix_patients_tenant_id_nhia_number")
+                        .HasFilter("nhia_number IS NOT NULL");
+
+                    b.HasIndex("TenantId", "Nin")
+                        .IsUnique()
+                        .HasDatabaseName("ix_patients_tenant_id_nin")
+                        .HasFilter("nin IS NOT NULL");
 
                     b.HasIndex("TenantId", "Number")
                         .IsUnique()
@@ -12020,6 +12040,10 @@ namespace Saas.Infrastructure.Persistence.Migrations
                     b.Property<int>("Height")
                         .HasColumnType("integer")
                         .HasColumnName("height");
+
+                    b.Property<bool>("Hidden")
+                        .HasColumnType("boolean")
+                        .HasColumnName("hidden");
 
                     b.Property<Guid>("ListingId")
                         .HasColumnType("uuid")

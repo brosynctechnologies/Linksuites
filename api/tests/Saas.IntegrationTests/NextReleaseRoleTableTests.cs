@@ -40,6 +40,13 @@ public sealed partial class NextReleaseRoleTableTests(ApiFixture api)
         ["POST /api/platform/users/{id:guid}/send-login-code"] = [Sup],
         ["POST /api/platform/users/{id:guid}/send-password-reset"] = [Sup],
         ["POST /api/platform/users/{id:guid}/sign-out-everywhere"] = [Sup],
+        // Wave 4 (4e item 5): editing customer content when the business asks.
+        ["GET /api/platform/content/businesses/{id:guid}/listings"] = [Sup],
+        ["GET /api/platform/content/listings/{id:guid}"] = [Sup],
+        ["PUT /api/platform/content/listings/{id:guid}"] = [Sup],
+        ["GET /api/platform/content/stores/{id:guid}"] = [Sup],
+        ["PUT /api/platform/content/stores/{id:guid}"] = [Sup],
+        ["PUT /api/platform/content/products/{id:guid}"] = [Sup],
 
         ["POST /api/platform/businesses/{id:guid}/comp"] = [Fin],
         ["GET /api/platform/payments"] = [Fin],

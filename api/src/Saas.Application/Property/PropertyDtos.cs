@@ -19,7 +19,7 @@ public sealed record SetListingStatusRequest(ListingStatus Status);
 public sealed record CostDto(CostKind Kind, string Label, long AmountMinor);
 public sealed record ShortLetDto(long CleaningFeeMinor, int MinNights, int MaxGuests, string? CheckInTime, string? CheckOutTime, string? HouseRules);
 public sealed record ListingMediaDto(Guid Id, string FileName, string? ThumbUrl, string? CardUrl, string? FullUrl, MediaStatus Status, int Position,
-    string? Error, Guid? DuplicateOfListingId, string? DuplicateOfAgency);
+    string? Error, Guid? DuplicateOfListingId, string? DuplicateOfAgency, bool Hidden = false);
 
 public sealed record StudioListingDto(
     Guid Id, string Title, string Slug, string Description, ListingPurpose Purpose, Guid PropertyTypeId, Guid LocationId, string Address,
