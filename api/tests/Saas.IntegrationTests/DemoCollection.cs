@@ -6,9 +6,10 @@ namespace Saas.IntegrationTests;
 
 /// <summary>
 /// The demo data tests get their own API and database (a second <see cref="ApiFixture"/>): seeding makes hundreds of people and removal
-/// deletes every demo business, which must not meet the main suite's data.
+/// deletes every demo business, which must not meet the main suite's data. It runs alone, after the main collection: the suite was
+/// written for one collection at a time (shared test state and timing-sensitive job tests).
 /// </summary>
-[CollectionDefinition(nameof(DemoCollection))]
+[CollectionDefinition(nameof(DemoCollection), DisableParallelization = true)]
 public sealed class DemoCollection : ICollectionFixture<ApiFixture>;
 
 public static class DemoTestKit
