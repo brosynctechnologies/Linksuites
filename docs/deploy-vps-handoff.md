@@ -64,6 +64,26 @@ This document is for any Cursor session that continues the LinkSuite deploy. Rea
   health page shows job `sms`. Credit is bought through the platform payment provider (Payment settings), like boosts.
 - Outbound: HTTPS to the Termii base URL.
 
+### Demo data (not yet deployed)
+
+- Migration `DemoData` applies on API start: columns `tenants.is_demo` (false), `tenants.demo_key` (unique when set),
+  `tenants.demo_seeded_at`, `users.is_demo` (false). Nothing else changes for existing rows.
+- Seed (on the VPS, one product or both; takes about a minute each, see the branch report for timings):
+  `docker compose -f docker-compose.vps.yml exec -T api dotnet Saas.Api.dll demo seed --owner guysky19@gmail.com --product all`
+  (`--product school` or `care` for one). It prints the demo businesses and the sign-in addresses it made. Nobody gets a password:
+  every login signs in with an emailed code, and Gmail plus-addresses (`guysky19+principal@gmail.com`, ...) land in the owner's inbox.
+  Student logins use the product's own `@students.schoollink.invalid` address and need a password set by the school (on the
+  student's page) before use. Bulk parents and patients are on `@demo.linksuite.invalid` and never receive mail.
+- Running it again does nothing for a product already seeded; `--reseed` deletes that product's demo businesses and builds them
+  again (same names and numbers: the randomness has a fixed seed; dates move with today, Lagos time). A run cut short is replaced by the
+  next run automatically.
+- Status: `... dotnet Saas.Api.dll demo status`. Remove everything: admin console → Demo data → "Remove all demo data" (type
+  REMOVE), or `... dotnet Saas.Api.dll demo remove --yes [--product school|care]`. Real businesses and the owner's account are never
+  touched. Both seed and remove are audited (`demo.seed`, `demo.remove`).
+- The owner's existing account is used as it is (made without a password only if missing). Demo businesses are left out of revenue,
+  payments, reports, campaigns, SMS, partner leads and plan billing, and send no email except sign-in codes (see PLATFORM_API.md,
+  "Demo data").
+
 ### CareLink theatre and telemedicine (Wave 4, not yet deployed)
 
 - Migration `CareTheatreTelemedicine` applies on API start: tables `theatre_rooms`, `theatre_procedures`, `theatre_checklist_ticks`,
