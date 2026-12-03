@@ -68,7 +68,7 @@ public sealed class DemoKit(IServiceProvider services, AppUser owner, string pro
     }
 
     /// <summary>A Lagos wall-clock time on <paramref name="day"/> as a UTC-comparable instant.</summary>
-    public static DateTimeOffset At(DateOnly day, int hour, int minute = 0) => new(day.Year, day.Month, day.Day, hour, minute, 0, Lagos);
+    public static DateTimeOffset At(DateOnly day, int hour, int minute = 0) => new DateTimeOffset(day.Year, day.Month, day.Day, hour, minute, 0, Lagos).ToUniversalTime();
 
     /// <summary>The owner's Gmail plus-address for a role, e.g. <c>guysky19+principal@gmail.com</c>. Mail to it reaches the owner.</summary>
     public string PlusEmail(string tag)
