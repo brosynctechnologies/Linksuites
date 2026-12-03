@@ -109,8 +109,10 @@ public sealed record LessonPlaybackDto(Guid Id, Guid CourseId, string Title, Les
     PlaybackVideoDto? Video, IReadOnlyList<PlaybackResourceDto> Resources, PlaybackQuizDto? Quiz, int PositionSec, bool Completed,
     Guid? PreviousLessonId, Guid? NextLessonId, string? Watermark);
 
-/// <summary><c>MediaDurationSec</c>: the length the player read from the video, used to learn the length of an unprobed lesson.</summary>
-public sealed record ProgressRequest(int PositionSec, bool Completed, int? MediaDurationSec = null);
+/// <summary>A learner's progress. It never carries a lesson length: a learner's player doesn't set what every learner sees.</summary>
+public sealed record ProgressRequest(int PositionSec, bool Completed);
+/// <summary>The length the instructor's studio read from their own video file, for a lesson the server hasn't measured.</summary>
+public sealed record LessonDurationRequest(int? DurationSec);
 public sealed record ProgressResult(int ProgressPercent, bool CourseCompleted, string? CertificateCode);
 public sealed record NoteDto(string Body, DateTimeOffset? UpdatedAt);
 

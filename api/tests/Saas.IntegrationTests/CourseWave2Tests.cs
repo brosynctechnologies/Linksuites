@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -63,7 +64,7 @@ public sealed class CourseWave2Tests(ApiFixture api)
     }
 
     [Fact]
-    public async Task C9_Mark_complete_does_not_set_the_lesson_length_but_a_reported_media_duration_does()
+    public async Task C9_Only_the_instructor_sets_an_unprobed_lesson_length_never_a_learner()
     {
         var (tutor, tenantId) = await TutorAsync("Length");
         await api.MakeProAsync(tenantId, Products.Courses, "pro");
@@ -79,9 +80,27 @@ public sealed class CourseWave2Tests(ApiFixture api)
         (await learner.PutAsJsonAsync($"/api/learn/lessons/{lesson}/progress", new { positionSec = 120, completed = true }, Ct)).EnsureSuccessStatusCode();
         Assert.Equal(0, await DurationAsync(lesson));
 
+        // A learner's player reporting a length is ignored: what one learner's browser says never sets what every learner and the marketplace see.
         (await learner.PutAsJsonAsync($"/api/learn/lessons/{lesson}/progress", new { positionSec = 130, completed = true, mediaDurationSec = 1200 }, Ct))
             .EnsureSuccessStatusCode();
-        Assert.Equal(1200, await DurationAsync(lesson));
+        Assert.Equal(0, await DurationAsync(lesson));
+
+        // The instructor's studio reads it from their own file and sets it (while the server hasn't measured the video).
+        Assert.Equal(HttpStatusCode.BadRequest, (await tutor.PutAsJsonAsync($"/api/studio/lessons/{lesson}/duration", new { durationSec = 0 }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await tutor.PutAsJsonAsync($"/api/studio/lessons/{lesson}/duration", new { durationSec = 90_000 }, Ct)).StatusCode);
+        var saved = await tutor.PutAsJsonAsync($"/api/studio/lessons/{lesson}/duration", new { durationSec = 1180 }, Ct);
+        saved.EnsureSuccessStatusCode();
+        Assert.Equal(1180, await DurationAsync(lesson));
+        Assert.Equal(HttpStatusCode.Forbidden, (await learner.PutAsJsonAsync($"/api/studio/lessons/{lesson}/duration", new { durationSec = 5 }, Ct)).StatusCode);
+
+        // Once the server has probed the video, its measurement stands.
+        await api.WithDbAsync(db =>
+        {
+            db.Videos.Add(new Video { TenantId = tenantId, LessonId = lesson, SourceKey = "probed.mp4", Status = VideoStatus.Ready, DurationSec = 1175 });
+            return db.SaveChangesAsync(Ct);
+        });
+        Assert.Equal(HttpStatusCode.Conflict, (await tutor.PutAsJsonAsync($"/api/studio/lessons/{lesson}/duration", new { durationSec = 1000 }, Ct)).StatusCode);
+        Assert.Equal(1180, await DurationAsync(lesson));
     }
 
     // Helpers

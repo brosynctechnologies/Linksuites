@@ -85,6 +85,8 @@ public static partial class CourseEndpoints
             .WithFormOptions(multipartBodyLengthLimit: StudioService.MaxVideoBytes + 1024 * 1024);
         courses.MapGet("/lessons/{id:guid}/video", async (Guid id, StudioService s, CancellationToken ct) =>
             await s.VideoStatusAsync(id, ct) is { } v ? Results.Ok(v) : Results.NotFound());
+        courses.MapPut("/lessons/{id:guid}/duration", (Guid id, LessonDurationRequest r, StudioService s, CancellationToken ct) =>
+            s.SetLessonDurationAsync(id, r, ct));
         courses.MapPost("/lessons/{id:guid}/resources", (Guid id, IFormFile file, [Microsoft.AspNetCore.Mvc.FromForm] string? title, StudioService s,
             CancellationToken ct) => s.AddResourceAsync(id, file.ToUpload(), title, ct)).DisableAntiforgery();
         courses.MapDelete("/lessons/{id:guid}/resources/{resourceId:guid}", (Guid id, Guid resourceId, StudioService s, CancellationToken ct) =>

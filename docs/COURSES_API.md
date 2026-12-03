@@ -65,6 +65,7 @@ Bank accounts (shared with PropertyLink; Owner/Admin, resolve: Owner): `GET /api
 | GET / PUT / DELETE | `/api/studio/lessons/{id}` | `SaveLessonRequest` | `StudioLessonDto` |
 | POST | `/api/studio/lessons/{id}/video` | multipart `file` (mp4/mov/webm/mkv, ≤ 2 GB) | `StudioLessonDto` (video `Processing`) |
 | GET | `/api/studio/lessons/{id}/video` | | `VideoDto` (poll while Processing) |
+| PUT | `/api/studio/lessons/{id}/duration` | `{ durationSec }` (1 to 86400) | `StudioLessonDto`. The length the studio read from the instructor's own file (the browser's preview of it, sent after the upload), for a video lesson the server hasn't measured (no FFmpeg). 400 `durationSec`; 409 `not_video`; 409 `duration_probed` once the server measured the video (its length stands). Owner, admin and staff, like the other lesson routes. |
 | POST / DELETE `{resourceId}` | `/api/studio/lessons/{id}/resources` | multipart `file` + `title` field (≤ 50 MB) | `StudioLessonDto` |
 | PUT | `/api/studio/lessons/{id}/quiz` | `SaveQuizRequest` | `StudioLessonDto` |
 
@@ -130,7 +131,7 @@ Earning `status`: `Pending` (in the 7-day window), `Available`, `PartlyAvailable
 | GET | `/api/learn/enrollments` | | `[MyCourseDto]` |
 | GET | `/api/learn/courses/{courseId}` | | `LearnCourseDto` (403 if not enrolled) |
 | GET | `/api/learn/lessons/{lessonId}` | | `LessonPlaybackDto` |
-| PUT | `/api/learn/lessons/{lessonId}/progress` | `{ positionSec, completed, mediaDurationSec? }` | `{ progressPercent, courseCompleted, certificateCode }`; a video lesson the server couldn't measure learns its length from `mediaDurationSec` (the length the player read), never from `positionSec` |
+| PUT | `/api/learn/lessons/{lessonId}/progress` | `{ positionSec, completed }` | `{ progressPercent, courseCompleted, certificateCode }`. A learner never sets a lesson's length (neither the position nor what their player reports; a `mediaDurationSec` sent by an old client is ignored): it comes from the server's probe of the video, or the instructor's studio (`PUT /api/studio/lessons/{id}/duration`) |
 | GET / PUT | `/api/learn/lessons/{lessonId}/note` | `{ body }` | `{ body, updatedAt }` |
 | GET / POST | `/api/learn/lessons/{lessonId}/questions` | `{ body }` | `QuestionDto[]` / `QuestionDto` |
 | POST | `/api/learn/questions/{id}/answers` | `{ body }` | `QuestionDto` |

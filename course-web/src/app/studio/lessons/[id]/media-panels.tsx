@@ -29,8 +29,30 @@ function ProgressLine({ fraction, label }: { fraction: number; label: string }) 
 }
 
 /**
+ * The length of the instructor's own file, read by the browser's preview of it (metadata only). 0 when the browser can't tell
+ * (a format it can't play, such as some MKV files).
+ */
+function fileLength(file: File): Promise<number> {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const probe = document.createElement("video");
+    const done = (sec: number) => {
+      URL.revokeObjectURL(url);
+      probe.removeAttribute("src");
+      resolve(Number.isFinite(sec) && sec > 0 ? Math.round(sec) : 0);
+    };
+    probe.preload = "metadata";
+    probe.onloadedmetadata = () => done(probe.duration);
+    probe.onerror = () => done(0);
+    setTimeout(() => done(0), 15_000);
+    probe.src = url;
+  });
+}
+
+/**
  * Video upload with a real progress bar (XMLHttpRequest), then polling every 5 s while the server
- * prepares it, until Ready or Failed.
+ * prepares it, until Ready or Failed. The lesson's length comes from the server's measurement; when the server can't measure
+ * (no FFmpeg), the length the studio read from the instructor's file is sent instead. Learners' players never set it.
  */
 export function VideoPanel({ lesson, onChange, canEdit }: { lesson: StudioLessonDto; onChange: (l: StudioLessonDto) => void; canEdit: boolean }) {
   const [video, setVideo] = useState<VideoDto | null>(lesson.video);
@@ -69,8 +91,17 @@ export function VideoPanel({ lesson, onChange, canEdit }: { lesson: StudioLesson
     setError(null);
     setProgress(0);
     abort.current = new AbortController();
+    const length = fileLength(file);
     try {
-      const res = await uploadWithProgress<StudioLessonDto>(`/api/studio/lessons/${lesson.id}/video`, file, setProgress, { signal: abort.current.signal });
+      let res = await uploadWithProgress<StudioLessonDto>(`/api/studio/lessons/${lesson.id}/video`, file, setProgress, { signal: abort.current.signal });
+      const sec = await length;
+      if (sec > 0) {
+        try {
+          res = await api<StudioLessonDto>(`/api/studio/lessons/${lesson.id}/duration`, { method: "PUT", body: { durationSec: sec } });
+        } catch {
+          /* the server's own measurement, when it has one, sets the length anyway */
+        }
+      }
       setVideo(res.video ?? { status: "Processing", format: null, durationSec: null, thumbnailUrl: null, error: null, renditions: [] });
       onChange(res);
     } catch (err) {
