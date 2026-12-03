@@ -94,7 +94,7 @@ Signed file links (signature is the gate; `Cache-Control: private, no-store`):
 | POST | `/api/auth/parent/signup` | parent | Create a customer account. |
 | POST | `/api/auth/parent/login` | parent | Email and password. |
 | POST | `/api/auth/parent/otp/verify` | parent | Emailed code (requested with `POST /api/auth/otp/request`). |
-| POST | `/api/school-invites/{token}/accept` | signed-in parent | Link this account to the guardian record. Wave 2: a student's own account is 403 "A student account can't accept a parent invitation. Sign in with the parent's own account." |
+| POST | `/api/school-invites/{token}/accept` | signed-in parent | Link this account to the guardian record. Wave 2: a student's own account is 403 "A student account can't accept a parent invitation. Sign in with the parent's own account." while that student is current (status Active); a former student's account (graduated, withdrawn, transferred) may accept. |
 
 ## Parent portal (`/api/parent`, signed-in parent)
 
