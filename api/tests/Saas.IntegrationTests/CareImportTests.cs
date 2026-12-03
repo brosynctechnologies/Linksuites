@@ -180,7 +180,7 @@ public sealed class CareImportTests(ApiFixture api)
         }
         var template = Encoding.UTF8.GetString(await clinic.Owner.GetByteArrayAsync("/api/care/imports/care-patients/template.csv", Ct)).TrimStart('﻿');
         var headings = template.Split("\r\n")[0];
-        Assert.Equal(PatientHeadings, headings);
+        Assert.Equal(PatientHeadings + ",nin,nhia_number", headings); // Wave 4: the optional national health ID columns
 
         // The template filled in: no column is ignored; confirmed, then the same file again is all Unchanged.
         var csv = Csv(headings, ",Yemi,,Alade,M,1988-08-08,08039990000,,,,,");

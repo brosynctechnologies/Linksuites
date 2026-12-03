@@ -19,6 +19,8 @@ const FIELDS = [
   "nextOfKinName",
   "nextOfKinPhone",
   "nextOfKinRelationship",
+  "nin",
+  "nhiaNumber",
 ] as const;
 
 export function emptyPatient(): SavePatientRequest {
@@ -34,6 +36,8 @@ export function emptyPatient(): SavePatientRequest {
     nextOfKinName: null,
     nextOfKinPhone: null,
     nextOfKinRelationship: null,
+    nin: null,
+    nhiaNumber: null,
   };
 }
 
@@ -51,6 +55,8 @@ export function fromPatient(p: PatientDemographics): SavePatientRequest {
     nextOfKinName: p.nextOfKinName,
     nextOfKinPhone: p.nextOfKinPhone,
     nextOfKinRelationship: p.nextOfKinRelationship,
+    nin: p.nin,
+    nhiaNumber: p.nhiaNumber,
   };
 }
 
@@ -69,6 +75,8 @@ export function cleanPatient(v: SavePatientRequest): SavePatientRequest {
     nextOfKinName: t(v.nextOfKinName),
     nextOfKinPhone: t(v.nextOfKinPhone),
     nextOfKinRelationship: t(v.nextOfKinRelationship),
+    nin: t(v.nin),
+    nhiaNumber: t(v.nhiaNumber),
   };
 }
 
@@ -156,6 +164,31 @@ export function PatientForm({
               <option key={r} value={r} />
             ))}
           </datalist>
+        </div>
+      </fieldset>
+
+      <fieldset className="space-y-4">
+        <legend className="display mb-3 text-lg font-bold text-ink">National health ID</legend>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Input
+            label="NIN"
+            inputMode="numeric"
+            autoComplete="off"
+            hint="11 digits, optional."
+            value={v.nin ?? ""}
+            onChange={set("nin")}
+            error={error?.field("nin")}
+            className="tnum"
+          />
+          <Input
+            label="NHIA number"
+            autoComplete="off"
+            hint="As printed on the card, optional."
+            value={v.nhiaNumber ?? ""}
+            onChange={set("nhiaNumber")}
+            error={error?.field("nhiaNumber")}
+            className="tnum"
+          />
         </div>
       </fieldset>
 

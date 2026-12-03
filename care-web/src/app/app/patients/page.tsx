@@ -15,7 +15,7 @@ import { ApiErrorView, CaseSheet, EmptyState, PageHeader, PageLoader, PatientSta
 /** The API returns at most this many matches. */
 const SEARCH_LIMIT = 50;
 
-/** Find a patient by name, number or phone. Everyone reads demographics; front desk and above register and import. */
+/** Find a patient by name, number or phone, or by the exact NIN or NHIA number. Everyone reads demographics; front desk and above register and import. */
 export default function PatientsPage() {
   const { access } = useCare();
   const params = useSearchParams();
@@ -48,7 +48,7 @@ export default function PatientsPage() {
           )
         }
       />
-      <SearchField id="patient-search" label="Search patients" placeholder="Name, patient number or phone" value={q} onChange={change} className="max-w-xl" />
+      <SearchField id="patient-search" label="Search patients" placeholder="Name, patient number, phone, NIN or NHIA number" value={q} onChange={change} className="max-w-xl" />
 
       {list.error && <ApiErrorView error={list.error} onRetry={list.reload} />}
       {!list.data && !list.error && <PageLoader />}

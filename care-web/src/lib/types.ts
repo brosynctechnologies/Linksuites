@@ -255,6 +255,10 @@ export interface PatientDemographics {
   nextOfKinRelationship: string | null;
   status: PatientStatus;
   createdAt: string;
+  /** National Identification Number, 11 digits (Wave 4). */
+  nin: string | null;
+  /** NHIA (formerly NHIS) number, upper case (Wave 4). */
+  nhiaNumber: string | null;
 }
 /** Clinical facts. The API leaves them out for non-clinical callers; the web never renders them for those roles either way. */
 export interface PatientClinicalFacts {
@@ -282,6 +286,8 @@ export interface SavePatientRequest {
   nextOfKinName: string | null;
   nextOfKinPhone: string | null;
   nextOfKinRelationship: string | null;
+  nin: string | null;
+  nhiaNumber: string | null;
 }
 export interface SaveClinicalFactsRequest {
   allergies: string[];

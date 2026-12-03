@@ -233,6 +233,8 @@ export default function PatientPage() {
                   : null
               }
             />
+            <Row label="NIN" value={demo.nin} tnum />
+            <Row label="NHIA number" value={demo.nhiaNumber} tnum />
             <Row label="Registered" value={formatStamp(demo.createdAt)} tnum />
           </dl>
         )}
