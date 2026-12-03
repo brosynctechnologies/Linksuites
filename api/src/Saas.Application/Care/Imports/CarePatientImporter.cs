@@ -50,6 +50,8 @@ public sealed class CarePatientImporter(IAppDbContext db, CareAccess access, Pat
         new("next_of_kin_name", "next_of_kin_name", false, "Optional."),
         new("next_of_kin_phone", "next_of_kin_phone", false, "Optional."),
         new("next_of_kin_relationship", "next_of_kin_relationship", false, "Optional, for example Mother."),
+        new("nin", "nin", false, "Optional. The National Identification Number, 11 digits."),
+        new("nhia_number", "nhia_number", false, "Optional. The NHIA (NHIS) number as printed on the card."),
     ]);
 
     private static readonly string[] Notes =
@@ -60,14 +62,18 @@ public sealed class CarePatientImporter(IAppDbContext db, CareAccess access, Pat
         "When you update a patient, a blank cell keeps what is saved.",
         "A patient with the same name and date of birth as a registered patient is not registered twice: put their patient number in the row to update them.",
         "sex: F or M. date_of_birth: 1990-04-12 or 12/04/1990 (day, month, year).",
+        "nin (11 digits) and nhia_number are optional; each belongs to one patient in the clinic.",
         "Up to 2,000 rows and 5 MB per file.",
     ];
 
     private sealed record Stored(
         Guid Id, string Number, string FirstName, string? MiddleName, string LastName, PatientSex Sex, DateOnly DateOfBirth, string? Phone,
-        string? Email, string? Address, string? NextOfKinName, string? NextOfKinPhone, string? NextOfKinRelationship);
+        string? Email, string? Address, string? NextOfKinName, string? NextOfKinPhone, string? NextOfKinRelationship, string? Nin, string? NhiaNumber);
 
     private sealed record Plan(Guid? Id, SavePatientRequest Request, bool SharesPhone);
+
+    /// <summary>Wave 4: who holds each national health ID now, so a row can't give one to a second patient.</summary>
+    private sealed record IdHolders(Dictionary<string, Stored> ByNin, Dictionary<string, Stored> ByNhia);
 
     private sealed record Checked(ImportRowData Row, string Label, string? Error, ImportRowStatus Status, Plan? Plan, string? FileKey);
 
@@ -85,22 +91,32 @@ public sealed class CarePatientImporter(IAppDbContext db, CareAccess access, Pat
         // Demographics only: the clinical columns are never read.
         var stored = await db.Patients.AsNoTracking()
             .Select(p => new Stored(p.Id, p.Number, p.FirstName, p.MiddleName, p.LastName, p.Sex, p.DateOfBirth, p.Phone, p.Email, p.Address,
-                p.NextOfKinName, p.NextOfKinPhone, p.NextOfKinRelationship))
+                p.NextOfKinName, p.NextOfKinPhone, p.NextOfKinRelationship, p.Nin, p.NhiaNumber))
             .ToListAsync(ct);
         var byNumber = stored.GroupBy(p => p.Number.ToLowerInvariant()).ToDictionary(g => g.Key, g => g.First());
         var byNameAndBirth = stored.ToLookup(p => NameKey(p.FirstName, p.LastName, p.DateOfBirth));
         var phones = stored.Where(p => p.Phone is not null).Select(p => p.Phone!).ToHashSet();
+        var holders = new IdHolders(stored.Where(p => p.Nin is not null).ToDictionary(p => p.Nin!), stored.Where(p => p.NhiaNumber is not null).ToDictionary(p => p.NhiaNumber!));
 
-        var checkedRows = rows.Select(row => Check(row, byNumber, byNameAndBirth, phones)).ToList();
+        var checkedRows = rows.Select(row => Check(row, byNumber, byNameAndBirth, phones, holders)).ToList();
         var repeated = checkedRows.Where(c => c.FileKey is not null).GroupBy(c => c.FileKey).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+        // The same national health ID on two rows of the file would give it to two patients.
+        var repeatedIds = checkedRows.Where(c => c.Error is null && c.Plan is not null)
+            .SelectMany(c => new[] { c.Plan!.Request.Nin is { } n ? "nin:" + n : null, c.Plan.Request.NhiaNumber is { } h ? "nhia:" + h : null })
+            .OfType<string>().GroupBy(k => k).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+        bool SharesId(Checked c) => c.Plan is { } p && (p.Request.Nin is { } n && repeatedIds.Contains("nin:" + n) || p.Request.NhiaNumber is { } h && repeatedIds.Contains("nhia:" + h));
         return checkedRows.Select(c =>
             c.Error is null && c.FileKey is not null && repeated.Contains(c.FileKey)
                 ? new ImportRowResult(c.Row.Row, ImportRowStatus.Error, c.Label, Twice, null)
-                : new ImportRowResult(c.Row.Row, c.Error is null ? c.Status : ImportRowStatus.Error, c.Label, c.Error, c.Error is null ? c.Plan : null))
+                : c.Error is null && SharesId(c)
+                    ? new ImportRowResult(c.Row.Row, ImportRowStatus.Error, c.Label, IdTwice, null)
+                    : new ImportRowResult(c.Row.Row, c.Error is null ? c.Status : ImportRowStatus.Error, c.Label, c.Error, c.Error is null ? c.Plan : null))
             .ToList();
     }
 
-    private Checked Check(ImportRowData row, Dictionary<string, Stored> byNumber, ILookup<string, Stored> byNameAndBirth, HashSet<string> phones)
+    public const string IdTwice = "This NIN or NHIA number appears on more than one row of the file.";
+
+    private Checked Check(ImportRowData row, Dictionary<string, Stored> byNumber, ILookup<string, Stored> byNameAndBirth, HashSet<string> phones, IdHolders holders)
     {
         string Cell(string key) => row.Cells.GetValueOrDefault(key) ?? "";
         string? Keep(string key, string? saved) => Cell(key).Length > 0 ? Cell(key) : saved;
@@ -128,7 +144,7 @@ public sealed class CarePatientImporter(IAppDbContext db, CareAccess access, Pat
             Keep("first_name", existing?.FirstName), Keep("middle_name", existing?.MiddleName), Keep("last_name", existing?.LastName), sex, dob,
             Keep("phone", existing?.Phone), Keep("email", existing?.Email), Keep("address", existing?.Address),
             Keep("next_of_kin_name", existing?.NextOfKinName), Keep("next_of_kin_phone", existing?.NextOfKinPhone),
-            Keep("next_of_kin_relationship", existing?.NextOfKinRelationship));
+            Keep("next_of_kin_relationship", existing?.NextOfKinRelationship), Keep("nin", existing?.Nin), Keep("nhia_number", existing?.NhiaNumber));
         var clean = new Patient { Number = "", FirstName = "", LastName = "" };
         try
         {
@@ -138,6 +154,10 @@ public sealed class CarePatientImporter(IAppDbContext db, CareAccess access, Pat
         {
             return new Checked(row, label, ex.Message, ImportRowStatus.Error, null, null);
         }
+        if (clean.Nin is { } nin && holders.ByNin.TryGetValue(nin, out var ninHolder) && ninHolder.Id != existing?.Id)
+            return new Checked(row, label, PatientService.NinTaken, ImportRowStatus.Error, null, null);
+        if (clean.NhiaNumber is { } nhia && holders.ByNhia.TryGetValue(nhia, out var nhiaHolder) && nhiaHolder.Id != existing?.Id)
+            return new Checked(row, label, PatientService.NhiaTaken, ImportRowStatus.Error, null, null);
         label = string.Join(' ', new[] { existing?.Number, clean.FirstName, clean.LastName }.Where(s => !string.IsNullOrEmpty(s)));
         var cleanRequest = Request(clean);
 
@@ -166,12 +186,12 @@ public sealed class CarePatientImporter(IAppDbContext db, CareAccess access, Pat
         $"{CareImports.Key(first)}|{CareImports.Key(last)}|{dob:yyyy-MM-dd}";
 
     private static SavePatientRequest Request(Patient p) => new(p.FirstName, p.MiddleName, p.LastName, p.Sex, p.DateOfBirth, p.Phone, p.Email, p.Address,
-        p.NextOfKinName, p.NextOfKinPhone, p.NextOfKinRelationship);
+        p.NextOfKinName, p.NextOfKinPhone, p.NextOfKinRelationship, p.Nin, p.NhiaNumber);
 
     private static bool Same(Stored s, Patient p) =>
         s.FirstName == p.FirstName && s.MiddleName == p.MiddleName && s.LastName == p.LastName && s.Sex == p.Sex && s.DateOfBirth == p.DateOfBirth
         && s.Phone == p.Phone && s.Email == p.Email && s.Address == p.Address && s.NextOfKinName == p.NextOfKinName
-        && s.NextOfKinPhone == p.NextOfKinPhone && s.NextOfKinRelationship == p.NextOfKinRelationship;
+        && s.NextOfKinPhone == p.NextOfKinPhone && s.NextOfKinRelationship == p.NextOfKinRelationship && s.Nin == p.Nin && s.NhiaNumber == p.NhiaNumber;
 
     public Task<IReadOnlyList<string>> WarningsAsync(ImportScope scope, IReadOnlyList<ImportRowResult> rows, CancellationToken ct)
     {

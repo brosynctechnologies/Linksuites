@@ -7,8 +7,9 @@ namespace Saas.Application.Billing;
 
 /// <summary>
 /// Paid plans don't renew by themselves, so the owner is emailed <see cref="FirstNoticeDays"/> days and <see cref="LastNoticeDays"/>
-/// day before the business's paid time runs out. "Runs out" is the end of the last active period of that product: a plan that another
-/// one takes over from gets no email. Each reminder is sent once per end date (<see cref="Subscription.EndingNoticeFor"/>), so extending
+/// day before the business's paid time runs out. "Runs out" is the end of the last active paid period of that product (paid means a
+/// price above zero in the period's snapshot, not the plan's price today, and not a comp): a plan that another paid one takes over from
+/// gets no email. A comp running on past that end doesn't hide the reminder; the email names it as the plan the business falls back to. Each reminder is sent once per end date (<see cref="Subscription.EndingNoticeFor"/>), so extending
 /// the plan arms them again. One business failing never stops the others.
 /// </summary>
 public sealed class PlanReminderJobs(IAppDbContext db, NotificationQueue notifications, AppUrls urls, ILogger<PlanReminderJobs> logger)
@@ -16,7 +17,7 @@ public sealed class PlanReminderJobs(IAppDbContext db, NotificationQueue notific
     public const int FirstNoticeDays = 7, LastNoticeDays = 1;
     private static readonly TimeZoneInfo Lagos = TimeZoneInfo.FindSystemTimeZoneById("Africa/Lagos");
 
-    private sealed record Ending(Guid TenantId, string Product, Guid SubscriptionId, string PlanName, DateTimeOffset End);
+    private sealed record Ending(Guid TenantId, string Product, Guid SubscriptionId, string PlanName, DateTimeOffset End, string? Fallback);
 
     /// <summary>Returns how many reminders were queued.</summary>
     public async Task<int> RunOnceAsync(DateTimeOffset now, CancellationToken ct)
@@ -25,19 +26,31 @@ public sealed class PlanReminderJobs(IAppDbContext db, NotificationQueue notific
         // Every active, running subscription of every business, with its plan's product; grouped per business below.
         var running = await db.Subscriptions.IgnoreQueryFilters()
             .Where(s => s.Status == SubscriptionStatus.Active && (s.CurrentPeriodEnd == null || s.CurrentPeriodEnd > now))
-            .Select(s => new { s.Id, s.TenantId, s.CurrentPeriodEnd, PlanName = s.Plan!.Name, PlanPrice = s.Plan.PriceMinor, s.Plan.Product })
+            .Select(s => new
+            {
+                s.Id, s.TenantId, s.CurrentPeriodEnd, PlanName = s.Plan!.Name, s.Plan.Product, s.Plan.SortOrder,
+                // What this period cost, frozen when it was bought (the plan's price may have changed since); older rows fall back on the plan.
+                Price = s.PriceMinor ?? s.Plan.PriceMinor,
+                Comp = s.Provider == CurrentSubscription.CompProvider,
+            })
             .ToListAsync(ct);
 
         var sent = 0;
         foreach (var business in running.GroupBy(s => (s.TenantId, s.Product)))
         {
-            // Paid time runs out at the latest end; an open-ended (or free) plan never runs out.
-            if (business.Any(s => s.CurrentPeriodEnd is null)) continue;
-            var last = business.OrderByDescending(s => s.CurrentPeriodEnd).First();
-            if (last.CurrentPeriodEnd!.Value > horizon || last.PlanPrice <= 0) continue;
+            // Only paid time is reminded about: comps (whatever list value their snapshot carries) and free periods aren't.
+            var paid = business.Where(s => !s.Comp && s.Price > 0).ToList();
+            // Paid time runs out at the latest paid end; an open-ended paid plan never runs out.
+            if (paid.Count == 0 || paid.Any(s => s.CurrentPeriodEnd is null)) continue;
+            var last = paid.OrderByDescending(s => s.CurrentPeriodEnd).First();
+            var end = last.CurrentPeriodEnd!.Value;
+            if (end > horizon) continue;
+            // A comp (or free period) that runs on past the paid end is what the business falls back to, and the email says so.
+            var fallback = business.Where(s => !paid.Contains(s) && (s.CurrentPeriodEnd is null || s.CurrentPeriodEnd > end))
+                .OrderByDescending(s => s.SortOrder).ThenByDescending(s => s.Price).Select(s => s.PlanName).FirstOrDefault();
             try
             {
-                if (await RemindAsync(new Ending(last.TenantId, last.Product, last.Id, last.PlanName, last.CurrentPeriodEnd.Value), now, ct)) sent++;
+                if (await RemindAsync(new Ending(last.TenantId, last.Product, last.Id, last.PlanName, end, fallback), now, ct)) sent++;
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
@@ -77,6 +90,7 @@ public sealed class PlanReminderJobs(IAppDbContext db, NotificationQueue notific
                 ["date"] = TimeZoneInfo.ConvertTime(e.End, Lagos).ToString("d MMMM yyyy"),
                 ["productName"] = Products.Brand(e.Product),
                 ["link"] = $"{urls.Web(e.Product)}{BillingService.BillingPath(e.Product)}",
+                ["fallback"] = e.Fallback ?? "",
             }, e.TenantId, owner.Id);
             sent = true;
         }

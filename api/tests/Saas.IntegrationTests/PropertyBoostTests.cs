@@ -102,6 +102,31 @@ public sealed class PropertyBoostTests(ApiFixture api)
     }
 
     [Fact]
+    public async Task A_mismatch_alert_that_fails_to_queue_its_emails_is_not_marked_sent()
+    {
+        var agency = await kit.AgencyAsync("Atomic Mismatch", verified: true);
+        var id = await kit.LiveListingAsync(agency.Client, await kit.ListingBodyAsync());
+        await BuyAsync(agency.Client, id, "top-7");
+        var boost = await api.WithDbAsync(db => db.Boosts.IgnoreQueryFilters().Where(b => b.ListingId == id).SingleAsync(Ct));
+
+        // Saving the queued emails fails: the "already alerted" claim must go with them, or the alert is never sent.
+        using (var scope = api.Services.CreateScope())
+        {
+            scope.ServiceProvider.GetRequiredService<Saas.Infrastructure.Persistence.AppDbContext>().SavingChanges +=
+                (_, _) => throw new InvalidOperationException("Simulated failure while queueing the alert emails");
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                scope.ServiceProvider.GetRequiredService<BoostService>().ConfirmAsync(boost.Reference, 1_000, "NGN", Ct));
+        }
+        Assert.Null(await api.WithDbAsync(db => db.Boosts.IgnoreQueryFilters().Where(b => b.Id == boost.Id).Select(b => b.MismatchAlertedAt).SingleAsync(Ct)));
+
+        using (var scope = api.Services.CreateScope()) // the provider retries the webhook
+            await scope.ServiceProvider.GetRequiredService<BoostService>().ConfirmAsync(boost.Reference, 1_000, "NGN", Ct);
+        var buyerAlerts = await api.WithDbAsync(db => db.Notifications.IgnoreQueryFilters().AsNoTracking()
+            .Where(n => n.TemplateKey == "boost.payment_mismatch").ToListAsync(Ct));
+        Assert.Single(buyerAlerts, n => n.Payload is { } p && p.TryGetValue("reference", out var r) && r == boost.Reference);
+    }
+
+    [Fact]
     public async Task Only_live_listings_can_be_boosted_and_only_by_owners()
     {
         var agency = await kit.AgencyAsync("Draft Booster");

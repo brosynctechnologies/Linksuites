@@ -5,7 +5,7 @@ export type Area =
   | "overview"
   | "health"
   | "businesses"
-  | "business.support" // suspend, reactivate, view as
+  | "business.support" // suspend, reactivate, view as, edit customer content
   | "business.comp"
   | "contact" // see customer emails and phones, search businesses by them
   | "users" // includes unlock, sign-in code, password reset, sign out everywhere

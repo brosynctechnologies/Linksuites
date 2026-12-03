@@ -2,15 +2,17 @@
 
 import { useRouter } from "next/navigation";
 import { useId, useState, type FormEvent } from "react";
-import { SORTS } from "@/lib/config";
+import { PURPOSES, SORTS } from "@/lib/config";
 import { hasFilters, searchHref, type SearchState } from "@/lib/search";
-import type { LocationDto, RefItem } from "@/lib/types";
+import type { ListingPurpose, LocationDto, RefItem } from "@/lib/types";
 import { FilterIcon } from "../icons";
 import { LocationField, resolveLocation, useLocationOptions } from "../location-field";
 import { Button, Checkbox, Input, Modal, Select, cx, inputClass } from "../ui";
 import { SaveSearchButton } from "./save-search";
 
 interface Draft {
+  /** What the visitor is looking for, as chosen in the filters; the price labels follow it before it is applied. */
+  purpose: ListingPurpose;
   location: string;
   type: string;
   beds: string;
@@ -22,6 +24,7 @@ interface Draft {
 
 function toDraft(s: SearchState, locationName?: string): Draft {
   return {
+    purpose: s.purpose,
     location: locationName ?? s.location ?? "",
     type: s.type ?? "",
     beds: s.beds ?? "",
@@ -37,20 +40,30 @@ function priceUnitFor(purpose: SearchState["purpose"]): string {
   return purpose === "Rent" ? " a year" : purpose === "ShortLet" ? " a night" : "";
 }
 
-function Fields({ draft, set, types, amenities, options, compact, priceUnit }: {
+/**
+ * The filter fields. The price labels follow the purpose being edited ("a year" for rent, since monthly rents are compared as twelve
+ * months; "a night" for short-lets; nothing for sale), not the one applied, so switching to Buy relabels the prices at once.
+ */
+function Fields({ draft, set, types, amenities, options, compact }: {
   draft: Draft;
   set: (patch: Partial<Draft>) => void;
   types: RefItem[];
   amenities: RefItem[];
   options: LocationDto[];
   compact?: boolean;
-  /** "a year" for rent (monthly rents are compared as twelve months), "a night" for short-lets, nothing for sale. */
-  priceUnit: string;
 }) {
+  const priceUnit = priceUnitFor(draft.purpose);
   const priceError = draft.minPrice && draft.maxPrice && Number(draft.minPrice) > Number(draft.maxPrice) ? "The lowest price is above the highest." : undefined;
   return (
-    <div className={cx("grid gap-4", compact ? "grid-cols-2 xl:grid-cols-[minmax(0,1.4fr)_repeat(4,minmax(0,1fr))]" : "")}>
+    <div className={cx("grid gap-4", compact ? "grid-cols-2 xl:grid-cols-[minmax(0,1.4fr)_repeat(5,minmax(0,1fr))]" : "")}>
       <LocationField value={draft.location} onChange={(location) => set({ location })} options={options} className={compact ? "col-span-2 xl:col-span-1" : undefined} />
+      <Select label="Looking to" value={draft.purpose} onChange={(e) => set({ purpose: e.target.value as ListingPurpose })}>
+        {PURPOSES.map((p) => (
+          <option key={p.value} value={p.value}>
+            {p.label}
+          </option>
+        ))}
+      </Select>
       <Select label="Property type" value={draft.type} onChange={(e) => set({ type: e.target.value })}>
         <option value="">Any type</option>
         {types.map((t) => (
@@ -124,7 +137,7 @@ export function SearchFilters({
     const sameLocation = location === state.location;
     router.push(
       searchHref({
-        purpose: state.purpose,
+        purpose: d.purpose,
         location,
         type: d.type || undefined,
         beds: d.beds || undefined,
@@ -150,7 +163,7 @@ export function SearchFilters({
   }
 
   const clear = () => {
-    const d = { ...toDraft({ purpose: state.purpose }), location: draft.location };
+    const d = { ...toDraft({ purpose: draft.purpose }), location: draft.location };
     setDraft(d);
     setSheet(false);
     go(d, { bbox: undefined });
@@ -162,7 +175,7 @@ export function SearchFilters({
       <form onSubmit={submit} className="hidden lg:block" aria-label="Filters">
         <div className="flex items-end gap-3">
           <div className="min-w-0 flex-1">
-            <Fields draft={draft} set={set} types={types} amenities={amenities} options={options} compact priceUnit={priceUnitFor(state.purpose)} />
+            <Fields draft={draft} set={set} types={types} amenities={amenities} options={options} compact />
           </div>
           <Button variant="secondary" onClick={() => setMore((m) => !m)} aria-expanded={more}>
             More{draft.amenities.length || draft.verified ? ` (${draft.amenities.length + (draft.verified ? 1 : 0)})` : ""}
@@ -224,7 +237,7 @@ export function SearchFilters({
         }
       >
         <form id="filter-sheet" onSubmit={submit}>
-          <Fields draft={draft} set={set} types={types} amenities={amenities} options={options} priceUnit={priceUnitFor(state.purpose)} />
+          <Fields draft={draft} set={set} types={types} amenities={amenities} options={options} />
         </form>
       </Modal>
     </div>

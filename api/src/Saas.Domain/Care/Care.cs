@@ -98,6 +98,13 @@ public class Patient : TenantEntity
     public string? NextOfKinName { get; set; }
     public string? NextOfKinPhone { get; set; }
     public string? NextOfKinRelationship { get; set; }
+    /// <summary>
+    /// Wave 4 (national health ID): the National Identification Number, 11 digits, and the NHIA (formerly NHIS) number, upper case. Optional,
+    /// unique in the clinic when set. Stored plainly like the phone and the HMO member number (identifiers the desk searches by exactly);
+    /// never written to the audit log (Patient isn't [Audited]; the service logs field names only).
+    /// </summary>
+    public string? Nin { get; set; }
+    public string? NhiaNumber { get; set; }
     public string? BloodGroup { get; set; }
     public string? Genotype { get; set; }
     /// <summary>Each entry is clinical free text, stored protected with <c>ISecretProtector</c>.</summary>

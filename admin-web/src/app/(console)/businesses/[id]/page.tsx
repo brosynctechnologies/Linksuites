@@ -10,6 +10,7 @@ import { ChevronLeftIcon, ExternalIcon, EyeIcon, LayersIcon, LockIcon, UnlockIco
 import { useToast } from "@/components/toast";
 import {
   Button,
+  buttonClass,
   EmptyState,
   ErrorPanel,
   Facts,
@@ -89,6 +90,11 @@ function Business() {
               <Button variant="secondary" onClick={() => setAction("view-as")}>
                 <EyeIcon className="h-4 w-4" /> View as
               </Button>
+            )}
+            {canSupport && (b.product === "property" || b.product === "whatsapp-orders") && (
+              <Link href={`/businesses/${b.id}/content`} className={buttonClass("secondary")}>
+                Edit content
+              </Link>
             )}
             {canComp && (
               <Button variant="secondary" onClick={() => setAction("comp")}>

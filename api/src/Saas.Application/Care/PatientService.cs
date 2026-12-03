@@ -16,7 +16,7 @@ namespace Saas.Application.Care;
 public sealed record PatientDto(
     Guid Id, string Number, string FirstName, string? MiddleName, string LastName, string FullName, PatientSex Sex, DateOnly DateOfBirth,
     string? Phone, string? Email, string? Address, string? NextOfKinName, string? NextOfKinPhone, string? NextOfKinRelationship,
-    PatientStatus Status, DateTimeOffset CreatedAt,
+    PatientStatus Status, DateTimeOffset CreatedAt, string? Nin, string? NhiaNumber,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BloodGroup = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Genotype = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Allergies = null,
@@ -31,9 +31,10 @@ public sealed record RegisterPatientResult(PatientDto Patient, IReadOnlyList<Pat
 /// <summary>Wave 1: what the registration form has so far, to check for the same person before saving.</summary>
 public sealed record DuplicateCheckRequest(string? FirstName, string? LastName, DateOnly? DateOfBirth, string? Phone);
 
+/// <summary>Wave 4: <c>Nin</c> and <c>NhiaNumber</c>, the national health ID, are optional; a full replace like the rest (blank clears).</summary>
 public sealed record SavePatientRequest(
     string? FirstName, string? MiddleName, string? LastName, PatientSex? Sex, DateOnly? DateOfBirth, string? Phone, string? Email, string? Address,
-    string? NextOfKinName, string? NextOfKinPhone, string? NextOfKinRelationship);
+    string? NextOfKinName, string? NextOfKinPhone, string? NextOfKinRelationship, string? Nin = null, string? NhiaNumber = null);
 
 /// <summary>
 /// A full replace of the clinical facts. <c>Version</c> is the <c>factsVersion</c> the client loaded (final review I1); left out it counts as
@@ -49,34 +50,53 @@ public sealed record PatientClinicalFacts(IReadOnlyList<string> Allergies, IRead
 /// and going inactive. Patients are never deleted.
 /// </summary>
 public sealed class PatientService(
-    IAppDbContext db, CareAccess access, RecordGuard guard, ClinicalText text, TimeProvider clock, ICurrentUser user, ITenantContext tenant)
+    IAppDbContext db, CareAccess access, RecordGuard guard, ClinicalText text, TimeProvider clock, ICurrentUser user, ITenantContext tenant, IDbErrors dbErrors)
 {
     public static readonly string[] BloodGroups = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
     public static readonly string[] Genotypes = ["AA", "AS", "AC", "SS", "SC", "CC"];
     private const int SearchLimit = 50;
     public const string StaleFacts = "These clinical details were changed by someone else. Reload and try again.";
+    public const string NinTaken = "Another patient at this clinic has this NIN.";
+    public const string NhiaTaken = "Another patient at this clinic has this NHIA number.";
 
     // ---------- Reads ----------
 
+    /// <summary>
+    /// Name, number or phone (contains), and Wave 4: the exact NIN or NHIA number. A search that found someone by their national health ID
+    /// is written to the audit log (who searched and which patients matched, never the number).
+    /// </summary>
     public async Task<IReadOnlyList<PatientSummaryDto>> SearchAsync(string? q, CancellationToken ct)
     {
         await access.CallerAsync(ct);
         var query = db.Patients.AsNoTracking();
+        string? nin = null, nhia = null;
         if (!string.IsNullOrWhiteSpace(q))
         {
             var term = q.Trim().ToLower();
             var phone = StudentService.TryNormalisePhone(q, out var p) ? p : null;
+            nin = NationalIds.TryNin(q, out var n) ? n : null;
+            nhia = NationalIds.TryNhia(q, out var h) ? h : null;
             query = query.Where(x => x.Number.ToLower().Contains(term)
                 || x.FirstName.ToLower().Contains(term) || x.LastName.ToLower().Contains(term)
                 || (x.MiddleName != null && x.MiddleName.ToLower().Contains(term))
                 || (x.FirstName + " " + x.LastName).ToLower().Contains(term)
                 || (x.LastName + " " + x.FirstName).ToLower().Contains(term)
                 || (phone != null && x.Phone == phone)
-                || (x.Phone != null && x.Phone.Contains(term)));
+                || (x.Phone != null && x.Phone.Contains(term))
+                || (nin != null && x.Nin == nin)
+                || (nhia != null && x.NhiaNumber == nhia));
         }
-        return await query.OrderBy(x => x.LastName).ThenBy(x => x.FirstName).ThenBy(x => x.Number).Take(SearchLimit)
-            .Select(x => new PatientSummaryDto(x.Id, x.Number, x.FirstName + " " + x.LastName, x.Sex, x.DateOfBirth, x.Phone, x.Status))
+        var found = await query.OrderBy(x => x.LastName).ThenBy(x => x.FirstName).ThenBy(x => x.Number).Take(SearchLimit)
+            .Select(x => new { Summary = new PatientSummaryDto(x.Id, x.Number, x.FirstName + " " + x.LastName, x.Sex, x.DateOfBirth, x.Phone, x.Status),
+                ById = (nin != null && x.Nin == nin) || (nhia != null && x.NhiaNumber == nhia) })
             .ToListAsync(ct);
+        var byId = found.Where(f => f.ById).Select(f => f.Summary.Id).ToList();
+        if (byId.Count > 0)
+        {
+            db.AuditLogs.Add(Audit("patient.searched_by_national_id", byId[0], new { patientIds = byId }));
+            await db.SaveChangesAsync(ct);
+        }
+        return found.Select(f => f.Summary).ToList();
     }
 
     /// <summary>
@@ -139,12 +159,13 @@ public sealed class PatientService(
             .Select(x => new PatientSummaryDto(x.Id, x.Number, x.FirstName + " " + x.LastName, x.Sex, x.DateOfBirth, x.Phone, x.Status))
             .ToListAsync(ct);
 
+        await EnsureNationalIdsFreeAsync(patient, ct);
         var prefix = await db.ClinicProfiles.Select(c => c.PatientPrefix).FirstOrDefaultAsync(ct) ?? throw new NotFoundException("Clinic");
         var number = await db.NextDocumentNumberAsync(DocumentCounter.CarePatient, ct);
         patient.Number = $"{prefix}-{number.ToString("D6", CultureInfo.InvariantCulture)}";
         db.Patients.Add(patient);
         db.AuditLogs.Add(Audit("patient.registered", patient.Id, new { number = patient.Number, fields = Fields(patient) }));
-        await db.SaveChangesAsync(ct);
+        await SaveAsync(ct);
         return new RegisterPatientResult(ToDto(patient, clinical: false), duplicates);
     }
 
@@ -155,12 +176,34 @@ public sealed class PatientService(
         var patient = await db.Patients.FirstOrDefaultAsync(p => p.Id == id, ct) ?? throw new NotFoundException("Patient");
         var before = Fields(patient, values: true);
         Apply(patient, r);
+        await EnsureNationalIdsFreeAsync(patient, ct);
         var after = Fields(patient, values: true);
         var changed = after.Where((v, i) => v != before[i]).Select(v => v.Split('=', 2)[0]).ToList();
         if (changed.Count > 0) db.AuditLogs.Add(Audit("patient.updated", patient.Id, new { changed }));
-        await db.SaveChangesAsync(ct);
+        await SaveAsync(ct);
         // Demographic writes answer with demographics only: clinical facts are read through GET, which goes through RecordGuard.
         return ToDto(patient, clinical: false);
+    }
+
+    /// <summary>Wave 4: 400 on the field when another patient of the clinic already has this NIN or NHIA number.</summary>
+    private async Task EnsureNationalIdsFreeAsync(Patient p, CancellationToken ct)
+    {
+        if (p.Nin is { } nin && await db.Patients.AnyAsync(x => x.Id != p.Id && x.Nin == nin, ct)) throw BadRequestException.Field("nin", NinTaken);
+        if (p.NhiaNumber is { } nhia && await db.Patients.AnyAsync(x => x.Id != p.Id && x.NhiaNumber == nhia, ct))
+            throw BadRequestException.Field("nhiaNumber", NhiaTaken);
+    }
+
+    /// <summary>Saves a registration or demographics change; two desks saving the same national health ID at once get 409 for the second.</summary>
+    private async Task SaveAsync(CancellationToken ct)
+    {
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (Exception ex) when (dbErrors.IsUniqueViolation(ex))
+        {
+            throw new ConflictException("Another patient at this clinic has this NIN or NHIA number.", "national_id_taken");
+        }
     }
 
     public async Task<PatientDto> SaveClinicalFactsAsync(Guid id, SaveClinicalFactsRequest r, CancellationToken ct)
@@ -250,7 +293,12 @@ public sealed class PatientService(
             throw BadRequestException.Field("nextOfKinPhone", "Enter a valid phone number.");
         var kinRelationship = Clean(r.NextOfKinRelationship);
         if (kinRelationship is { Length: > 40 }) throw BadRequestException.Field("nextOfKinRelationship", "The relationship can have at most 40 characters.");
+        string? nin = null, nhia = null;
+        if (Clean(r.Nin) is not null && !NationalIds.TryNin(r.Nin, out nin)) throw BadRequestException.Field("nin", NationalIds.BadNin);
+        if (Clean(r.NhiaNumber) is not null && !NationalIds.TryNhia(r.NhiaNumber, out nhia)) throw BadRequestException.Field("nhiaNumber", NationalIds.BadNhia);
 
+        p.Nin = nin;
+        p.NhiaNumber = nhia;
         p.FirstName = first;
         p.MiddleName = middle;
         p.LastName = last;
@@ -304,6 +352,7 @@ public sealed class PatientService(
             ("firstName", p.FirstName), ("middleName", p.MiddleName), ("lastName", p.LastName), ("sex", p.Sex.ToString()),
             ("dateOfBirth", p.DateOfBirth.ToString("O", CultureInfo.InvariantCulture)), ("phone", p.Phone), ("email", p.Email), ("address", p.Address),
             ("nextOfKinName", p.NextOfKinName), ("nextOfKinPhone", p.NextOfKinPhone), ("nextOfKinRelationship", p.NextOfKinRelationship),
+            ("nin", p.Nin), ("nhiaNumber", p.NhiaNumber),
         ];
         return values ? all.Select(f => $"{f.Name}={f.Value}").ToList() : all.Where(f => f.Value is not null).Select(f => f.Name).ToList();
     }
@@ -320,7 +369,41 @@ public sealed class PatientService(
 
     internal PatientDto ToDto(Patient p, bool clinical) => new(
         p.Id, p.Number, p.FirstName, p.MiddleName, p.LastName, $"{p.FirstName} {p.LastName}", p.Sex, p.DateOfBirth, p.Phone, p.Email, p.Address,
-        p.NextOfKinName, p.NextOfKinPhone, p.NextOfKinRelationship, p.Status, p.CreatedAt,
+        p.NextOfKinName, p.NextOfKinPhone, p.NextOfKinRelationship, p.Status, p.CreatedAt, p.Nin, p.NhiaNumber,
         clinical ? p.BloodGroup : null, clinical ? p.Genotype : null,
         clinical ? Read(p.Allergies) : null, clinical ? Read(p.Conditions) : null, clinical ? p.FactsVersion : null);
+}
+
+/// <summary>
+/// Wave 4: the national health ID formats. Checked for shape only: there is no licensed lookup to confirm a number belongs to the person.
+/// </summary>
+public static class NationalIds
+{
+    public const string BadNin = "Enter the NIN as its 11 digits.";
+    public const string BadNhia = "Enter the NHIA number as printed: 6 to 20 letters, digits, / or -, with at least 4 digits.";
+
+    /// <summary>A NIN is exactly 11 digits; spaces and hyphens typed between them are dropped.</summary>
+    public static bool TryNin(string? raw, out string? nin)
+    {
+        nin = null;
+        var s = string.Concat((raw ?? "").Where(c => c is not (' ' or '-')));
+        if (s.Length != 11 || !s.All(char.IsAsciiDigit)) return false;
+        nin = s;
+        return true;
+    }
+
+    /// <summary>
+    /// An NHIA (formerly NHIS) number varies by scheme and HMO, so the rule is its printed shape: upper-cased, spaces dropped, 6 to 20
+    /// characters of A-Z, 0-9, '/' and '-', starting and ending with a letter or digit, and at least 4 digits.
+    /// </summary>
+    public static bool TryNhia(string? raw, out string? nhia)
+    {
+        nhia = null;
+        var s = string.Concat((raw ?? "").Where(c => !char.IsWhiteSpace(c))).ToUpperInvariant();
+        if (s.Length is < 6 or > 20) return false;
+        if (!s.All(c => char.IsAsciiLetterUpper(c) || char.IsAsciiDigit(c) || c is '/' or '-')) return false;
+        if (!char.IsAsciiLetterOrDigit(s[0]) || !char.IsAsciiLetterOrDigit(s[^1]) || s.Count(char.IsAsciiDigit) < 4) return false;
+        nhia = s;
+        return true;
+    }
 }

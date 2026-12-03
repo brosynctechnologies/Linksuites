@@ -167,13 +167,8 @@ public sealed class LearnService(IAppDbContext db, CourseCore core, SalesGateway
         progress.PositionSec = Math.Max(0, r.PositionSec);
         // Quizzes complete only by passing an attempt.
         if (r.Completed && lesson.Type != LessonType.Quiz) progress.CompletedAt ??= core.Now;
-        // Learn the length of a video the server couldn't probe from the duration the player reports, never from a learner's
-        // position (a "Mark complete" halfway through would set the length every learner and the marketplace see).
-        if (lesson.Type == LessonType.Video && lesson.DurationSec == 0 && r.MediaDurationSec is > 0 and <= 24 * 3600)
-        {
-            var tracked = await db.Lessons.FirstAsync(l => l.Id == lessonId, ct);
-            tracked.DurationSec = r.MediaDurationSec.Value;
-        }
+        // A lesson's length never comes from a learner (their position, or what their player reports): it would set the length every
+        // learner and the marketplace see. It comes from the server's probe of the video, or the instructor's studio (StudioService.SetLessonDurationAsync).
         enrollment.LastLessonId = lessonId;
         await db.SaveChangesAsync(ct);
         var result = await core.RefreshProgressAsync(enrollment, ct);

@@ -185,6 +185,23 @@ BusinessDetailDto { id, name, slug, product, status, country, currency, createdA
 
 Users routes are Support only, so they show emails and phones and search by them.
 
+### Customer content (Support; Wave 4)
+
+Support (and super admins) fix a business's public content when the business asks. Every save needs `reason` (10 to 300 characters;
+400 `reason` otherwise), is audited with the before and after (`content.listing_edit`, `content.store_edit`, `content.product_edit`,
+the reason in the after), and the owner is emailed `content.edited_by_support` (what changed, the admin's name, the reason, a link);
+OrderLink owners also get it in the app. Prices, stock, options and payments are never part of these requests (extra fields are ignored).
+Parts left out of a request don't change; a save that changes nothing records and sends nothing. Admin console: business page, Edit content.
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/api/platform/content/businesses/{id}/listings` | | `[{ id, title, status, photos }]` of a PropertyLink business (404 for another product) |
+| GET | `/api/platform/content/listings/{id}` | | `{ id, tenantId, businessName, title, description, status, photos: [{ id, thumbUrl, position, hidden, status }] }` |
+| PUT | `/api/platform/content/listings/{id}` | `{ title?, description?, photoOrder?, hiddenPhotoIds?, reason }` | The listing as above. `title` 1–120, `description` up to 5,000; `photoOrder` lists every photo once (400 otherwise); `hiddenPhotoIds` is the full set of photos kept off the public listing (search cards, the listing page, stay covers); the agency's studio still shows them, marked `hidden`. |
+| GET | `/api/platform/content/stores/{tenantId}` | | `{ tenantId, businessName, name, description, logoUrl, coverUrl, products: [{ id, name, description, images: [{ id, url, position }] }] }` of an OrderLink business |
+| PUT | `/api/platform/content/stores/{tenantId}` | `{ name?, description?, removeLogo?, removeCover?, reason }` | The store as above. `name` 1–80, `description` up to 500 (blank clears). |
+| PUT | `/api/platform/content/products/{id}` | `{ name?, description?, imageOrder?, reason }` | `{ id, name, description, images }`. `imageOrder` lists the images to keep, in order; one left out is removed from the product. |
+
 ### Money (Finance)
 | Method | Path | Returns |
 |---|---|---|
@@ -221,6 +238,9 @@ of 10-300 characters (how and when; 400 `note` without it).
   takes a third of a month off the end); a period that would end in the past ends now. When this payment paid the current period, the
   subscription's price snapshot becomes what was kept (payment less refund), so MRR counts it. `unchanged` when that plan had already
   ended or changed. The "plan ends soon" emails follow the new date.
+- **"Plan ends soon" emails** (`plan.ending`, 7 days and 1 day before) are about paid time only: a period counts as paid by its price
+  snapshot (what was paid), not the plan's price today, and a comp never does. A comp (dated or open-ended) running on past the paid end
+  no longer hides the reminder; the email names it as the plan the business falls back to.
 - **Plan step failed.** If the plan change (or saving it) fails after the provider took the refund, the refund still stands: the answer is
   200 with `planOutcome: "failed"` (not a 500), the plan is left as it was, `plan.refund` is still audited (outcome `failed`), the owner
   isn't emailed, and Finance (and super admins) get `plan.refund_plan_failed` with the business, payment reference, provider, amount and
@@ -408,7 +428,7 @@ businesses (rows with no business are left out).
 AuditRowDto { id, tenantId, businessName, product /* null when the row has no business */, actorId, actorName, action, entityType,
   entityId, beforeJson, afterJson /* JSON strings or null */, ip, createdAt }
 ```
-Admin actions: `admin.login`, `admin.add`, `admin.role`, `admin.remove`, `business.suspend`, `business.reactivate`, `business.comp`,
+Admin actions: `admin.login`, `admin.add`, `admin.role`, `admin.remove`, `business.suspend`, `business.reactivate`, `business.comp`, `content.listing_edit`, `content.store_edit`, `content.product_edit`,
 `support.view_as.start`, `plan.create`, `plan.update`, `plan.refund`, `flag.create`, `flag.update`, `flag.delete`, `user.unlock`, `user.send_login_code`, `user.send_password_reset`,
 `user.sign_out_everywhere`, `admin.grant_cli` (the [recovery command](#recovery); no actor). Users' own actions: `user.password_reset`, `user.password_change`. Customer data changes are also logged
 (`added`/`modified`/`deleted` on audited entities). Ending a session (sign-out, end view) is not audited; a support view's end time

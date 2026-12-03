@@ -106,6 +106,8 @@ builder.Services.AddRateLimiter(o =>
         _ => new FixedWindowRateLimiterOptions { PermitLimit = webhooksPerMinute, Window = TimeSpan.FromMinutes(1) }));
 });
 
+builder.Services.AddOutputCache();
+
 var origins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? ["http://localhost:3700"];
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p.WithOrigins(origins).AllowAnyHeader().AllowAnyMethod()));
 // Wave 3: storefront calls from a live OrderLink custom domain are allowed too (checked against the served list, cached a minute).
@@ -169,6 +171,8 @@ app.UseMiddleware<TenantStatusMiddleware>();
 app.UseAuthorization();
 // Feature switches (admin console "Features"): after authorization, so a route the caller may not use at all is refused first.
 app.UseMiddleware<FeatureGateMiddleware>();
+// Short server-side caches for public lists (sitemap slugs); after the rate limiter, so a cached answer still counts.
+app.UseOutputCache();
 
 app.MapOpenApi();
 app.MapScalarApiReference("/docs");

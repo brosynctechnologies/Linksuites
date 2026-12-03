@@ -317,6 +317,23 @@ public sealed class StudioService(IAppDbContext db, CourseCore core, PlanService
         return v is null ? null : ToDto(v);
     }
 
+    /// <summary>
+    /// The length the instructor's studio read from their own video file (the browser's preview of the file they upload), for a video lesson
+    /// the server hasn't measured. 400 <c>durationSec</c> outside 1 second to 24 hours; 409 for a lesson that isn't a video, or once the server
+    /// has probed the video (its measurement stands). Learners never set a length.
+    /// </summary>
+    public async Task<StudioLessonDto> SetLessonDurationAsync(Guid lessonId, LessonDurationRequest r, CancellationToken ct)
+    {
+        if (r.DurationSec is not (> 0 and <= 24 * 3600)) throw BadRequestException.Field("durationSec", "Give the video's length in seconds, up to 24 hours.");
+        var lesson = await LoadLessonAsync(lessonId, ct);
+        if (lesson.Type != LessonType.Video) throw new ConflictException("Only a video lesson has a length to set.", "not_video");
+        if (await db.Videos.AnyAsync(v => v.LessonId == lessonId && v.DurationSec > 0, ct))
+            throw new ConflictException("The server has measured this video; its length stands.", "duration_probed");
+        lesson.DurationSec = r.DurationSec.Value;
+        await db.SaveChangesAsync(ct);
+        return await GetLessonAsync(lessonId, ct);
+    }
+
     public async Task<StudioLessonDto> AddResourceAsync(Guid lessonId, Upload upload, string? title, CancellationToken ct)
     {
         var lesson = await LoadLessonAsync(lessonId, ct);

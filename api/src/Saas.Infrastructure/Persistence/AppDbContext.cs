@@ -1696,6 +1696,11 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
             e.HasIndex(x => new { x.TenantId, x.Number }).IsUnique();
             e.HasIndex(x => new { x.TenantId, x.LastName, x.FirstName });
             e.HasIndex(x => new { x.TenantId, x.Phone });
+            // Wave 4: one patient per national health ID in a clinic (blank allowed for any number of patients).
+            e.HasIndex(x => new { x.TenantId, x.Nin }).IsUnique().HasFilter("nin IS NOT NULL");
+            e.HasIndex(x => new { x.TenantId, x.NhiaNumber }).IsUnique().HasFilter("nhia_number IS NOT NULL");
+            e.Property(x => x.Nin).HasMaxLength(11);
+            e.Property(x => x.NhiaNumber).HasMaxLength(20);
             e.Property(x => x.Number).HasMaxLength(20);
             e.Property(x => x.FirstName).HasMaxLength(60);
             e.Property(x => x.MiddleName).HasMaxLength(60);

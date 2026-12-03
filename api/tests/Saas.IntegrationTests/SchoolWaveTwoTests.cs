@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Saas.Domain.Core;
+using Saas.Domain.School;
 
 namespace Saas.IntegrationTests;
 
@@ -131,6 +132,24 @@ public sealed class SchoolWaveTwoTests(ApiFixture api)
 
         await ProblemAsync(await student.PostAsync($"/api/school-invites/{token}/accept", null, Ct), HttpStatusCode.Forbidden);
         Assert.Null(await api.WithDbAsync(db => db.Guardians.IgnoreQueryFilters().Where(g => g.Id == guardianId).Select(g => g.UserId).SingleAsync(Ct)));
+    }
+
+    [Fact]
+    public async Task A_former_students_account_can_accept_a_guardian_invite()
+    {
+        // A pupil who has left (graduated, withdrawn, transferred) may now be a parent: only a current student is refused.
+        var school = await kit.SchoolAsync("Alumni Invite School");
+        var classId = await kit.ClassAsync(school);
+        var ada = await kit.StudentAsync(school, classId, "Ada");
+        var bola = await kit.StudentAsync(school, classId, "Bola");
+        var guardianId = await kit.GuardianAsync(school, bola, "Bola Parent", null, $"alumni-{Guid.NewGuid():N}@example.com");
+        var token = await kit.InviteAsync(school, guardianId);
+        var former = await kit.StudentLoginAsync(school, ada);
+        await api.WithDbAsync(db => db.Students.IgnoreQueryFilters().Where(s => s.Id == ada)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, StudentStatus.Graduated), Ct));
+
+        (await former.PostAsync($"/api/school-invites/{token}/accept", null, Ct)).EnsureSuccessStatusCode();
+        Assert.NotNull(await api.WithDbAsync(db => db.Guardians.IgnoreQueryFilters().Where(g => g.Id == guardianId).Select(g => g.UserId).SingleAsync(Ct)));
     }
 
     // ---------- 5. Absence message for a past day ----------

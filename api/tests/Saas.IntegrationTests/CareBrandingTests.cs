@@ -5,7 +5,10 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Saas.Application.Care;
 using Saas.Application.Common;
+using Saas.Domain.Care;
+using Saas.Infrastructure.Persistence;
 using SkiaSharp;
 
 namespace Saas.IntegrationTests;
@@ -148,6 +151,40 @@ public sealed class CareBrandingTests(ApiFixture api)
         Assert.Null(await SignatureKeyAsync(clinic.TenantId, doctorId));
         Assert.False(await StoredAsync(replaced!));
         Assert.NotNull(await SignatureKeyAsync(clinic.TenantId, cashierId)); // someone else's is untouched
+    }
+
+    [Fact]
+    public async Task Removing_a_signature_waits_for_a_signing_in_progress_and_keeps_the_file_it_froze()
+    {
+        var clinic = await kit.ClinicAsync("Signing Race Clinic");
+        var (doctor, doctorId) = await kit.StaffAsync(clinic, "Doctor");
+        var (nurse, _) = await kit.StaffAsync(clinic, "Nurse");
+        var (desk, _) = await kit.StaffAsync(clinic, "FrontDesk");
+        var patientId = (await kit.PatientAsync(clinic, "Race", "Patient")).GetProperty("id").GetGuid();
+        var visitId = (await kit.CheckInAsync(desk, patientId)).GetProperty("id").GetGuid();
+        await Json(await nurse.PostAsJsonAsync($"/api/care/visits/{visitId}/triage",
+            new { vitals = new { temperatureC = 37.0 }, urgency = "Routine", doctorUserId = doctorId }, Ct));
+        var consultationId = (await Json(await doctor.PostAsync($"/api/care/visits/{visitId}/consultation", null, Ct))).GetProperty("id").GetGuid();
+        await Json(await doctor.PutAsync("/api/care/staff/me/signature", ImageForm(PngOf(300, 100, SKColors.Navy)), Ct));
+        var key = (await SignatureKeyAsync(clinic.TenantId, doctorId))!;
+
+        // A signing in progress: it holds the doctor's signature lock and has read the current file, but hasn't committed yet.
+        using var scope = api.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await using var tx = await db.Database.BeginTransactionAsync(Ct);
+        await db.LockAsync(CareBrandingService.SignatureLockKey(doctorId), Ct);
+
+        var removal = doctor.DeleteAsync("/api/care/staff/me/signature", Ct);
+        await Task.WhenAny(removal, Task.Delay(TimeSpan.FromSeconds(2), Ct));
+        Assert.False(removal.IsCompleted, "removing the signature must wait for the signing that holds the lock");
+
+        await db.Consultations.IgnoreQueryFilters().Where(c => c.Id == consultationId)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.SignatureKey, key).SetProperty(c => c.Status, NoteStatus.Signed), Ct);
+        await tx.CommitAsync(Ct);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await removal).StatusCode);
+        Assert.Null(await SignatureKeyAsync(clinic.TenantId, doctorId));
+        Assert.True(await StoredAsync(key), "the signed consultation still prints the file it froze");
     }
 
     [Fact]

@@ -164,7 +164,7 @@ public sealed class PropertySearchService(IAppDbContext db, LocationTree locatio
     private async Task<List<ListingCardDto>> CardsAsync(IReadOnlyList<Row> rows, LocationTree.Snapshot tree, CancellationToken ct)
     {
         var ids = rows.Select(r => r.L.Id).ToList();
-        var photos = (await db.ListingMedia.IgnoreQueryFilters().AsNoTracking().Where(m => ids.Contains(m.ListingId) && m.Status == MediaStatus.Ready)
+        var photos = (await db.ListingMedia.IgnoreQueryFilters().AsNoTracking().Where(m => ids.Contains(m.ListingId) && m.Status == MediaStatus.Ready && !m.Hidden)
                 .Select(m => new { m.ListingId, m.Position, m.CardUrl }).ToListAsync(ct))
             .GroupBy(m => m.ListingId).ToDictionary(g => g.Key, g => (Cover: g.OrderBy(m => m.Position).First().CardUrl, Count: g.Count()));
         var types = await db.PropertyTypes.AsNoTracking().ToDictionaryAsync(t => t.Id, t => t.Name, ct);
@@ -216,7 +216,7 @@ public sealed class PropertySearchService(IAppDbContext db, LocationTree locatio
         var amenityIds = await db.ListingAmenities.IgnoreQueryFilters().Where(a => a.ListingId == l.Id).Select(a => a.AmenityId).ToListAsync(ct);
         var amenities = await db.Amenities.AsNoTracking().Where(a => amenityIds.Contains(a.Id)).OrderBy(a => a.Position)
             .Select(a => new NamedDto(a.Name, a.Slug)).ToListAsync(ct);
-        var photos = await db.ListingMedia.IgnoreQueryFilters().AsNoTracking().Where(m => m.ListingId == l.Id && m.Status == MediaStatus.Ready)
+        var photos = await db.ListingMedia.IgnoreQueryFilters().AsNoTracking().Where(m => m.ListingId == l.Id && m.Status == MediaStatus.Ready && !m.Hidden)
             .OrderBy(m => m.Position).Select(m => new PhotoDto(m.ThumbUrl, m.CardUrl, m.FullUrl, m.Width, m.Height)).ToListAsync(ct);
         var agent = await db.AgentProfiles.IgnoreQueryFilters().AsNoTracking().FirstAsync(a => a.Id == l.AgentProfileId, ct);
 

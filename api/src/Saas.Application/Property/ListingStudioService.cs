@@ -251,7 +251,7 @@ public sealed class ListingStudioService(IAppDbContext db, PropertyCore core, IF
         return media.Select(m =>
         {
             var dup = dups.FirstOrDefault(d => d.Id == m.DuplicateOfMediaId);
-            return new ListingMediaDto(m.Id, m.FileName, m.ThumbUrl, m.CardUrl, m.FullUrl, m.Status, m.Position, m.Error, dup?.ListingId, dup?.Name);
+            return new ListingMediaDto(m.Id, m.FileName, m.ThumbUrl, m.CardUrl, m.FullUrl, m.Status, m.Position, m.Error, dup?.ListingId, dup?.Name, m.Hidden);
         }).ToList();
     }
 

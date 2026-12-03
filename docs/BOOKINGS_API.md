@@ -123,7 +123,7 @@ Revenue = payments received (deposits + balances − refunds) in the period. `no
 | Method | Path | Body | Returns |
 |---|---|---|---|
 | GET | `/api/public/book/{slug}` | | `PublicBookingPageDto` |
-| GET | `/api/public/book?page=1&pageSize=500` | | `Paged<{ slug, updatedAt }>`: booking pages for the sitemap (active businesses with online booking on), ordered by slug; `pageSize` up to 1000 |
+| GET | `/api/public/book?page=1&pageSize=500` | | `Paged<{ slug, updatedAt }>`: booking pages for the sitemap (active businesses with online booking on), ordered by slug; `pageSize` up to 1000. Rate limited per IP (the public read policy, 30 a minute) and cached on the server for a minute per `page` and `pageSize` |
 | GET | `/api/public/book/{slug}/days?serviceId=&staffId=&month=YYYY-MM&excludeToken=` | | `[{ date, available }]` for that month |
 | GET | `/api/public/book/{slug}/availability?serviceId=&staffId=&date=&excludeToken=` | | `AvailabilityDto`; `excludeToken` = the manage token of the booking being rescheduled, whose own slot then doesn't block |
 | POST | `/api/public/book/{slug}/bookings` | `PublicBookRequest` | `{ booking: PublicBookingDto, authorizationUrl, manageUrl }` |
