@@ -68,6 +68,14 @@ public sealed partial class NextReleaseRoleTableTests(ApiFixture api)
         ["POST /api/platform/flags/"] = [], // who gets a feature: super admin only
         ["PUT /api/platform/flags/{key}"] = [],
         ["DELETE /api/platform/flags/{key}"] = [],
+        // Feature switches: Support reads the rules and why a feature is on or off; only a super admin changes them. The catalogue (with
+        // every plan limit key) also feeds Finance's plan editor.
+        ["GET /api/platform/features/"] = [Sup],
+        ["GET /api/platform/features/catalogue"] = [Sup, Fin],
+        ["GET /api/platform/features/effective"] = [Sup],
+        ["GET /api/platform/features/{key}"] = [Sup],
+        ["PUT /api/platform/features/{key}"] = [],
+        ["POST /api/platform/plans/{id:guid}/apply-to-subscribers"] = [Fin],
         ["GET /api/platform/errors/"] = [Sup],
         ["POST /api/platform/errors/{id:guid}/resolve"] = [Sup],
 

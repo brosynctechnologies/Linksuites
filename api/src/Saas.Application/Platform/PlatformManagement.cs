@@ -19,12 +19,13 @@ public sealed record PlanAdminDto(Guid Id, string Product, string Code, string N
 public sealed record SavePlanRequest(string Product, string Code, string Name, long PriceMinor, bool IsHidden, int SortOrder,
     Dictionary<string, long>? Limits, List<string>? Features);
 public sealed record CompRequest(string PlanCode, DateTimeOffset Until, string Reason);
+public sealed record ApplyToSubscribersResult(int Updated);
 
 /// <summary>
 /// Plans are edited here, never deleted. Price, limits and features changes reach a paying subscriber when it next pays (its period
 /// keeps what was bought); businesses on the default free plan have no subscription, so edits to it apply to them at once.
 /// </summary>
-public sealed partial class PlatformPlansService(IAppDbContext db, PlatformAudit audit, TimeProvider clock)
+public sealed partial class PlatformPlansService(IAppDbContext db, PlatformAudit audit, TimeProvider clock, FeatureControlCache features)
 {
     [GeneratedRegex("^[a-z0-9-]{2,30}$")]
     private static partial Regex CodePattern();
@@ -53,6 +54,7 @@ public sealed partial class PlatformPlansService(IAppDbContext db, PlatformAudit
         db.Plans.Add(plan);
         audit.Log("plan.create", nameof(Plan), plan.Id.ToString(), after: new { plan.Product, plan.Code, plan.Name, plan.PriceMinor, plan.IsHidden });
         await db.SaveChangesAsync(ct);
+        features.Invalidate();
         return ToDto(plan, 0);
     }
 
@@ -64,7 +66,27 @@ public sealed partial class PlatformPlansService(IAppDbContext db, PlatformAudit
         Apply(plan, r);
         audit.Log("plan.update", nameof(Plan), plan.Id.ToString(), before: before, after: new { plan.Name, plan.PriceMinor, plan.IsHidden, plan.Limits, plan.Features });
         await db.SaveChangesAsync(ct);
+        features.Invalidate();
         return ToDto(plan, 0);
+    }
+
+    /// <summary>
+    /// "Apply to current subscribers": copies the plan's limits (feature membership included) and feature lines onto every running
+    /// subscription to it, comps included. Their price stays what they paid. Audited with the count and the reason.
+    /// </summary>
+    public async Task<ApplyToSubscribersResult> ApplyToSubscribersAsync(Guid id, ReasonRequest r, CancellationToken ct)
+    {
+        var reason = Reasons.Require(r.Reason);
+        var plan = await db.Plans.AsNoTracking().FirstOrDefaultAsync(p => p.Id == id, ct) ?? throw new NotFoundException("Plan");
+        var now = clock.GetUtcNow();
+        var subs = await db.Subscriptions.IgnoreQueryFilters()
+            .Where(s => s.PlanId == id && s.Status == SubscriptionStatus.Active && (s.CurrentPeriodEnd == null || s.CurrentPeriodEnd > now)).ToListAsync(ct);
+        foreach (var s in subs) s.Snapshot(plan, s.PriceMinor ?? plan.PriceMinor, s.Currency ?? plan.Currency);
+        audit.Log("plan.apply_to_subscribers", nameof(Plan), plan.Id.ToString(),
+            after: new { plan.Product, plan.Code, subscriptions = subs.Count, plan.Limits, plan.Features, reason });
+        await db.SaveChangesAsync(ct);
+        features.Invalidate();
+        return new(subs.Count);
     }
 
     /// <summary>Gives a business a plan free until a date (a subscription with provider "comp"); afterwards it falls back on its own.</summary>
@@ -93,7 +115,20 @@ public sealed partial class PlatformPlansService(IAppDbContext db, PlatformAudit
         plan.PriceMinor = r.PriceMinor;
         plan.IsHidden = r.IsHidden;
         plan.SortOrder = r.SortOrder;
-        if (r.Limits is not null) plan.Limits = r.Limits;
+        if (r.Limits is not null)
+        {
+            foreach (var (key, value) in r.Limits)
+            {
+                if (value < -1) throw BadRequestException.Field($"limits.{key}", "Use a whole number, or -1 for unlimited.");
+                if (!key.StartsWith(FeatureCatalogue.MembershipPrefix)) continue;
+                // Feature membership: a catalogue feature of the plan's product (or every app's), included (1) or left out (0).
+                var feature = FeatureCatalogue.Find(key[FeatureCatalogue.MembershipPrefix.Length..]);
+                if (feature is null || (feature.Product != plan.Product && feature.Product != FeatureCatalogue.Platform))
+                    throw BadRequestException.Field($"limits.{key}", "That isn't a feature of this product.");
+                if (value is not (0 or 1)) throw BadRequestException.Field($"limits.{key}", "Use 1 to include the feature or 0 to leave it out.");
+            }
+            plan.Limits = r.Limits;
+        }
         if (r.Features is not null) plan.Features = r.Features.Where(f => !string.IsNullOrWhiteSpace(f)).Select(f => f.Trim()).Take(20).ToList();
     }
 

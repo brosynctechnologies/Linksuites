@@ -45,6 +45,7 @@ public interface IAppDbContext
     DbSet<Payment> Payments { get; }
     DbSet<PlatformPaymentSettings> PlatformPaymentSettings { get; }
     DbSet<FeatureFlag> FeatureFlags { get; }
+    DbSet<FeatureRule> FeatureRules { get; }
     DbSet<ErrorEvent> ErrorEvents { get; }
     DbSet<StoredFile> Files { get; }
     DbSet<Notification> Notifications { get; }

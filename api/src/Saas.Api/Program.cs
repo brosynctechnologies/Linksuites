@@ -24,6 +24,7 @@ builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration, builder.Environment.ContentRootPath);
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
+builder.Services.AddScoped<Saas.Application.Platform.IFeatureActor, HttpFeatureActor>();
 
 builder.Services.ConfigureHttpJsonOptions(o =>
 {
@@ -166,6 +167,8 @@ app.UseMiddleware<ReadOnlyTokenMiddleware>();
 app.UseMiddleware<TenantMiddleware>();
 app.UseMiddleware<TenantStatusMiddleware>();
 app.UseAuthorization();
+// Feature switches (admin console "Features"): after authorization, so a route the caller may not use at all is refused first.
+app.UseMiddleware<FeatureGateMiddleware>();
 
 app.MapOpenApi();
 app.MapScalarApiReference("/docs");

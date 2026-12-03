@@ -34,6 +34,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
     public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<PlatformPaymentSettings> PlatformPaymentSettings => Set<PlatformPaymentSettings>();
     public DbSet<FeatureFlag> FeatureFlags => Set<FeatureFlag>();
+    public DbSet<FeatureRule> FeatureRules => Set<FeatureRule>();
     public DbSet<ErrorEvent> ErrorEvents => Set<ErrorEvent>();
     public DbSet<StoredFile> Files => Set<StoredFile>();
     public DbSet<Notification> Notifications => Set<Notification>();
@@ -394,6 +395,17 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
                 CreatedAt = new DateTimeOffset(2026, 11, 28, 0, 0, 0, TimeSpan.Zero),
                 UpdatedAt = new DateTimeOffset(2026, 11, 28, 0, 0, 0, TimeSpan.Zero),
             });
+        });
+        b.Entity<FeatureRule>(e =>
+        {
+            e.HasKey(x => x.Key);
+            e.Property(x => x.Key).HasMaxLength(Saas.Application.Platform.FeatureRuleLimits.MaxKey);
+            e.Property(x => x.Note).HasMaxLength(Saas.Application.Platform.FeatureRuleLimits.MaxNote);
+            e.Property(x => x.PlanIds).HasColumnType("jsonb").HasConversion(JsonConverter<List<Guid>>(), JsonComparer<List<Guid>>());
+            e.Property(x => x.BusinessesOn).HasColumnType("jsonb").HasConversion(JsonConverter<List<Guid>>(), JsonComparer<List<Guid>>());
+            e.Property(x => x.BusinessesOff).HasColumnType("jsonb").HasConversion(JsonConverter<List<Guid>>(), JsonComparer<List<Guid>>());
+            e.Property(x => x.UsersOn).HasColumnType("jsonb").HasConversion(JsonConverter<List<Guid>>(), JsonComparer<List<Guid>>());
+            e.Property(x => x.UsersOff).HasColumnType("jsonb").HasConversion(JsonConverter<List<Guid>>(), JsonComparer<List<Guid>>());
         });
         b.Entity<ErrorEvent>(e =>
         {

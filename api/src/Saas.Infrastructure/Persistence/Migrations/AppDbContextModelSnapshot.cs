@@ -5701,6 +5701,63 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Saas.Domain.Core.FeatureRule", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("key");
+
+                    b.Property<string>("BusinessesOff")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("businesses_off");
+
+                    b.Property<string>("BusinessesOn")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("businesses_on");
+
+                    b.Property<string>("Mode")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("mode");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("note");
+
+                    b.Property<string>("PlanIds")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("plan_ids");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by_user_id");
+
+                    b.Property<string>("UsersOff")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("users_off");
+
+                    b.Property<string>("UsersOn")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("users_on");
+
+                    b.HasKey("Key")
+                        .HasName("pk_feature_rules");
+
+                    b.ToTable("feature_rules", (string)null);
+                });
+
             modelBuilder.Entity("Saas.Domain.Core.Invitation", b =>
                 {
                     b.Property<Guid>("Id")
