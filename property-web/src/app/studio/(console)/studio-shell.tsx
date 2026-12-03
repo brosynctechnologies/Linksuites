@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { logout } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { FeatureOffNotice, featureFor, useFeatures } from "@/lib/features";
 import { ADMIN_URL } from "@/lib/config";
 import { can } from "@/lib/permissions";
 import { BusinessSwitcher } from "@/components/business-switcher";
@@ -22,6 +23,8 @@ export function StudioShell({ children }: { children: ReactNode }) {
   const auth = useAuth();
   const pathname = usePathname();
   const router = useRouter();
+  const features = useFeatures(!!auth?.tenant);
+  const hidden = (href: string) => features.isOff(featureFor(href));
   if (!auth?.tenant) return null;
 
   async function signOut() {
@@ -31,8 +34,8 @@ export function StudioShell({ children }: { children: ReactNode }) {
 
   const role = auth.tenant.role;
   const canCreate = can(role, "listings.edit");
-  const sideNav = navFor([...primaryNav, ...secondaryNav], role);
-  const bottomNav = navFor(primaryNav, role).slice(0, 4);
+  const sideNav = navFor([...primaryNav, ...secondaryNav], role, hidden);
+  const bottomNav = navFor(primaryNav, role, hidden).slice(0, 4);
   const moreActive = pathname === "/studio/more" || secondaryNav.some((n) => isActive(pathname, n.href));
   const wide = pathname.startsWith("/studio/listings/") || pathname.startsWith("/studio/stays");
   const sideLink = "flex min-h-11 items-center gap-3 rounded-control px-3 text-sm font-medium text-on-asphalt hover:bg-asphalt-2 hover:text-white";
@@ -112,7 +115,7 @@ export function StudioShell({ children }: { children: ReactNode }) {
       </header>
 
       <main className="min-w-0 flex-1 px-4 pt-5 pb-[calc(5.5rem+env(safe-area-inset-bottom))] sm:px-6 lg:px-10 lg:pt-9 lg:pb-12">
-        <div className={cx("mx-auto", wide ? "max-w-6xl" : "max-w-5xl")}>{children}</div>
+        <div className={cx("mx-auto", wide ? "max-w-6xl" : "max-w-5xl")}>{hidden(pathname) ? <FeatureOffNotice /> : children}</div>
       </main>
 
       <nav

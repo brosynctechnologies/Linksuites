@@ -12,6 +12,7 @@ import { BranchSwitcher } from "@/components/branch-switcher";
 import { cx } from "@/components/ui";
 import { AnnouncementIcon, MessageIcon, NotificationBell } from "@/components/notification-bell";
 import { useApi } from "@/lib/use-api";
+import { FeatureOffNotice, featureFor, useFeatures } from "@/lib/features";
 import type { StaffMeDto } from "@/lib/types/communication";
 import { FeesIcon } from "./fees/fees-shared";
 import { BusIcon, HostelIcon, LibraryIcon, PayrollIcon } from "@/components/ops-icons";
@@ -94,11 +95,13 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const me = useApi<StaffMeDto>(auth?.tenant ? "/api/school/staff/me" : null, { nonce: auth?.tenant?.id });
+  const features = useFeatures(!!auth?.tenant);
+  const hidden = (href: string) => features.isOff(featureFor(href));
   if (!auth?.tenant) return null;
 
   const role = auth.tenant.role;
   const jobTitle = me.data?.jobTitle;
-  const items = NAV.filter((n) => visible(n, role, me.data));
+  const items = NAV.filter((n) => visible(n, role, me.data) && !hidden(n.href));
   const bottom = items.filter((n) => BOTTOM.includes(n.href));
   const overflow = items.filter((n) => !BOTTOM.includes(n.href));
   const moreActive = pathname === "/app/more" || overflow.some((n) => isActive(pathname, n));
@@ -166,7 +169,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <NotificationBell href="/app/notifications" className="-mr-2" />
           </div>
         </header>
-        <main className="mx-auto w-full max-w-5xl px-4 pt-5 pb-28 sm:px-6 lg:px-8 lg:pt-8 lg:pb-12">{children}</main>
+        <main className="mx-auto w-full max-w-5xl px-4 pt-5 pb-28 sm:px-6 lg:px-8 lg:pt-8 lg:pb-12">{hidden(pathname) ? <FeatureOffNotice /> : children}</main>
       </div>
 
       <nav
@@ -207,7 +210,8 @@ export function MoreMenu() {
   const router = useRouter();
   const role = auth?.tenant?.role;
   const me = useApi<StaffMeDto>(auth?.tenant ? "/api/school/staff/me" : null, { nonce: auth?.tenant?.id });
-  const items = NAV.filter((n) => !BOTTOM.includes(n.href) && visible(n, role, me.data));
+  const features = useFeatures(!!auth?.tenant);
+  const items = NAV.filter((n) => !BOTTOM.includes(n.href) && visible(n, role, me.data) && !features.isOff(featureFor(n.href)));
   return (
     <div className="space-y-4">
       <BranchSwitcher className="px-1" />

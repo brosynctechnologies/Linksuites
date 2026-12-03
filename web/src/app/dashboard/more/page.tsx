@@ -7,6 +7,7 @@ import { useAuth } from "@/lib/auth";
 import { storeLink } from "@/lib/config";
 import { navFor } from "@/components/dashboard-nav";
 import { toRole } from "@/lib/roles";
+import { featureFor, useFeatures } from "@/lib/features";
 import { PageHeader, buttonClass, listClass } from "@/components/ui";
 import { ChevronRightIcon, ExternalIcon, LogoutIcon } from "@/components/icons";
 import { BusinessSwitcher } from "@/components/business-switcher";
@@ -14,6 +15,7 @@ import { BusinessSwitcher } from "@/components/business-switcher";
 export default function MorePage() {
   const auth = useAuth();
   const router = useRouter();
+  const features = useFeatures(!!auth);
 
   return (
     <div className="space-y-6">
@@ -42,7 +44,7 @@ export default function MorePage() {
       )}
       <BusinessSwitcher />
       <ul className={listClass}>
-        {navFor(auth ? toRole(auth.tenant.role) : null).map((item) => (
+        {navFor(auth ? toRole(auth.tenant.role) : null, (href) => features.isOff(featureFor(href))).map((item) => (
           <li key={item.href}>
             <Link href={item.href} className="flex min-h-14 items-center gap-3 px-4 text-ink hover:bg-paper focus-visible:-outline-offset-3">
               <item.icon className="text-muted" />

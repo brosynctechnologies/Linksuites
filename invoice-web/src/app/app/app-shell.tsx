@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 import { logout } from "@/lib/api";
 import { useAuth, useHydrated } from "@/lib/auth";
+import { FeatureOffNotice, featureFor, useFeatures } from "@/lib/features";
 import { APP_NAME } from "@/lib/config";
 import { PageLoader, cx } from "@/components/ui";
 import { LogoutIcon, MenuIcon, PlusIcon } from "@/components/icons";
@@ -21,6 +22,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const hydrated = useHydrated();
   const pathname = usePathname();
   const router = useRouter();
+  const features = useFeatures(hydrated && !!auth);
+  const hidden = (href: string) => features.isOff(featureFor(href));
 
   useEffect(() => {
     if (hydrated && !auth) {
@@ -39,7 +42,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const role = auth.tenant.role;
   const canCreate = can(role, "docs.edit");
-  const sideNav = navFor([...primaryNav, ...secondaryNav], role);
+  const sideNav = navFor([...primaryNav, ...secondaryNav], role, hidden);
   const moreActive = pathname === "/app/more" || secondaryNav.some((n) => isActive(pathname, n.href));
 
   return (
@@ -116,7 +119,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </header>
 
       <main className="min-w-0 flex-1 px-4 pt-5 pb-[calc(5.5rem+env(safe-area-inset-bottom))] sm:px-6 lg:px-10 lg:pt-9 lg:pb-12">
-        <div className="mx-auto max-w-6xl">{children}</div>
+        <div className="mx-auto max-w-6xl">{hidden(pathname) ? <FeatureOffNotice /> : children}</div>
       </main>
 
       {/* Mobile and tablet bottom bar */}
@@ -124,7 +127,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         className="on-graphite fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 bg-graphite pb-[env(safe-area-inset-bottom)] lg:hidden"
         aria-label="App"
       >
-        {[...primaryNav, { href: "/app/more", label: "More", icon: MenuIcon, exact: false }].map((item) => {
+        {[...primaryNav.filter((n) => !hidden(n.href)), { href: "/app/more", label: "More", icon: MenuIcon, exact: false }].map((item) => {
           const active = item.href === "/app/more" ? moreActive : isActive(pathname, item.href, item.exact);
           return (
             <Link

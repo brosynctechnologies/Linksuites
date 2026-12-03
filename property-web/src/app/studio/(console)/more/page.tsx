@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { logout } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { featureFor, useFeatures } from "@/lib/features";
 import { ADMIN_URL } from "@/lib/config";
 import { navFor, secondaryNav } from "@/components/studio-nav";
 import { BusinessSwitcher } from "@/components/business-switcher";
@@ -14,8 +15,9 @@ import { PageHeader } from "@/components/ui";
 /** Phones: everything that doesn't fit in the bottom bar. */
 export default function MorePage() {
   const auth = useAuth();
+  const features = useFeatures(!!auth?.tenant);
   const router = useRouter();
-  const items = navFor(secondaryNav, auth?.tenant?.role);
+  const items = navFor(secondaryNav, auth?.tenant?.role, (href) => features.isOff(featureFor(href)));
   return (
     <div>
       <PageHeader title="More" subtitle={auth?.tenant?.name} />

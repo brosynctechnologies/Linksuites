@@ -18,7 +18,7 @@ export const secondaryNav = [
   { href: "/dashboard/billing", label: "Plan & billing", icon: CardIcon, settings: true },
 ];
 
-/** The secondary pages this role may open. */
-export function navFor(role: Role | null) {
-  return secondaryNav.filter((item) => !item.settings || canManageSettings(role));
+/** The secondary pages this role may open, less those `hidden` says are switched off (lib/features.tsx). */
+export function navFor(role: Role | null, hidden?: (href: string) => boolean) {
+  return secondaryNav.filter((item) => (!item.settings || canManageSettings(role)) && !hidden?.(item.href));
 }
