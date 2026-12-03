@@ -122,6 +122,8 @@ public sealed partial class NextReleaseRoleTableTests(ApiFixture api)
         ["POST /api/admin/property/article-images"] = [Mod],
         ["GET /api/admin/property/article-images/{id:guid}"] = [Mod],
 
+        ["GET /api/platform/demo/"] = [],
+        ["POST /api/platform/demo/remove"] = [], // super admins only; without the typed REMOVE it answers 400
         ["GET /api/platform/admins/"] = [],
         ["POST /api/platform/admins/"] = [],
         ["PUT /api/platform/admins/{id:guid}"] = [],

@@ -70,6 +70,9 @@ public sealed partial class PartnerLeadService(IAppDbContext db, ICurrentUser us
             ListingId = listingId, ListingTitle = shared.ListingTitle, ListingUrl = shared.ListingUrl, Area = shared.Area, Budget = shared.Budget,
         };
         db.PartnerConsents.Add(consent);
+        // A demo business's listing (Tenant.IsDemo) never produces partner leads.
+        if (listingId is { } listing && await db.Listings.IgnoreQueryFilters().AnyAsync(l => l.Id == listing && db.Tenants.Any(t => t.Id == l.TenantId && t.IsDemo), ct))
+            return consent;
         var partners = (await db.Partners.AsNoTracking().Where(p => p.Active).ToListAsync(ct))
             .Select(p => (Partner: p, Categories: p.Categories.Intersect(categories).ToList())).Where(x => x.Categories.Count > 0).ToList();
         if (partners.Count == 0) return consent;

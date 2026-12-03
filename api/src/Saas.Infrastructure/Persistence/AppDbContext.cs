@@ -320,6 +320,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
             e.Property(t => t.CustomDomainToken).HasMaxLength(64);
             e.Property(t => t.Country).HasMaxLength(2);
             e.Property(t => t.Currency).HasMaxLength(3);
+            e.Property(t => t.DemoKey).HasMaxLength(40);
+            e.HasIndex(t => t.DemoKey).IsUnique().HasFilter("demo_key IS NOT NULL");
         });
         b.Entity<Membership>(e =>
         {
@@ -2305,6 +2307,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
         return base.SaveChanges();
     }
 
+    /// <summary>
+    /// Only the demo seeder sets this: its bulk inserts into a demo business skip the per-row audit copies (the seeding run itself is audited
+    /// once). Timestamps, tenant stamping and the cross-tenant guard still apply.
+    /// </summary>
+    public bool SkipRowAudit { get; set; }
+
     /// <summary>Timestamps, tenant stamping, the cross-tenant write guard, and audit rows.</summary>
     private void ApplyRules()
     {
@@ -2329,7 +2337,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
                     throw new InvalidOperationException($"Blocked a cross-tenant write to {entry.Metadata.ClrType.Name}.");
             }
 
-            if (entry.Metadata.ClrType.GetCustomAttribute<AuditedAttribute>() is not null && Audit(entry, now) is { } log)
+            if (!SkipRowAudit && entry.Metadata.ClrType.GetCustomAttribute<AuditedAttribute>() is not null && Audit(entry, now) is { } log)
                 audits.Add(log);
         }
         AuditLogs.AddRange(audits);

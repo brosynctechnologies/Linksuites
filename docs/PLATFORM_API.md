@@ -686,6 +686,28 @@ by `paid_at`). Measures (amounts NGN only, in kobo):
   and only `refundedMinor` as refunded, matching the Payments page row.
 - `sms_credit_sold`: paid SMS credit purchases, dated by when they were paid.
 
+### Demo data (SuperAdmin)
+
+Demo businesses are made on the server by `dotnet Saas.Api.dll demo seed` (see "Recovery" below for how server commands run, and
+`docs/deploy-vps-handoff.md`). Each is a tenant with `isDemo = true` and a `demoKey` (`school:main`, `school:branch`, `care:main`,
+`care:branch`), owned by the given owner, on the product's top plan as a comp that never ends (`provider = comp`, no end date).
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| GET | `/api/platform/demo` | | `{ businesses: [{ id, name, slug, product, demoKey, createdAt, seededAt, members }], demoAccounts, products, lastSeed, lastRemoval }`; `seededAt` null = a run was cut short (the next seed replaces it). `lastSeed`/`lastRemoval`: `{ at, by, summary }` from the audit log (`by` "server command" for the CLI). |
+| POST | `/api/platform/demo/remove` | `{ confirm: "REMOVE", product? }` | `{ businesses, rows, accounts, accountsKept }`; 400 on `confirm` unless it is exactly `REMOVE`. Deletes every demo business (or one product's) with every row whose `tenant_id` is theirs (all tables, found from the model), the branch groups they head, and the accounts the seeder made (`users.is_demo`) that no real business row or admin role points at. Audited as `demo.remove`. |
+
+What a demo business is left out of (all server-side):
+- Overview (business counts, paying, MRR), Plans (subscriber and comp counts), Payments and its CSV, the report builder (every measure).
+- Email campaigns (audience and counts), the SMS businesses list; SMS credit adjust and buy answer 409 `demo_business`; it never queues texts.
+- Plan checkout and bank-transfer claims answer 409 `demo_business`; plan-ending reminders skip it.
+- Partner leads are never made from a demo business's listing.
+- Email: the dispatcher marks its outbox rows `Suppressed` (error "Not sent: demo business.") except sign-in and account codes
+  (`otp`, `email.change_code`, `email.changed`, `password.reset`, `password.changed`, `admin.code`); any address on a `.invalid` domain
+  (bulk demo people use `@demo.linksuite.invalid`) is always `Suppressed`. In-app notifications are still made. `Suppressed` is a new
+  outbox status (not counted as failed on Health or the overview).
+- Errors are still recorded and alerted: a crash on demo data is a real bug.
+
 ### Admins (SuperAdmin)
 | Method | Path | Body | Returns |
 |---|---|---|---|

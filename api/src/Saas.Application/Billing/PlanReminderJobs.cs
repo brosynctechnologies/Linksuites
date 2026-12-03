@@ -25,7 +25,8 @@ public sealed class PlanReminderJobs(IAppDbContext db, NotificationQueue notific
         var horizon = now.AddDays(FirstNoticeDays);
         // Every active, running subscription of every business, with its plan's product; grouped per business below.
         var running = await db.Subscriptions.IgnoreQueryFilters()
-            .Where(s => s.Status == SubscriptionStatus.Active && (s.CurrentPeriodEnd == null || s.CurrentPeriodEnd > now))
+            .Where(s => s.Status == SubscriptionStatus.Active && (s.CurrentPeriodEnd == null || s.CurrentPeriodEnd > now)
+                && !db.Tenants.Any(t => t.Id == s.TenantId && t.IsDemo)) // a demo business is never billed or reminded
             .Select(s => new
             {
                 s.Id, s.TenantId, s.CurrentPeriodEnd, PlanName = s.Plan!.Name, s.Plan.Product, s.Plan.SortOrder,

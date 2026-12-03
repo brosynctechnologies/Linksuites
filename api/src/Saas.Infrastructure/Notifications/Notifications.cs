@@ -493,8 +493,15 @@ public sealed class NotificationDispatcher(IServiceScopeFactory scopes, ILogger<
         var batch = await db.Notifications
             .FromSql($"SELECT * FROM notifications WHERE status = 'Pending' ORDER BY created_at LIMIT 20 FOR UPDATE SKIP LOCKED")
             .ToListAsync(ct);
+        var demoTenants = new Dictionary<Guid, bool>();
         foreach (var n in batch)
         {
+            if (await SuppressionAsync(db, n, demoTenants, ct) is { } why)
+            {
+                n.Status = NotificationStatus.Suppressed;
+                n.Error = why;
+                continue;
+            }
             try
             {
                 if (n.Channel != NotificationChannel.Email) throw new NotSupportedException($"{n.Channel} is not set up yet.");
@@ -525,6 +532,20 @@ public sealed class NotificationDispatcher(IServiceScopeFactory scopes, ILogger<
         await tx.CommitAsync(ct);
         // Only report work done when something was sent, so a run of failures does not spin.
         return batch.Count(n => n.Status == NotificationStatus.Sent);
+    }
+
+    /// <summary>
+    /// Why this email is deliberately not sent, or null to send it: the one place demo businesses are kept quiet. An address that can't
+    /// receive mail (a <c>.invalid</c> domain, as on most demo parents and patients) gets nothing; a demo business
+    /// (<see cref="Tenant.IsDemo"/>) gets only sign-in and account codes (<see cref="Saas.Application.Platform.DemoRules.AuthTemplates"/>).
+    /// </summary>
+    internal static async Task<string?> SuppressionAsync(AppDbContext db, Notification n, Dictionary<Guid, bool> demoTenants, CancellationToken ct)
+    {
+        if (Saas.Application.Platform.DemoRules.IsUndeliverable(n.Recipient)) return "Not sent: the address can't receive mail.";
+        if (n.TenantId is not { } tenantId || Saas.Application.Platform.DemoRules.AuthTemplates.Contains(n.TemplateKey)) return null;
+        if (!demoTenants.TryGetValue(tenantId, out var demo))
+            demoTenants[tenantId] = demo = await db.Tenants.IgnoreQueryFilters().AsNoTracking().AnyAsync(t => t.Id == tenantId && t.IsDemo, ct);
+        return demo ? "Not sent: demo business." : null;
     }
 
     /// <summary>

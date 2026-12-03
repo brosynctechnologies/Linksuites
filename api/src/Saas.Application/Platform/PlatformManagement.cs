@@ -35,7 +35,8 @@ public sealed partial class PlatformPlansService(IAppDbContext db, PlatformAudit
         var now = clock.GetUtcNow();
         // Paying subscribers and comps are counted apart: a comp pays nothing, so it is neither revenue nor a "subscriber" of the price.
         var counts = await db.Subscriptions.IgnoreQueryFilters()
-            .Where(s => s.Status == SubscriptionStatus.Active && (s.CurrentPeriodEnd == null || s.CurrentPeriodEnd > now))
+            .Where(s => s.Status == SubscriptionStatus.Active && (s.CurrentPeriodEnd == null || s.CurrentPeriodEnd > now)
+                && !db.Tenants.Any(t => t.Id == s.TenantId && t.IsDemo)) // demo businesses hold a demo comp; not counted
             .GroupBy(s => new { s.PlanId, Comp = s.Provider == CurrentSubscription.CompProvider }).Select(g => new { g.Key.PlanId, g.Key.Comp, Count = g.Count() })
             .ToListAsync(ct);
         int Count(Guid planId, bool comp) => counts.Where(c => c.PlanId == planId && c.Comp == comp).Sum(c => c.Count);
@@ -154,6 +155,7 @@ public sealed class PlatformMoneyService(IAppDbContext db)
         long CollectedMinor, string Currency, string Status, string Reference, DateTimeOffset CreatedAt, DateTimeOffset? PaidAt, string Provider,
         bool RefundPending);
 
+    // Demo businesses (Tenant.IsDemo) are left out of every source.
     // Static SQL: every filter is applied by LINQ on top, as parameters. Collected = received - refunded, per source:
     //  - course orders: received once paid (Paid or Refunded); a refund returns the whole order.
     //  - stays: every row listed was paid (a stay cancelled before its payment arrived, or paid after its hold ran out, is refunded
@@ -169,15 +171,15 @@ public sealed class PlatformMoneyService(IAppDbContext db)
                CASE WHEN o.status = 'Paid' THEN o.total_minor ELSE 0::bigint END AS collected_minor,
                o.currency, o.status, COALESCE(o.reference, '') AS reference, o.created_at, o.paid_at, o.provider AS provider,
                o.refund_pending_since IS NOT NULL AS refund_pending
-        FROM course_orders o LEFT JOIN tenants t ON t.id = o.tenant_id WHERE o.total_minor > 0
+        FROM course_orders o LEFT JOIN tenants t ON t.id = o.tenant_id WHERE o.total_minor > 0 AND NOT COALESCE(t.is_demo, FALSE)
         UNION ALL
         SELECT s.id, 'Stay', 'property', s.tenant_id, COALESCE(t.name, ''), s.total_minor, s.refund_minor, GREATEST(s.total_minor - s.refund_minor, 0),
                s.currency, s.status, COALESCE(s.reference, ''), s.created_at, s.paid_at, s.provider, s.refund_pending_since IS NOT NULL
-        FROM stays s LEFT JOIN tenants t ON t.id = s.tenant_id WHERE s.paid_at IS NOT NULL OR s.refund_minor > 0
+        FROM stays s LEFT JOIN tenants t ON t.id = s.tenant_id WHERE (s.paid_at IS NOT NULL OR s.refund_minor > 0) AND NOT COALESCE(t.is_demo, FALSE)
         UNION ALL
         SELECT b.id, 'Boost', 'property', b.tenant_id, COALESCE(t.name, ''), b.amount_minor, 0::bigint, b.amount_minor,
                b.currency, b.status, COALESCE(b.reference, ''), b.created_at, b.paid_at, b.provider, FALSE
-        FROM boosts b LEFT JOIN tenants t ON t.id = b.tenant_id WHERE b.paid_at IS NOT NULL
+        FROM boosts b LEFT JOIN tenants t ON t.id = b.tenant_id WHERE b.paid_at IS NOT NULL AND NOT COALESCE(t.is_demo, FALSE)
         UNION ALL
         SELECT p.id, 'Subscription', COALESCE(t.product, ''), p.tenant_id, COALESCE(t.name, ''), p.amount_minor,
                CASE WHEN p.status = 'Refunded' THEN p.refunded_minor ELSE 0::bigint END,
@@ -185,7 +187,7 @@ public sealed class PlatformMoneyService(IAppDbContext db)
                p.currency, p.status, COALESCE(p.provider_ref, ''), p.created_at,
                CASE WHEN p.status IN ('Succeeded', 'Refunded') THEN COALESCE(p.paid_at, p.updated_at, p.created_at) END,
                p.provider, p.refund_pending_since IS NOT NULL
-        FROM payments p LEFT JOIN tenants t ON t.id = p.tenant_id
+        FROM payments p LEFT JOIN tenants t ON t.id = p.tenant_id WHERE NOT COALESCE(t.is_demo, FALSE)
         """);
 
     private IQueryable<Row> Filtered(string? product, string? status, DateTimeOffset? from, DateTimeOffset? to)
@@ -250,10 +252,11 @@ public sealed class PlatformOverviewService(IAppDbContext db, TimeProvider clock
     {
         var now = clock.GetUtcNow();
         var monthStart = new DateTimeOffset(now.Year, now.Month, 1, 0, 0, 0, TimeSpan.Zero);
-        var tenants = await db.Tenants.AsNoTracking().Select(t => new { t.Id, t.Product, t.Status, t.CreatedAt }).ToListAsync(ct);
+        // Demo businesses (made by the demo seeder) are not customers: left out of every figure here.
+        var tenants = await db.Tenants.AsNoTracking().Where(t => !t.IsDemo).Select(t => new { t.Id, t.Product, t.Status, t.CreatedAt }).ToListAsync(ct);
         var paid = await db.Subscriptions.IgnoreQueryFilters().AsNoTracking().Include(s => s.Plan)
             .Where(s => s.Status == SubscriptionStatus.Active && (s.CurrentPeriodEnd == null || s.CurrentPeriodEnd > now) && s.Provider != "comp"
-                && (s.PriceMinor ?? s.Plan!.PriceMinor) > 0)
+                && (s.PriceMinor ?? s.Plan!.PriceMinor) > 0 && !db.Tenants.Any(t => t.Id == s.TenantId && t.IsDemo))
             // MRR counts what each business actually pays (the price frozen on its subscription), not today's list price.
             .Select(s => new { s.TenantId, s.Plan!.Product, PriceMinor = s.PriceMinor ?? s.Plan.PriceMinor, Currency = s.Currency ?? s.Plan.Currency, s.Plan.Interval })
             .ToListAsync(ct);

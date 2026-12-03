@@ -5144,6 +5144,10 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("full_name");
 
+                    b.Property<bool>("IsDemo")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_demo");
+
                     b.Property<DateTimeOffset?>("LastLoginAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_login_at");
@@ -6979,6 +6983,19 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("custom_domain_verified_at");
 
+                    b.Property<string>("DemoKey")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("demo_key");
+
+                    b.Property<DateTimeOffset?>("DemoSeededAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("demo_seeded_at");
+
+                    b.Property<bool>("IsDemo")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_demo");
+
                     b.Property<string>("LogoUrl")
                         .HasColumnType("text")
                         .HasColumnName("logo_url");
@@ -7023,6 +7040,11 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_tenants_custom_domain")
                         .HasFilter("custom_domain IS NOT NULL");
+
+                    b.HasIndex("DemoKey")
+                        .IsUnique()
+                        .HasDatabaseName("ix_tenants_demo_key")
+                        .HasFilter("demo_key IS NOT NULL");
 
                     b.HasIndex("Slug")
                         .IsUnique()

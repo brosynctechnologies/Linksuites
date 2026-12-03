@@ -71,7 +71,8 @@ internal static partial class CampaignAudience
         var q = from m in db.Memberships.IgnoreQueryFilters()
                 join t in db.Tenants.IgnoreQueryFilters() on m.TenantId equals t.Id
                 join u in db.Users on m.UserId equals u.Id
-                where m.Status == MembershipStatus.Active && t.Status == TenantStatus.Active && u.Email != null && u.MarketingOptOutAt == null
+                // Demo businesses (Tenant.IsDemo) never get announcements.
+                where m.Status == MembershipStatus.Active && t.Status == TenantStatus.Active && !t.IsDemo && u.Email != null && u.MarketingOptOutAt == null
                 select new { M = m, T = t, U = u };
         if (!a.AllMembers) q = q.Where(x => x.M.Role == MemberRole.Owner);
         if (a.Products.Count > 0)
