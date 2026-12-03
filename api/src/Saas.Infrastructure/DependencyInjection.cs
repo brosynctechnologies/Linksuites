@@ -58,8 +58,11 @@ public static class DependencyInjection
         services.AddScoped<ParentProfileService>();
         // Demo data (demo seed / demo remove, the admin console's Demo data page): one IDemoSeeder per product.
         services.AddScoped<Saas.Infrastructure.Demo.DemoDataService>();
-        services.AddScoped<Saas.Infrastructure.Demo.IDemoSeeder, Saas.Infrastructure.Demo.CareDemoSeeder>();
-        services.AddScoped<Saas.Infrastructure.Demo.IDemoSeeder, Saas.Infrastructure.Demo.SchoolDemoSeeder>();
+        // Every seeder in this assembly (one file per product), found by type so adding a product's seeder needs no line here.
+        foreach (var seeder in typeof(Saas.Infrastructure.Demo.IDemoSeeder).Assembly.GetTypes()
+                     .Where(t => t is { IsClass: true, IsAbstract: false } && typeof(Saas.Infrastructure.Demo.IDemoSeeder).IsAssignableFrom(t))
+                     .OrderBy(t => t.FullName, StringComparer.Ordinal))
+            services.AddScoped(typeof(Saas.Infrastructure.Demo.IDemoSeeder), seeder);
         services.AddScoped<ViewAsService>();
         services.AddScoped<AccountActivityService>();
 

@@ -21,6 +21,8 @@ public static class DemoRules
 
     public const string BillingRefused = "This is a demo business. Its plan is a demo plan and is never charged.";
     public const string SmsRefused = "This is a demo business. It doesn't send texts or hold SMS credit.";
+    /// <summary>A demo business takes no real money: online checkouts of its orders, bookings, courses, stays, boosts and banners are refused (409 <c>demo_business</c>).</summary>
+    public const string PaymentRefused = "This is a demo business. It doesn't take real payments.";
 
     /// <summary>True for an address that can never receive mail (any <c>.invalid</c> domain, RFC 2606).</summary>
     public static bool IsUndeliverable(string? address) =>
