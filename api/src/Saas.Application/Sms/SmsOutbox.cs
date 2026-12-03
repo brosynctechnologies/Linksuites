@@ -36,9 +36,12 @@ public sealed class SmsOutbox(IAppDbContext db, SmsOptions options, TimeProvider
         if (!options.Enabled || type is SmsType.SignInCode or SmsType.PhoneCode || string.IsNullOrWhiteSpace(phone)) return false;
         if (!accounts.TryGetValue(tenantId, out var entry))
         {
-            var account = await db.SmsAccounts.IgnoreQueryFilters().AsNoTracking().FirstOrDefaultAsync(a => a.TenantId == tenantId, ct);
-            var country = await db.Tenants.IgnoreQueryFilters().AsNoTracking().Where(t => t.Id == tenantId).Select(t => t.Country).FirstOrDefaultAsync(ct) ?? "NG";
-            accounts[tenantId] = entry = (account, country, 0);
+            var business = await db.Tenants.IgnoreQueryFilters().AsNoTracking().Where(t => t.Id == tenantId)
+                .Select(t => new { t.Country, t.IsDemo }).FirstOrDefaultAsync(ct);
+            // A demo business never texts (it holds no credit either): treated as having no SMS account.
+            var account = business?.IsDemo == true ? null
+                : await db.SmsAccounts.IgnoreQueryFilters().AsNoTracking().FirstOrDefaultAsync(a => a.TenantId == tenantId, ct);
+            accounts[tenantId] = entry = (account, business?.Country ?? "NG", 0);
         }
         if (entry.Account is not { } acct || !SmsRules.IsOn(acct, type)) return false;
         var to = PhoneNumbers.Normalize(phone, entry.Country);

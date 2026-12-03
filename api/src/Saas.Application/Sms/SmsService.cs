@@ -86,6 +86,7 @@ public sealed class SmsService(IAppDbContext db, ITenantContext tenant, ICurrent
     public async Task<SmsPurchaseStartDto> BuyAsync(BuySmsCreditRequest r, CancellationToken ct)
     {
         if (!options.Enabled) throw new ServiceUnavailableException(OffMessage);
+        if (await db.IsDemoAsync(TenantId, ct)) throw new ConflictException(DemoRules.SmsRefused, "demo_business");
         var product = await ProductAsync(ct);
         if (SmsRules.TypesFor(product).Count == 0) throw new ConflictException(NotOffered, "sms_not_offered");
         if (r.AmountMinor < options.MinTopUpMinor || r.AmountMinor > options.MaxTopUpMinor)
@@ -205,6 +206,7 @@ public sealed class SmsAdminService(IAppDbContext db, SmsOptions options, ISmsSe
         var since = clock.GetUtcNow().AddDays(-30);
         var query = from a in db.SmsAccounts.IgnoreQueryFilters().AsNoTracking()
                     join t in db.Tenants.IgnoreQueryFilters().AsNoTracking() on a.TenantId equals t.Id
+                    where !t.IsDemo
                     select new { a, t };
         if (!string.IsNullOrWhiteSpace(q))
         {
@@ -238,6 +240,7 @@ public sealed class SmsAdminService(IAppDbContext db, SmsOptions options, ISmsSe
         if (r.AmountMinor == 0 || Math.Abs(r.AmountMinor) > MaxAdjustMinor)
             throw BadRequestException.Field("amountMinor", $"Enter an amount other than 0, up to {Money.Format(MaxAdjustMinor, "NGN")} either way.");
         if (!await db.Tenants.IgnoreQueryFilters().AnyAsync(t => t.Id == tenantId, ct)) throw new NotFoundException("Business");
+        if (await db.IsDemoAsync(tenantId, ct)) throw new ConflictException(DemoRules.SmsRefused, "demo_business");
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var balance = await credit.MoveAsync(tenantId, r.AmountMinor, SmsLedgerKind.Adjustment, ct, actorUserId: user.UserId, note: reason)
             ?? throw new ConflictException("That would take the business's SMS credit below zero.", "sms_credit_negative");

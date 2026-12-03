@@ -144,6 +144,16 @@ public static class PlatformEndpoints
             int? page, int? pageSize, PlatformAuditService s, CancellationToken ct) =>
             s.QueryAsync(tenantId, actorId, entityType, action, from, to, page ?? 1, pageSize ?? 50, ct, product)).RequireAuthorization(Policies.PlatformSupport);
 
+        // Demo data: what the demo seeder made, and removing all of it (super admins; seeding runs on the server: `demo seed`).
+        var demo = platform.MapGroup("/demo").RequireAuthorization(Policies.PlatformSuper);
+        demo.MapGet("/", (Saas.Infrastructure.Demo.DemoDataService s, CancellationToken ct) => s.StatusAsync(ct));
+        demo.MapPost("/remove", async (Saas.Infrastructure.Demo.RemoveDemoRequest r, Saas.Infrastructure.Demo.DemoDataService s, CancellationToken ct) =>
+        {
+            if (!string.Equals(r.Confirm?.Trim(), Saas.Infrastructure.Demo.DemoDataService.ConfirmWord, StringComparison.Ordinal))
+                throw BadRequestException.Field("confirm", $"Type {Saas.Infrastructure.Demo.DemoDataService.ConfirmWord} to confirm.");
+            return await s.RemoveAsync(string.IsNullOrWhiteSpace(r.Product) ? null : r.Product.Trim().ToLowerInvariant(), ct);
+        });
+
         var admins = platform.MapGroup("/admins").RequireAuthorization(Policies.PlatformSuper);
         admins.MapGet("/", (PlatformAdminsService s, CancellationToken ct) => s.ListAsync(ct));
         admins.MapPost("/", (AddAdminRequest r, PlatformAdminsService s, CancellationToken ct) => s.AddAsync(r, ct));

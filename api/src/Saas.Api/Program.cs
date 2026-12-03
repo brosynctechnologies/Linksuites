@@ -125,6 +125,12 @@ if (args is ["admin", ..])
     Environment.ExitCode = await AdminCli.RunAsync(app.Services, args, Console.Out, CancellationToken.None);
     return;
 }
+// Demo data: `dotnet Saas.Api.dll demo seed --owner <email> --product school|care|all`, `demo remove --yes`, `demo status`.
+if (args is ["demo", ..])
+{
+    Environment.ExitCode = await DemoCli.RunAsync(app.Services, args, Console.Out, CancellationToken.None);
+    return;
+}
 
 app.UseForwardedHeaders();
 app.UseSerilogRequestLogging(); // outside the exception handler so it logs the final status code

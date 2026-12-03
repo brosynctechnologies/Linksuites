@@ -56,6 +56,8 @@ public static class DependencyInjection
         services.AddScoped<PlatformAuthService>();
         services.AddScoped<PasswordService>();
         services.AddScoped<ParentProfileService>();
+        // Demo data (demo seed / demo remove, the admin console's Demo data page): one IDemoSeeder per product.
+        services.AddScoped<Saas.Infrastructure.Demo.DemoDataService>();
         services.AddScoped<ViewAsService>();
         services.AddScoped<AccountActivityService>();
 

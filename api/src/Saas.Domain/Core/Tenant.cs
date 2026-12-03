@@ -33,6 +33,16 @@ public class Tenant : Entity
     public TenantStatus Status { get; set; } = TenantStatus.Active;
     /// <summary>Which product this tenant signed up for, e.g. "whatsapp-orders".</summary>
     public required string Product { get; set; }
+
+    /// <summary>
+    /// A demo business made by the demo seeder (<c>demo seed</c>). Left out of the platform's revenue and money views, the report builder,
+    /// email campaigns, SMS, partner leads and plan billing; sends no email but sign-in codes; removed with "Remove all demo data".
+    /// </summary>
+    public bool IsDemo { get; set; }
+    /// <summary>Which demo business this is, for example <c>school:main</c> or <c>care:branch</c>. Null on real businesses.</summary>
+    public string? DemoKey { get; set; }
+    /// <summary>When the demo seeder finished this business. Null on a demo business whose seeding was cut short (the next run replaces it).</summary>
+    public DateTimeOffset? DemoSeededAt { get; set; }
 }
 
 public enum TenantStatus { Active, Suspended, Closed }
@@ -64,6 +74,12 @@ public class AppUser : IdentityUser<Guid>
     /// and business emails (transactional) still go out.
     /// </summary>
     public DateTimeOffset? MarketingOptOutAt { get; set; }
+
+    /// <summary>
+    /// An account the demo seeder made (staff, parents, students and patients of demo businesses). Removing demo data deletes it once it
+    /// belongs to no real business. Never set on an account that existed before the seeder ran.
+    /// </summary>
+    public bool IsDemo { get; set; }
 }
 
 [Audited]

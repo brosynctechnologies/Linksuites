@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Saas.Application.Common;
 using Saas.Domain.Core;
+using Saas.Application.Platform;
 
 namespace Saas.Application.Billing;
 
@@ -254,6 +255,7 @@ public sealed class BillingService(
     public async Task<CheckoutResult> CheckoutAsync(CheckoutRequest r, CancellationToken ct)
     {
         var tenantId = tenant.TenantId ?? throw new ForbiddenException();
+        if (await db.IsDemoAsync(tenantId, ct)) throw new ConflictException(DemoRules.BillingRefused, "demo_business");
         var payments = await settings.GetAsync(ct);
         if (!payments.OnlinePaymentsEnabled)
         {
@@ -299,6 +301,7 @@ public sealed class BillingService(
     public async Task<PendingTransferDto> ClaimTransferAsync(TransferRequest r, CancellationToken ct)
     {
         var tenantId = tenant.TenantId ?? throw new ForbiddenException();
+        if (await db.IsDemoAsync(tenantId, ct)) throw new ConflictException(DemoRules.BillingRefused, "demo_business");
         var payments = await settings.GetAsync(ct);
         if (payments.OnlinePaymentsEnabled) throw new ConflictException("Online payment is available, so pay for your plan online instead.");
         if (!payments.HasBankDetails) throw new ConflictException("Paying by bank transfer isn't available right now. Please try again later.");

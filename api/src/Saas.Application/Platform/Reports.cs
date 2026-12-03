@@ -125,21 +125,21 @@ public sealed class PlatformReportService(IAppDbContext db, PlatformAudit audit)
                 case ReportMeasures.Signups:
                     daily[m] = await db.SqlQuery<DayValue>($"""
                         SELECT (t.created_at AT TIME ZONE 'UTC')::date AS day, t.product AS product, count(*)::bigint AS value
-                        FROM tenants t WHERE t.created_at >= {start} AND t.created_at < {end} GROUP BY 1, 2
+                        FROM tenants t WHERE NOT t.is_demo AND t.created_at >= {start} AND t.created_at < {end} GROUP BY 1, 2
                         """).AsNoTracking().ToListAsync(ct);
                     break;
                 case ReportMeasures.ActiveBusinesses:
                     // No status history is kept: a business counts from the day it joined while it is active today (not suspended or closed).
                     joinedActive = await db.SqlQuery<DayValue>($"""
                         SELECT (t.created_at AT TIME ZONE 'UTC')::date AS day, t.product AS product, count(*)::bigint AS value
-                        FROM tenants t WHERE t.status = 'Active' AND t.created_at < {end} GROUP BY 1, 2
+                        FROM tenants t WHERE NOT t.is_demo AND t.status = 'Active' AND t.created_at < {end} GROUP BY 1, 2
                         """).AsNoTracking().ToListAsync(ct);
                     break;
                 case ReportMeasures.SmsCreditSold:
                     daily[m] = await db.SqlQuery<DayValue>($"""
                         SELECT (p.paid_at AT TIME ZONE 'UTC')::date AS day, COALESCE(t.product, '') AS product, sum(p.amount_minor)::bigint AS value
                         FROM sms_purchases p LEFT JOIN tenants t ON t.id = p.tenant_id
-                        WHERE p.status = 'Paid' AND p.currency = 'NGN' AND p.paid_at >= {start} AND p.paid_at < {end} GROUP BY 1, 2
+                        WHERE NOT COALESCE(t.is_demo, FALSE) AND p.status = 'Paid' AND p.currency = 'NGN' AND p.paid_at >= {start} AND p.paid_at < {end} GROUP BY 1, 2
                         """).AsNoTracking().ToListAsync(ct);
                     break;
             }
@@ -208,6 +208,7 @@ public sealed class PlatformReportService(IAppDbContext db, PlatformAudit audit)
     /// Platform payments per day and product, NGN only, the same sources and "collected" rule as the Payments page (PlatformMoneyService):
     /// course sales, short-let stays, boosts and plan payments. Counted: payments that received money (later refunds included).
     /// A plan payment refunded in part keeps what wasn't sent back as collected (and plan revenue); only refunded_minor counts as refunded.
+    /// Demo businesses are left out, here and in every other measure.
     /// </summary>
     private Task<List<PaymentDay>> PaymentDaysAsync(DateTimeOffset start, DateTimeOffset end, CancellationToken ct) =>
         db.SqlQuery<PaymentDay>($"""
@@ -217,23 +218,23 @@ public sealed class PlatformReportService(IAppDbContext db, PlatformAudit audit)
                 SELECT o.created_at, 'courses' AS product,
                        CASE WHEN o.status = 'Paid' THEN o.total_minor ELSE 0 END::bigint AS collected,
                        CASE WHEN o.status = 'Refunded' THEN o.total_minor ELSE 0 END::bigint AS refunded, 0::bigint AS plan
-                FROM course_orders o
-                WHERE o.total_minor > 0 AND o.status IN ('Paid', 'Refunded') AND o.currency = 'NGN' AND o.created_at >= {start} AND o.created_at < {end}
+                FROM course_orders o LEFT JOIN tenants t ON t.id = o.tenant_id
+                WHERE NOT COALESCE(t.is_demo, FALSE) AND o.total_minor > 0 AND o.status IN ('Paid', 'Refunded') AND o.currency = 'NGN' AND o.created_at >= {start} AND o.created_at < {end}
                 UNION ALL
                 SELECT s.created_at, 'property', GREATEST(s.total_minor - s.refund_minor, 0)::bigint, s.refund_minor::bigint, 0::bigint
-                FROM stays s
-                WHERE (s.paid_at IS NOT NULL OR s.refund_minor > 0) AND s.currency = 'NGN' AND s.created_at >= {start} AND s.created_at < {end}
+                FROM stays s LEFT JOIN tenants t ON t.id = s.tenant_id
+                WHERE NOT COALESCE(t.is_demo, FALSE) AND (s.paid_at IS NOT NULL OR s.refund_minor > 0) AND s.currency = 'NGN' AND s.created_at >= {start} AND s.created_at < {end}
                 UNION ALL
                 SELECT b.created_at, 'property', b.amount_minor::bigint, 0::bigint, 0::bigint
-                FROM boosts b
-                WHERE b.paid_at IS NOT NULL AND b.currency = 'NGN' AND b.created_at >= {start} AND b.created_at < {end}
+                FROM boosts b LEFT JOIN tenants t ON t.id = b.tenant_id
+                WHERE NOT COALESCE(t.is_demo, FALSE) AND b.paid_at IS NOT NULL AND b.currency = 'NGN' AND b.created_at >= {start} AND b.created_at < {end}
                 UNION ALL
                 SELECT p.created_at, COALESCE(t.product, ''),
                        CASE WHEN p.status IN ('Succeeded', 'Refunded') THEN GREATEST(p.amount_minor - p.refunded_minor, 0) ELSE 0 END::bigint,
                        CASE WHEN p.status = 'Refunded' THEN p.refunded_minor ELSE 0 END::bigint,
                        CASE WHEN p.status IN ('Succeeded', 'Refunded') THEN GREATEST(p.amount_minor - p.refunded_minor, 0) ELSE 0 END::bigint
                 FROM payments p LEFT JOIN tenants t ON t.id = p.tenant_id
-                WHERE p.status IN ('Succeeded', 'Refunded') AND p.currency = 'NGN' AND p.created_at >= {start} AND p.created_at < {end}
+                WHERE NOT COALESCE(t.is_demo, FALSE) AND p.status IN ('Succeeded', 'Refunded') AND p.currency = 'NGN' AND p.created_at >= {start} AND p.created_at < {end}
             ) x
             GROUP BY 1, 2
             """).AsNoTracking().ToListAsync(ct);

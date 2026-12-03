@@ -28,7 +28,8 @@ public class Notification : Entity
 }
 
 public enum NotificationChannel { Email, Sms, WhatsApp, InApp }
-public enum NotificationStatus { Pending, Sent, Failed }
+/// <summary>Suppressed: deliberately never sent (a demo business's email other than a sign-in code, or an address that can't receive mail).</summary>
+public enum NotificationStatus { Pending, Sent, Failed, Suppressed }
 
 public class AuditLog
 {
