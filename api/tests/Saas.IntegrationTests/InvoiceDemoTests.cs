@@ -50,6 +50,7 @@ public sealed class InvoiceDemoTests(ApiFixture api, ITestOutputHelper output)
         Assert.Contains(files, f => f.Purpose == "business-stamp" && f.Url == business.StampImageUrl);
 
         var counts = await Counts(tenantId);
+        output.WriteLine(string.Join(", ", counts.Select(c => $"{c.Key}={c.Value}")));
         Assert.InRange(counts["clients"], 55, 65);
         Assert.True(counts["foreign clients"] >= 3);
         Assert.InRange(counts["invoices"], 140, 170);

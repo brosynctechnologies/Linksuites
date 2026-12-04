@@ -648,9 +648,11 @@ public sealed class InvoiceDemoSeeder : IDemoSeeder
         private void OneOffInvoices()
         {
             const int count = 112;
+            var abroad = clients.Where(c => c.Spec.Currency != "NGN").ToList();
             for (var k = 0; k < count; k++)
             {
-                var client = PickClient();
+                // Every eighth invoice goes to a client abroad in turn, so each foreign currency has its share.
+                var client = k % 8 == 3 ? abroad[k / 8 % abroad.Count] : PickClient();
                 // Seven drafts still being written, three voided invoices; a third of the rest fall in the last three weeks.
                 var draft = k % 16 == 0;
                 var voided = k % 37 == 5;
