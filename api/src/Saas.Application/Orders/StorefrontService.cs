@@ -15,7 +15,8 @@ public sealed class StorefrontService(
     AppUrls urls,
     TimeProvider clock,
     StockLedger ledger,
-    OrderPaymentService payments)
+    OrderPaymentService payments,
+    Platform.DemoVisibility demo)
 {
     public async Task<PublicStoreDto> GetStoreAsync(string slug, CancellationToken ct)
     {
@@ -36,14 +37,16 @@ public sealed class StorefrontService(
 
     /// <summary>
     /// Slugs of the stores anyone can browse, for the sitemap: the business is active and the store has at least one
-    /// product for sale. Paged, newest first by last change.
+    /// product for sale. Paged, newest first by last change. Without the demo businesses the caller may not see
+    /// (<see cref="Platform.DemoVisibility"/>); the answer is cached only for anonymous callers (RateLimits.PublicListCache).
     /// </summary>
     public async Task<Paged<PublicSlugDto>> ListStoresAsync(int page, int pageSize, CancellationToken ct)
     {
         page = Math.Max(1, page);
         pageSize = Math.Clamp(pageSize, 1, 1000);
+        var hidden = await demo.HiddenTenantsAsync(ct);
         var query = db.Stores.IgnoreQueryFilters().AsNoTracking()
-            .Where(s => db.Tenants.Any(t => t.Id == s.TenantId && t.Status == TenantStatus.Active))
+            .Where(s => db.Tenants.Any(t => t.Id == s.TenantId && t.Status == TenantStatus.Active) && !hidden.Contains(s.TenantId))
             .Where(s => db.Products.IgnoreQueryFilters().Any(p => p.StoreId == s.Id && p.IsActive));
         var total = await query.CountAsync(ct);
         var items = await query.OrderBy(s => s.Slug)

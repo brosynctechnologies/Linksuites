@@ -80,13 +80,15 @@ public sealed class PropertyJobs(IAppDbContext db, SearchAlerts alerts, Notifica
         foreach (var f in fresh) inputs.Add((f.L, f.AgencySlug, await alerts.MatchInputAsync(f.L, ct)));
         var userIds = searches.Select(s => s.UserId).Distinct().ToList();
         var emails = await db.Users.Where(u => userIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.Email, ct);
+        // A demo agency's listings go only to those who may see them in search (Platform.DemoVisibility).
+        var viewers = await Platform.DemoVisibility.ViewersAsync(db, userIds, ct);
 
         var sent = 0;
         foreach (var search in searches)
         {
             var since1 = search.LastSentAt ?? now.AddDays(-1);
             var matches = new List<(Listing Listing, string AgencySlug)>();
-            foreach (var x in inputs.Where(x => x.Listing.FirstPublishedAt > since1))
+            foreach (var x in inputs.Where(x => x.Listing.FirstPublishedAt > since1 && viewers.Sees(search.UserId, x.Listing.TenantId)))
                 if (matches.Count < DigestSize && await alerts.MatchesAsync(search, x.Input, ct)) matches.Add((x.Listing, x.AgencySlug));
             search.LastSentAt = now;
             if (matches.Count == 0 || emails.GetValueOrDefault(search.UserId) is not { } email) continue;

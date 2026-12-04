@@ -3,6 +3,7 @@ using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using NetTopologySuite.Geometries;
 using Saas.Application.Common;
+using Saas.Application.Platform;
 using Saas.Domain.Property;
 using Location = Saas.Domain.Property.Location;
 
@@ -48,8 +49,12 @@ public sealed record SearchQuery(ListingPurpose? Purpose, string? Location, stri
         Verified ?? false, PropertySearchService.ParseBbox(Bbox), Sort);
 }
 
-/// <summary>Public, cross-tenant reads: search, listing pages, agents, agencies, locations and area guides. Active listings only.</summary>
-public sealed class PropertySearchService(IAppDbContext db, LocationTree locations, TimeProvider clock)
+/// <summary>
+/// Public, cross-tenant reads: search, listing pages, agents, agencies, locations and area guides. Active listings only. The lists that
+/// span agencies (search, featured, area guides, similar listings, guide embeds) leave out the demo agencies the caller may not see
+/// (<see cref="DemoVisibility"/>); an agency's own pages (listing, agent, agency, project) don't.
+/// </summary>
+public sealed class PropertySearchService(IAppDbContext db, LocationTree locations, TimeProvider clock, DemoVisibility demo)
 {
     private static readonly GeometryFactory Geo = new(new PrecisionModel(), 4326);
     private const int MaxPins = 500;
@@ -69,6 +74,13 @@ public sealed class PropertySearchService(IAppDbContext db, LocationTree locatio
         join a in db.AgencyProfiles.IgnoreQueryFilters().AsNoTracking() on l.TenantId equals a.TenantId
         where l.Status == ListingStatus.Active && db.Tenants.Any(t => t.Id == l.TenantId && t.Status == TenantStatus.Active)
         select new Row { L = l, A = a };
+
+    /// <summary><see cref="Live"/> for a list across agencies: without the demo agencies the caller may not see.</summary>
+    private async Task<IQueryable<Row>> ListedAsync(CancellationToken ct)
+    {
+        var hidden = await demo.HiddenTenantsAsync(ct);
+        return Live().Where(x => !hidden.Contains(x.L.TenantId));
+    }
 
     /// <summary>"w,s,e,n" in degrees. Null when absent; a 400 when malformed, so a bad map never returns the whole country.</summary>
     public static double[]? ParseBbox(string? bbox)
@@ -92,7 +104,7 @@ public sealed class PropertySearchService(IAppDbContext db, LocationTree locatio
         LocationNode? location = null;
         if (!string.IsNullOrWhiteSpace(f.Location)) location = tree.Find(f.Location) ?? throw new NotFoundException("Location");
 
-        var rows = await FilterAsync(Live(), f, location is null ? null : tree.Subtree(location.Id), ct);
+        var rows = await FilterAsync(await ListedAsync(ct), f, location is null ? null : tree.Subtree(location.Id), ct);
         var now = clock.GetUtcNow();
         var ordered = f.Sort switch
         {
@@ -120,7 +132,7 @@ public sealed class PropertySearchService(IAppDbContext db, LocationTree locatio
     public async Task<IReadOnlyList<ListingCardDto>> FeaturedAsync(CancellationToken ct)
     {
         var now = clock.GetUtcNow();
-        var rows = await Live().Where(x => x.L.FeaturedUntil != null && x.L.FeaturedUntil > now)
+        var rows = await (await ListedAsync(ct)).Where(x => x.L.FeaturedUntil != null && x.L.FeaturedUntil > now)
             .OrderBy(x => EF.Functions.Random()).Take(HomeFeaturedLimit).ToListAsync(ct);
         return await CardsAsync(rows, await locations.GetAsync(ct), ct);
     }
@@ -181,10 +193,13 @@ public sealed class PropertySearchService(IAppDbContext db, LocationTree locatio
         }).ToList();
     }
 
-    /// <summary>Cards for the given listings that are still live, in the given order.</summary>
-    public async Task<IReadOnlyList<ListingCardDto>> CardsForAsync(IReadOnlyList<Guid> ids, CancellationToken ct)
+    /// <summary>
+    /// Cards for the given listings that are still live, in the given order. <paramref name="listed"/>: for a list across agencies (a
+    /// guide's embeds), without the demo agencies the caller may not see; false for the seeker's own saved listings.
+    /// </summary>
+    public async Task<IReadOnlyList<ListingCardDto>> CardsForAsync(IReadOnlyList<Guid> ids, CancellationToken ct, bool listed = true)
     {
-        var rows = await Live().Where(x => ids.Contains(x.L.Id)).ToListAsync(ct);
+        var rows = await (listed ? await ListedAsync(ct) : Live()).Where(x => ids.Contains(x.L.Id)).ToListAsync(ct);
         var cards = await CardsAsync(rows, await locations.GetAsync(ct), ct);
         return cards.OrderBy(c => ids.ToList().IndexOf(c.Id)).ToList();
     }
@@ -194,7 +209,7 @@ public sealed class PropertySearchService(IAppDbContext db, LocationTree locatio
     {
         var tree = await locations.GetAsync(ct);
         var subtree = tree.Subtree(locationId);
-        var rows = await Recommended(Live().Where(x => subtree.Contains(x.L.LocationId)), clock.GetUtcNow()).Take(take).ToListAsync(ct);
+        var rows = await Recommended((await ListedAsync(ct)).Where(x => subtree.Contains(x.L.LocationId)), clock.GetUtcNow()).Take(take).ToListAsync(ct);
         return await CardsAsync(rows, tree, ct);
     }
 
@@ -222,7 +237,7 @@ public sealed class PropertySearchService(IAppDbContext db, LocationTree locatio
 
         var area = tree.Find(l.LocationId);
         var siblings = area?.ParentId is { } cityId ? tree.Subtree(cityId) : [l.LocationId];
-        var similar = await Recommended(Live().Where(x => x.L.Id != l.Id && x.L.Purpose == l.Purpose && siblings.Contains(x.L.LocationId)), clock.GetUtcNow())
+        var similar = await Recommended((await ListedAsync(ct)).Where(x => x.L.Id != l.Id && x.L.Purpose == l.Purpose && siblings.Contains(x.L.LocationId)), clock.GetUtcNow())
             .Take(4).ToListAsync(ct);
         var project = l.ProjectId is { } projectId
             ? await db.DevelopmentProjects.IgnoreQueryFilters().AsNoTracking().Where(p => p.Id == projectId && p.Status == ProjectStatus.Active)
@@ -259,7 +274,7 @@ public sealed class PropertySearchService(IAppDbContext db, LocationTree locatio
         var tree = await locations.GetAsync(ct);
         var node = tree.Find(slug) ?? throw new NotFoundException("Area");
         var subtree = tree.Subtree(node.Id);
-        var live = Live().Where(x => subtree.Contains(x.L.LocationId));
+        var live = (await ListedAsync(ct)).Where(x => subtree.Contains(x.L.LocationId));
         var prices = await live.Select(x => new { x.L.Purpose, x.L.PricePeriod, x.L.Bedrooms, x.L.PriceMinor }).Take(5000).ToListAsync(ct);
         var rent = prices.Where(p => p.Purpose == ListingPurpose.Rent && p.PricePeriod == PricePeriod.Year).GroupBy(p => Math.Min(p.Bedrooms, 5))
             .OrderBy(g => g.Key).Select(g => new MedianDto(g.Key, Median(g.Select(p => p.PriceMinor)), g.Count())).ToList();

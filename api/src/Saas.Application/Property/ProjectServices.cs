@@ -364,7 +364,7 @@ public sealed class ProjectService(IAppDbContext db, ITenantContext tenant, Prop
 
 /// <summary>Public, cross-tenant reads of live projects (active agency, project approved), and the moderators' queue.</summary>
 public sealed class PublicProjectService(IAppDbContext db, LocationTree locations, PropertySearchService search, PropertyCore core, PlanService plans,
-    NotificationQueue notifications)
+    NotificationQueue notifications, Platform.DemoVisibility demo)
 {
     private sealed class Row
     {
@@ -378,11 +378,15 @@ public sealed class PublicProjectService(IAppDbContext db, LocationTree location
         where p.Status == ProjectStatus.Active && db.Tenants.Any(t => t.Id == p.TenantId && t.Status == TenantStatus.Active)
         select new Row { P = p, A = a };
 
-    /// <summary>Live projects, newest first, optionally in a place (a state, city or area and everything under it).</summary>
+    /// <summary>
+    /// Live projects, newest first, optionally in a place (a state, city or area and everything under it). Without the demo agencies the
+    /// caller may not see (<see cref="Platform.DemoVisibility"/>); a demo project's own page still opens.
+    /// </summary>
     public async Task<Paged<ProjectCardDto>> ListAsync(string? location, int page, int pageSize, CancellationToken ct)
     {
         var tree = await locations.GetAsync(ct);
-        var rows = Live();
+        var hidden = await demo.HiddenTenantsAsync(ct);
+        var rows = Live().Where(x => !hidden.Contains(x.P.TenantId));
         if (!string.IsNullOrWhiteSpace(location))
         {
             var node = tree.Find(location) ?? throw new NotFoundException("Location");

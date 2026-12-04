@@ -253,7 +253,10 @@ public static class RateLimits
 
     /// <summary>
     /// The public sitemap lists (store and booking page slugs): kept a minute per page and page size, so paging through them can't keep
-    /// the database busy. They are also limited per IP with <see cref="Preview"/>, the public read policy.
+    /// the database busy. They are also limited per IP with <see cref="Preview"/>, the public read policy. The builder keeps ASP.NET's
+    /// default policy, which neither serves nor stores a cached answer for a signed-in caller (an Authorization header or an authenticated
+    /// user): a demo account or a demo business's owner sees its demo businesses in these lists, the public doesn't, so only the public's
+    /// answer may ever be cached.
     /// </summary>
     public static void PublicListCache(Microsoft.AspNetCore.OutputCaching.OutputCachePolicyBuilder p) =>
         p.Expire(TimeSpan.FromMinutes(1)).SetVaryByQuery("page", "pageSize");

@@ -59,10 +59,11 @@ public sealed partial class PartnerLeadService(IAppDbContext db, ICurrentUser us
     /// <summary>
     /// Records a consent with exactly <paramref name="shared"/> and emails it to each active partner in the chosen categories, except a
     /// partner that already had this seeker in every one of those categories within <see cref="PartnerRules.LeadCooldown"/>. The caller
-    /// saves (the consent goes in with the enquiry or saved search it came from).
+    /// saves (the consent goes in with the enquiry or saved search it came from). <paramref name="businessId"/> is the agency enquired
+    /// with (a listing's or a project's): a demo agency's enquiries make no partner leads.
     /// </summary>
     public async Task<PartnerConsent> ConsentAsync(Guid userId, List<PartnerCategory> categories, ConsentSource source, Guid? sourceId,
-        SharedDetailsDto shared, Guid? listingId, CancellationToken ct)
+        SharedDetailsDto shared, Guid? listingId, Guid? businessId, CancellationToken ct)
     {
         var consent = new PartnerConsent
         {
@@ -70,9 +71,8 @@ public sealed partial class PartnerLeadService(IAppDbContext db, ICurrentUser us
             ListingId = listingId, ListingTitle = shared.ListingTitle, ListingUrl = shared.ListingUrl, Area = shared.Area, Budget = shared.Budget,
         };
         db.PartnerConsents.Add(consent);
-        // A demo business's listing (Tenant.IsDemo) never produces partner leads.
-        if (listingId is { } listing && await db.Listings.IgnoreQueryFilters().AnyAsync(l => l.Id == listing && db.Tenants.Any(t => t.Id == l.TenantId && t.IsDemo), ct))
-            return consent;
+        // A demo business's listing or project (Tenant.IsDemo) never produces partner leads.
+        if (businessId is { } business && await db.IsDemoAsync(business, ct)) return consent;
         var partners = (await db.Partners.AsNoTracking().Where(p => p.Active).ToListAsync(ct))
             .Select(p => (Partner: p, Categories: p.Categories.Intersect(categories).ToList())).Where(x => x.Categories.Count > 0).ToList();
         if (partners.Count == 0) return consent;
@@ -137,7 +137,7 @@ public sealed partial class PartnerLeadService(IAppDbContext db, ICurrentUser us
         var account = await AccountDetailsAsync(me, ct);
         if (phone is not null && !SamePhone(phone, account.Phone)) throw BadRequestException.Field("phone", PhoneNotConfirmed);
         await ConsentAsync(me, categories, ConsentSource.Profile, null,
-            new SharedDetailsDto(account.Name, account.Phone, account.Email, null, null, Optional(r.Area, 100, "area"), Optional(r.Budget, 100, "budget")), null, ct);
+            new SharedDetailsDto(account.Name, account.Phone, account.Email, null, null, Optional(r.Area, 100, "area"), Optional(r.Budget, 100, "budget")), null, null, ct);
         await db.SaveChangesAsync(ct);
         return await MineAsync(ct);
     }

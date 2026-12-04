@@ -265,6 +265,7 @@ public static class DependencyInjection
         services.AddScoped<PayoutAccountService>();
         services.AddScoped<PaymentSplits>();
         services.AddScoped<Platform.PlatformAccess>();
+        services.AddScoped<Platform.DemoVisibility>();
         services.AddScoped<Platform.PlatformViewer>();
         services.AddScoped<Platform.AuthSessions>();
         services.AddScoped<Platform.PlatformMeService>();

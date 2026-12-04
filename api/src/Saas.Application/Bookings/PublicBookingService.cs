@@ -17,18 +17,21 @@ public sealed class PublicBookingService(
     PlanService plans,
     IMerchantPayments payments,
     ISecretProtector secrets,
-    ILogger<PublicBookingService> logger)
+    ILogger<PublicBookingService> logger,
+    DemoVisibility demo)
 {
     /// <summary>
     /// Slugs of the booking pages anyone can open, for the sitemap: the business is active and takes bookings online.
-    /// Paged, ordered by slug.
+    /// Paged, ordered by slug. Without the demo businesses the caller may not see (<see cref="DemoVisibility"/>); the answer is cached
+    /// only for anonymous callers (RateLimits.PublicListCache).
     /// </summary>
     public async Task<Paged<Saas.Application.Orders.PublicSlugDto>> ListPagesAsync(int page, int pageSize, CancellationToken ct)
     {
         page = Math.Max(1, page);
         pageSize = Math.Clamp(pageSize, 1, 1000);
+        var hidden = await demo.HiddenTenantsAsync(ct);
         var query = db.BookingBusinesses.IgnoreQueryFilters().AsNoTracking()
-            .Where(b => b.BookingEnabled && db.Tenants.Any(t => t.Id == b.TenantId && t.Status == TenantStatus.Active));
+            .Where(b => b.BookingEnabled && db.Tenants.Any(t => t.Id == b.TenantId && t.Status == TenantStatus.Active) && !hidden.Contains(b.TenantId));
         var total = await query.CountAsync(ct);
         var items = await query.OrderBy(b => b.Slug).Skip((page - 1) * pageSize).Take(pageSize)
             .Select(b => new Saas.Application.Orders.PublicSlugDto(b.Slug, b.UpdatedAt ?? b.CreatedAt))
