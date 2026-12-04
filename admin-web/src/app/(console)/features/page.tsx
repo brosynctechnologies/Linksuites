@@ -86,7 +86,7 @@ function Features() {
     <>
       <PageHeader
         title="Features"
-        subtitle={`Every feature of every app. Default follows the plans; you can turn a feature off or on for everyone, limit it to chosen plans, and force it on or off for named businesses and users. A user override beats a business override, which beats the rule. Numeric plan limits still apply. Changes reach the apps within a minute and are in the audit log.${data ? ` ${data.length} features, ${changed} changed from Default.` : ""}`}
+        subtitle={`Every feature of every app. Default follows the plans; you can turn a feature off or on for everyone, limit it to chosen plans, and force it on or off for named businesses and users. A user override beats a business override, which beats the rule. Features switched by a plan limit (marked "Plan switch") take business overrides only: the limit belongs to the whole business. Numeric plan limits still apply. Changes reach the apps within a minute and are in the audit log.${data ? ` ${data.length} features, ${changed} changed from Default.` : ""}`}
       />
       <WhyPanel />
       <div className="mb-3 flex flex-wrap items-end gap-3">
@@ -212,8 +212,9 @@ function RuleForm({ feature, onSaved }: { feature: FeatureAdminDto; onSaved: () 
       planIds: mode === "Plans" ? planIds : [],
       businessesOn: businessesOn.map((b) => b.id),
       businessesOff: businessesOff.map((b) => b.id),
-      usersOn: usersOn.map((u) => u.id),
-      usersOff: usersOff.map((u) => u.id),
+      // A feature switched by a plan limit takes business overrides only (the limit belongs to the whole business).
+      usersOn: feature.gateKey ? [] : usersOn.map((u) => u.id),
+      usersOff: feature.gateKey ? [] : usersOff.map((u) => u.id),
       note: note.trim() || null,
     };
     try {
@@ -274,8 +275,18 @@ function RuleForm({ feature, onSaved }: { feature: FeatureAdminDto; onSaved: () 
 
       <BusinessPicker label="Forced on for businesses" product={feature.product} value={businessesOn} onChange={setBusinessesOn} error={error?.field("businessesOn")} />
       <BusinessPicker label="Forced off for businesses" product={feature.product} value={businessesOff} onChange={setBusinessesOff} error={error?.field("businessesOff")} />
-      <UserPicker label="Forced on for users" value={usersOn} onChange={setUsersOn} error={error?.field("usersOn")} />
-      <UserPicker label="Forced off for users" value={usersOff} onChange={setUsersOff} error={error?.field("usersOff")} />
+      {feature.gateKey ? (
+        <p className="rounded-control border border-line px-3 py-2 text-xs text-muted">
+          No user overrides: this feature is switched by the plan limit {feature.gateKey}, which belongs to the whole business. Force it on
+          or off per business above.
+          {(usersOn.length > 0 || usersOff.length > 0) && " Saving clears the user overrides saved earlier."}
+        </p>
+      ) : (
+        <>
+          <UserPicker label="Forced on for users" value={usersOn} onChange={setUsersOn} error={error?.field("usersOn")} />
+          <UserPicker label="Forced off for users" value={usersOff} onChange={setUsersOff} error={error?.field("usersOff")} />
+        </>
+      )}
 
       <Textarea label="Note (why)" value={note} onChange={(e) => setNote(e.target.value)} rows={2} maxLength={300} error={error?.field("note")} />
       <FormErrors error={error} fields={FIELDS} />

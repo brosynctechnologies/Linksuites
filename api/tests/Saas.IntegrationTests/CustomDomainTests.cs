@@ -591,4 +591,58 @@ public sealed class CustomDomainTests(ApiFixture api)
         Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync("/api/store/domain", Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await SetDomain(admin, $"{Unique("staff")}.example.com")).StatusCode);
     }
+
+    // The serving, checking and release jobs follow the admin console's switch for orders.custom_domain, not just the plan's limit.
+
+    private async Task<HttpClient> SuperAsync() => (await PlatformAuthTests.PanelAdminAsync(api, Saas.Domain.Core.PlatformRole.SuperAdmin)).Client;
+
+    private static async Task SetSwitchAsync(HttpClient super, Guid[]? on = null, Guid[]? off = null) =>
+        (await super.PutAsJsonAsync("/api/platform/features/orders.custom_domain",
+            new { mode = "Default", businessesOn = on, businessesOff = off }, Ct)).EnsureSuccessStatusCode();
+
+    [Fact]
+    public async Task A_domain_switched_off_for_the_business_stops_being_served()
+    {
+        var super = await SuperAsync();
+        var (_, tenantId, _, domain) = await LiveStoreAsync("DomainSwitchOff");
+        Assert.Contains(domain, await HostListAsync());
+        try
+        {
+            await SetSwitchAsync(super, off: [tenantId]);
+            DropCache();
+            Assert.DoesNotContain(domain, await HostListAsync());
+            Assert.Equal(HttpStatusCode.NotFound, (await api.CreateClient().GetAsync($"/api/public/domains/{domain}", Ct)).StatusCode);
+        }
+        finally { await SetSwitchAsync(super); DropCache(); }
+        Assert.Contains(domain, await HostListAsync());
+    }
+
+    [Fact]
+    public async Task A_domain_switched_on_for_a_free_store_is_verified_and_served_not_released()
+    {
+        var super = await SuperAsync();
+        var (store, auth) = await api.SignupAsync("DomainSwitchOn");
+        var tenantId = auth.GetProperty("tenant").GetProperty("id").GetGuid();
+        try
+        {
+            await SetSwitchAsync(super, on: [tenantId]);
+            var domain = $"{Unique("on")}.example.com";
+            Prove(await Json(await SetDomain(store, domain))); // pending: the domain doesn't point here yet
+            var now = DateTimeOffset.UtcNow;
+            await api.WithDbAsync(db => db.Tenants.Where(t => t.Id == tenantId)
+                .ExecuteUpdateAsync(s => s.SetProperty(t => t.CustomDomainPendingSince, now.AddDays(-8)), Ct));
+            Dns.Point(domain, ApiFixture.CustomDomainsIp);
+
+            await RunJobAsync(now);
+
+            var t = await TenantAsync(tenantId);
+            Assert.Equal(domain, t.CustomDomain);
+            Assert.Equal(CustomDomainStatus.Verified, t.CustomDomainStatus);
+            Assert.Contains(domain, await HostListAsync());
+            (await Report(domain, ok: true)).EnsureSuccessStatusCode();
+            DropCache();
+            Assert.Equal(HttpStatusCode.OK, (await api.CreateClient().GetAsync($"/api/public/domains/{domain}", Ct)).StatusCode);
+        }
+        finally { await SetSwitchAsync(super); DropCache(); }
+    }
 }

@@ -194,7 +194,7 @@ public sealed class CustomDomainCache(IServiceScopeFactory scopes, TimeProvider 
 
 public sealed class CustomDomainService(
     IAppDbContext db, ITenantContext tenant, PlanService plans, IDomainResolver resolver, CustomDomainOptions options, AppUrls urls,
-    CustomDomainCache cache, IDbErrors dbErrors, NotificationQueue notifications, TimeProvider clock)
+    CustomDomainCache cache, IDbErrors dbErrors, NotificationQueue notifications, TimeProvider clock, Platform.FeatureGate features)
 {
     /// <summary>A certificate failure isn't retried for this long (Let's Encrypt allows 5 failed validations per hour per name).</summary>
     public static readonly TimeSpan CertificateRetryAfter = TimeSpan.FromHours(1);
@@ -421,9 +421,13 @@ public sealed class CustomDomainService(
 
     private static string Cap(string s) => s.Length <= MaxErrorLength ? s : s[..MaxErrorLength];
 
-    // Plan check for many businesses at once (no tenant in scope): the same rule as PlanService.GetCurrentPlanAsync.
+    // Plan check for many businesses at once (no tenant in scope): the same rule as PlanService.GetCurrentPlanAsync for a business with no
+    // user in scope (a background job): the current plan's limits with the admin console's business-level switches applied on top.
 
-    /// <summary>Of <paramref name="tenantIds"/>, the OrderLink businesses whose current plan includes custom domains.</summary>
+    /// <summary>
+    /// Of <paramref name="tenantIds"/>, the OrderLink businesses whose current plan includes custom domains, after the admin console's
+    /// switch for orders.custom_domain (forced on or off for the business, on or off for everyone, or on for chosen plans).
+    /// </summary>
     public async Task<HashSet<Guid>> EntitledAsync(IReadOnlyCollection<Guid> tenantIds, CancellationToken ct)
     {
         if (tenantIds.Count == 0) return [];
@@ -431,12 +435,23 @@ public sealed class CustomDomainService(
         var subs = await db.Subscriptions.IgnoreQueryFilters().AsNoTracking()
             .Where(s => tenantIds.Contains(s.TenantId) && s.Plan!.Product == Products.WhatsAppOrders)
             .Current(now)
-            .Select(s => new { s.TenantId, s.Limits, PlanLimits = s.Plan!.Limits })
+            .Select(s => new { s.TenantId, s.Limits, s.Plan })
             .ToListAsync(ct);
-        var current = subs.GroupBy(s => s.TenantId).ToDictionary(g => g.Key, g => g.First().Limits ?? g.First().PlanLimits);
-        var free = await db.Plans.AsNoTracking().Where(p => p.Product == Products.WhatsAppOrders && p.IsDefault)
-            .Select(p => p.Limits).FirstOrDefaultAsync(ct) ?? [];
-        return tenantIds.Where(id => (current.GetValueOrDefault(id) ?? free).GetValueOrDefault(LimitKeys.CustomDomain) != 0).ToHashSet();
+        var current = subs.GroupBy(s => s.TenantId).ToDictionary(g => g.Key, g => (Plan: g.First().Plan, Limits: g.First().Limits ?? g.First().Plan!.Limits));
+        var free = await db.Plans.AsNoTracking().FirstOrDefaultAsync(p => p.Product == Products.WhatsAppOrders && p.IsDefault, ct);
+        var entitled = new HashSet<Guid>();
+        foreach (var id in tenantIds)
+        {
+            var (row, limits) = current.TryGetValue(id, out var c) ? c : (free, free?.Limits ?? []);
+            var plan = new Plan
+            {
+                Id = row?.Id ?? Guid.Empty, Product = Products.WhatsAppOrders, Code = row?.Code ?? "", Name = row?.Name ?? "",
+                Limits = new Dictionary<string, long>(limits),
+            };
+            var effective = await features.EffectiveLimitsAsync(plan, id, Products.WhatsAppOrders, userId: null, ct);
+            if (effective.GetValueOrDefault(LimitKeys.CustomDomain) != 0) entitled.Add(id);
+        }
+        return entitled;
     }
 
     private sealed record Row(Guid Id, string Domain, CustomDomainStatus? Status, DateTimeOffset? CertFailedAt);

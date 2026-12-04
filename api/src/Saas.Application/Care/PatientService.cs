@@ -200,7 +200,8 @@ public sealed class PatientService(
         {
             await db.SaveChangesAsync(ct);
         }
-        catch (Exception ex) when (dbErrors.IsUniqueViolation(ex))
+        // Only the national ID indexes; any other unique index (the patient number, ...) keeps its own handling.
+        catch (Exception ex) when (dbErrors.IsUniqueViolationOf(ex, "ix_patients_tenant_id_nin", "ix_patients_tenant_id_nhia_number"))
         {
             throw new ConflictException("Another patient at this clinic has this NIN or NHIA number.", "national_id_taken");
         }

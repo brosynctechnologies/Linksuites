@@ -149,4 +149,19 @@ public sealed class CareNationalIdTests(ApiFixture api)
         var itoro = await Json(await desk.GetAsync($"/api/care/patients/{Assert.Single(found.EnumerateArray()).GetProperty("id").GetGuid()}", Ct));
         Assert.Equal("NHIS/778899", itoro.GetProperty("nhiaNumber").GetString());
     }
+
+    [Fact]
+    public async Task Only_the_national_id_indexes_answer_national_id_taken()
+    {
+        var clinic = await kit.ClinicAsync("National ID Other Unique Clinic");
+        var (desk, _) = await kit.StaffAsync(clinic, "FrontDesk");
+        await Json(await desk.PostAsJsonAsync("/api/care/patients", Body("Uduak"), Ct));
+        // Wind the patient counter back: the next registration collides on the patient number, not on a national ID.
+        await api.WithDbAsync(db => db.ClinicProfiles.IgnoreQueryFilters().Where(p => p.TenantId == clinic.TenantId)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.NextPatientNumber, 1), Ct));
+
+        var r = await desk.PostAsJsonAsync("/api/care/patients", Body("Nsikak", NewNin()), Ct);
+        Assert.False(r.IsSuccessStatusCode);
+        Assert.DoesNotContain("national_id_taken", await r.Content.ReadAsStringAsync(Ct));
+    }
 }
