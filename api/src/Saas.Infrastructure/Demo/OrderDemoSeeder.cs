@@ -297,7 +297,7 @@ public sealed class OrderDemoSeeder(ISecretProtector secrets, IFileStorage stora
                 var product = new Product
                 {
                     TenantId = tenant.Id, StoreId = store.Id, CategoryId = categories[spec.Cat].Id, Name = spec.Name, Slug = Slugs.From(spec.Name),
-                    Description = spec.Desc, PriceMinor = spec.Naira * 100, CompareAtPriceMinor = spec.Was * 100, InStock = spec.InStock,
+                    Description = spec.Desc, PriceMinor = spec.Naira * 100, CompareAtPriceMinor = spec.Was * 100, InStock = spec.InStock, StockQty = spec.Count,
                     Position = position++, CreatedAt = at,
                 };
                 var shots = CategoryPictures[spec.Cat];
