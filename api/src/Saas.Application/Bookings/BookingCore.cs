@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using Saas.Application.Billing;
 using Saas.Application.Common;
+using Saas.Application.Platform;
 using Saas.Domain.Bookings;
 
 namespace Saas.Application.Bookings;
@@ -37,9 +38,13 @@ public sealed class BookingCore(
     public static string NewToken(int bytes = 18) =>
         Convert.ToBase64String(RandomNumberGenerator.GetBytes(bytes)).Replace('+', '-').Replace('/', '_').TrimEnd('=');
 
-    /// <summary>Deposits are only taken when the plan includes them and the business has connected Paystack.</summary>
+    /// <summary>
+    /// Deposits are only taken when the plan includes them and the business has connected Paystack. A demo business takes no real money,
+    /// so its customers book without a deposit hold (and with no checkout).
+    /// </summary>
     public async Task<bool> DepositsEnabledAsync(BookingBusiness business, CancellationToken ct) =>
-        business.PaystackSecretKeyProtected is not null && await plans.HasFeatureAsync(LimitKeys.Deposits, ct);
+        business.PaystackSecretKeyProtected is not null && await plans.HasFeatureAsync(LimitKeys.Deposits, ct)
+        && !await db.IsDemoAsync(business.TenantId, ct);
 
     // Availability
 
