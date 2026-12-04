@@ -9,6 +9,7 @@ import { Wordmark } from "@/components/site-chrome";
 import { BusIcon, HostelIcon, LibraryIcon } from "@/components/ops-icons";
 import { cx } from "@/components/ui";
 import { logout } from "@/lib/api";
+import { FeatureOffNotice, PARENT_PORTAL_FEATURE, featureFor, useFeatures } from "@/lib/features";
 import { firstName, lastSchoolSlug, useAuth } from "@/lib/auth";
 import { AttendanceIcon, ChildSwitcher, ExamsIcon, FeesIcon, HomeworkIcon, ParentChildProvider, ResultsIcon, TimetableIcon, useChild } from "./_shared";
 
@@ -41,6 +42,14 @@ function isActive(pathname: string, item: NavItem) {
   return item.exact ? pathname === item.href : pathname === item.href || pathname.startsWith(item.href + "/");
 }
 
+/** The nav for the current child's school: features switched off there (or for this parent) are left out. */
+function useVisibleNav(): NavItem[] {
+  const { child } = useChild();
+  const features = useFeatures(!!child, child?.tenantId);
+  if (features.isOff(PARENT_PORTAL_FEATURE)) return NAV.filter((n) => n.href === "/parent/account");
+  return NAV.filter((n) => !features.isOff(featureFor(n.href)));
+}
+
 export function ParentShell({ children }: { children: ReactNode }) {
   return (
     <ParentChildProvider>
@@ -54,9 +63,14 @@ function ParentChrome({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { child } = useChild();
+  const nav = useVisibleNav();
+  const features = useFeatures(!!child, child?.tenantId);
   if (!auth) return null;
 
-  const overflow = NAV.filter((n) => !BOTTOM.includes(n.href));
+  // The account and notifications pages are the parent's own, not the school's: they stay open whatever the school's switches.
+  const own = pathname.startsWith("/parent/account") || pathname.startsWith("/parent/notifications");
+  const closed = !own && (features.isOff(PARENT_PORTAL_FEATURE) || features.isOff(featureFor(pathname)));
+  const overflow = nav.filter((n) => !BOTTOM.includes(n.href));
   const moreActive = pathname === "/parent/more" || overflow.some((n) => isActive(pathname, n));
   const schoolName = child?.schoolName ?? "Parent";
 
@@ -80,7 +94,7 @@ function ParentChrome({ children }: { children: ReactNode }) {
           <ChildSwitcher dark />
         </div>
         <nav className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-3" aria-label="Parent">
-          {NAV.map((n) => {
+          {nav.map((n) => {
             const active = isActive(pathname, n);
             return (
               <Link
@@ -125,14 +139,14 @@ function ParentChrome({ children }: { children: ReactNode }) {
             <ChildSwitcher dark />
           </div>
         </header>
-        <main className="mx-auto w-full max-w-5xl px-4 pt-5 pb-28 sm:px-6 lg:px-8 lg:pt-8 lg:pb-12">{children}</main>
+        <main className="mx-auto w-full max-w-5xl px-4 pt-5 pb-28 sm:px-6 lg:px-8 lg:pt-8 lg:pb-12">{closed ? <FeatureOffNotice /> : children}</main>
       </div>
 
       <nav
         className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-rule bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden"
         aria-label="Parent"
       >
-        {NAV.filter((n) => BOTTOM.includes(n.href)).map((n) => {
+        {nav.filter((n) => BOTTOM.includes(n.href)).map((n) => {
           const active = isActive(pathname, n);
           return (
             <Link
@@ -161,7 +175,7 @@ function ParentChrome({ children }: { children: ReactNode }) {
 
 export function ParentMoreMenu() {
   const router = useRouter();
-  const items = NAV.filter((n) => !BOTTOM.includes(n.href));
+  const items = useVisibleNav().filter((n) => !BOTTOM.includes(n.href));
   return (
     <div className="ruled-sheet">
       <ul className="ruled-rows">

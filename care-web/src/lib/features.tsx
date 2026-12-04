@@ -38,7 +38,16 @@ export const FEATURE_PAGES: Record<string, string> = {
   "/app/maternity": "care.maternity",
   "/app/video": "care.telemedicine",
   "/app/branches": "care.branches",
+  "/portal/appointments": "care.appointments",
+  "/portal/bills": "care.billing",
+  "/portal/pay": "care.billing",
+  "/portal/results": "care.lab",
+  "/portal/antenatal": "care.maternity",
+  "/portal/video": "care.telemedicine",
 };
+
+/** The patient portal as a whole: off for a patient's clinic closes that patient's pages. */
+export const PATIENT_PORTAL_FEATURE = "care.portal";
 
 /** The feature a page or nav link belongs to: the longest page prefix that matches, if any. */
 export function featureFor(path: string | null | undefined): string | undefined {
@@ -50,8 +59,16 @@ export function featureFor(path: string | null | undefined): string | undefined 
   return best ? FEATURE_PAGES[best] : undefined;
 }
 
-export function useFeatures(enabled = true): { isOff: (key: string | undefined) => boolean; isUpgrade: (key: string | undefined) => boolean; loaded: boolean } {
-  const { data } = useApi<MyFeatures>(enabled ? "/api/me/features" : null);
+/**
+ * `business`: for a portal account (no clinic in the token), the tenant id of the patient's clinic being looked at; the API answers only
+ * for a clinic the account is linked to, with the account's own overrides applied.
+ */
+export function useFeatures(
+  enabled = true,
+  business?: string,
+): { isOff: (key: string | undefined) => boolean; isUpgrade: (key: string | undefined) => boolean; loaded: boolean } {
+  const path = business ? `/api/me/features?business=${encodeURIComponent(business)}` : "/api/me/features";
+  const { data } = useApi<MyFeatures>(enabled ? path : null);
   const off = data?.off ?? [];
   const upgrade = data?.upgrade ?? [];
   return {

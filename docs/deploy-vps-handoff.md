@@ -84,6 +84,14 @@ This document is for any Cursor session that continues the LinkSuite deploy. Rea
   payments, reports, campaigns, SMS, partner leads and plan billing, and send no email except sign-in codes (see PLATFORM_API.md,
   "Demo data").
 
+### Feature switches in the portals (not yet deployed)
+
+- No migration, no settings. After the deploy, a feature turned off in the admin console (Off for everyone, a school or clinic forced
+  off, or a parent/portal account forced off) is also refused (403 `feature_off`) in the parent app, the patient portal and on class
+  devices, and hidden there. "Parent invites" is now "Parent app" (`school.parent_portal`) and `care.portal` covers the patient portal
+  itself: switching either off for a business closes that business's portal (the account's list of children or patients still loads).
+- Check: Features → `school.timetable` → force off a test school; that school's parent sees no Timetable and the API answers 403; put it back.
+
 ### CareLink theatre and telemedicine (Wave 4, not yet deployed)
 
 - Migration `CareTheatreTelemedicine` applies on API start: tables `theatre_rooms`, `theatre_procedures`, `theatre_checklist_ticks`,

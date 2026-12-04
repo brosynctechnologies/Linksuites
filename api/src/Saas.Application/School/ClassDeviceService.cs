@@ -45,8 +45,11 @@ public sealed record DevicePupil(Guid DeviceId, PlayPlace Place, string FirstNam
 /// </summary>
 public sealed class ClassDeviceService(
     IAppDbContext db, ITenantContext tenant, ICurrentUser user, SchoolAccess access, PlayService play, SchoolPhotoSigner signer,
-    MediaOptions media, TimeProvider clock, SchoolFeed feed)
+    MediaOptions media, TimeProvider clock, SchoolFeed feed, Platform.PortalFeatureGate features)
 {
+    /// <summary>Class devices as a whole (feature switches): off for a school refuses its devices (and registering one) with 403 feature_off.</summary>
+    public const string DeviceFeature = "school.class_devices";
+
     public const int CodeLength = 4;
     public const int MaxFailures = 5;
     public static readonly TimeSpan LockFor = TimeSpan.FromMinutes(15);
@@ -224,6 +227,7 @@ public sealed class ClassDeviceService(
         if (link is null || link.UsedAt is not null || link.ExpiresAt <= now) throw new BadRequestException(BadLink);
         if (!await SchoolOpenAsync(link.TenantId, ct)) throw new BadRequestException(BadLink);
         tenant.SetTenant(link.TenantId);
+        await features.EnsureAsync(link.TenantId, DeviceFeature, null, ct);
         var cls = await db.SchoolClasses.AsNoTracking().FirstOrDefaultAsync(c => c.Id == link.ClassId, ct);
         if (cls is null || !cls.DeviceSignInEnabled) throw new BadRequestException(BadLink);
 
@@ -357,7 +361,8 @@ public sealed class ClassDeviceService(
         var profile = await db.SchoolProfiles.AsNoTracking().Select(p => new { p.Name, p.PlayEnabled }).FirstAsync(ct);
         var expires = await db.PupilSessions.AsNoTracking().Where(s => s.DeviceId == pupil.DeviceId && s.StudentId == pupil.Place.StudentId && s.EndedAt == null)
             .OrderByDescending(s => s.ExpiresAt).Select(s => s.ExpiresAt).FirstAsync(ct);
-        return new PupilMeDto(pupil.FirstName, cls, profile.Name, expires, profile.PlayEnabled);
+        var playOff = await features.IsOffAsync(TenantId, "school.play", null, ct);
+        return new PupilMeDto(pupil.FirstName, cls, profile.Name, expires, profile.PlayEnabled && !playOff);
     }
 
     /// <summary>The word search for the signed-in pupil (the same lists as the student portal).</summary>
@@ -398,6 +403,8 @@ public sealed class ClassDeviceService(
         if (device is null || device.EndedAt is not null || device.ExpiresAt <= now || !await SchoolOpenAsync(device.TenantId, ct))
             throw new ClassDeviceSignedOutException(NoDevice);
         tenant.SetTenant(device.TenantId);
+        // Feature switches of the school: class devices, and the features of this route (Play for the game routes). No user: a device.
+        await features.EnsureAsync(device.TenantId, DeviceFeature, null, ct);
         var cls = await db.SchoolClasses.AsNoTracking().FirstOrDefaultAsync(c => c.Id == device.ClassId, ct);
         if (cls is null || !cls.DeviceSignInEnabled) throw new ClassDeviceSignedOutException(NoDevice);
         if (device.LastSeenAt is null || now - device.LastSeenAt > TimeSpan.FromMinutes(5))

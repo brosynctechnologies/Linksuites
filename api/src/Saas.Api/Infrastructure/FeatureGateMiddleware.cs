@@ -31,8 +31,9 @@ public static class FeatureGateExtensions
 /// <summary>
 /// The one feature check for API routes, after authorization: the features gating the endpoint (its <see cref="RequiresFeatureMetadata"/>
 /// and every catalogue feature whose routes cover its template) are decided for the token's business and user by <see cref="FeatureGate"/>.
-/// A student-portal token carries no business, so its school is looked up from the student record. Routes nobody signed in to a business
-/// reaches (public pages, the parent and patient portals) are not gated here.
+/// A student-portal token carries no business, so its school is looked up from the student record. The parent app, the patient portal
+/// and the class device are gated by their access services once they know the school or clinic (<see cref="PortalFeatureGate"/>, with
+/// this endpoint's features); public pages are not gated.
 /// </summary>
 public sealed class FeatureGateMiddleware(RequestDelegate next)
 {
@@ -58,6 +59,12 @@ public sealed class FeatureGateMiddleware(RequestDelegate next)
         }
         await next(context);
     }
+}
+
+/// <summary>The features gating the endpoint of the current request, for the portals' own checks (<see cref="PortalFeatureGate"/>).</summary>
+public sealed class HttpRouteFeatures(IHttpContextAccessor accessor) : IRouteFeatures
+{
+    public IReadOnlyList<string> Keys => accessor.HttpContext?.GetEndpoint() is { } e ? FeatureGateMiddleware.KeysFor(e) : [];
 }
 
 /// <summary>The signed-in user, for the feature rules of the business their token is for (never a customer on a business's public page).</summary>

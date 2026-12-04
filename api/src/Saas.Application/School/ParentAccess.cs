@@ -15,8 +15,11 @@ public sealed record ChildRef(Guid StudentId, Guid TenantId, string SchoolName, 
 /// (so ids of other families' children reveal nothing), 403 when the child's school is suspended, and then scopes the request to that
 /// school so every later query in the request runs under the school's tenant filter.
 /// </summary>
-public sealed class ParentAccess(IAppDbContext db, ITenantContext tenant, ICurrentUser user)
+public sealed class ParentAccess(IAppDbContext db, ITenantContext tenant, ICurrentUser user, Platform.PortalFeatureGate features)
 {
+    /// <summary>The parent app as a whole (feature switches): off for a school closes every child route of that school.</summary>
+    public const string PortalFeature = "school.parent_portal";
+
     public const string PortalUnavailable = "This school's portal is unavailable.";
 
     /// <summary>
@@ -72,6 +75,8 @@ public sealed class ParentAccess(IAppDbContext db, ITenantContext tenant, ICurre
         // two schools would otherwise read the second under the first school's filter.
         if (tenant.TenantId is { } current && current != link.TenantId) throw new ForbiddenException("Open one child at a time.");
         if (tenant.TenantId != link.TenantId) tenant.SetTenant(link.TenantId); // UseTenantOf
+        // Feature switches of the school (and this parent's own overrides): the parent app, and the features of this route.
+        await features.EnsureAsync(link.TenantId, PortalFeature, userId, ct);
 
         // From here on the tenant filter applies: the reads below only see this school.
         var student = await db.Students.AsNoTracking().FirstAsync(s => s.Id == studentId, ct);

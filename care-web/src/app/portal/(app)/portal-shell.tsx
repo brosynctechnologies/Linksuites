@@ -10,6 +10,7 @@ import { Wordmark } from "@/components/site-chrome";
 import { EmptyState, ErrorBox, PageLoader, Wristband, cx, panelClass } from "@/components/ui";
 import { logout } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { FeatureOffNotice, PATIENT_PORTAL_FEATURE, featureFor, useFeatures } from "@/lib/features";
 import { forgetPortalPatient, isPortalUnavailable, portalHref, relationshipLabel, usePortal } from "@/lib/portal";
 
 interface NavItem {
@@ -36,6 +37,26 @@ function isActive(pathname: string, item: NavItem) {
   return item.exact ? pathname === item.href : pathname === item.href || pathname.startsWith(item.href + "/");
 }
 
+/**
+ * The tabs for the chosen patient's clinic: features switched off there (or for this account) are left out; with the whole portal off
+ * only Home stays (it shows the notice).
+ */
+export function useVisibleNav(): NavItem[] {
+  const { patient } = usePortal();
+  const features = useFeatures(!!patient, patient?.clinicId);
+  if (features.isOff(PATIENT_PORTAL_FEATURE)) return NAV.filter((n) => n.href === "/portal");
+  return NAV.filter((n) => !features.isOff(featureFor(n.href)));
+}
+
+/** A page whose feature (or the whole portal) is switched off for the patient's clinic shows a short notice instead. */
+function FeatureGate({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  const { patient } = usePortal();
+  const features = useFeatures(!!patient, patient?.clinicId);
+  if (features.isOff(PATIENT_PORTAL_FEATURE) || features.isOff(featureFor(pathname))) return <FeatureOffNotice />;
+  return <>{children}</>;
+}
+
 export function usePortalSignOut() {
   const router = useRouter();
   return async () => {
@@ -54,8 +75,9 @@ export function PortalShell({ children }: { children: ReactNode }) {
   const portal = usePortal();
   const signOut = usePortalSignOut();
   const id = portal.patient?.id;
-  const bottom = NAV.filter((n) => BOTTOM.includes(n.href));
-  const moreActive = pathname === "/portal/more" || NAV.filter((n) => !BOTTOM.includes(n.href)).some((n) => isActive(pathname, n));
+  const nav = useVisibleNav();
+  const bottom = nav.filter((n) => BOTTOM.includes(n.href));
+  const moreActive = pathname === "/portal/more" || nav.filter((n) => !BOTTOM.includes(n.href)).some((n) => isActive(pathname, n));
   // The payment return verifies by reference alone, so it opens even while the list is loading or empty.
   const ungated = pathname.startsWith("/portal/pay/");
 
@@ -79,7 +101,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
           </div>
         </div>
         <nav className="no-scrollbar mx-auto hidden max-w-4xl gap-1 overflow-x-auto px-4 sm:flex sm:px-6" aria-label="Portal">
-          {NAV.map((n) => {
+          {nav.map((n) => {
             const active = isActive(pathname, n);
             return (
               <Link
@@ -206,7 +228,7 @@ function PatientGate({ children }: { children: ReactNode }) {
   return (
     <div key={portal.patient.id}>
       <PatientBand />
-      {children}
+      <FeatureGate>{children}</FeatureGate>
     </div>
   );
 }

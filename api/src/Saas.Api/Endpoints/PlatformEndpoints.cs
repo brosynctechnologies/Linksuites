@@ -142,7 +142,8 @@ public static class PlatformEndpoints
         features.MapPut("/{key}", (string key, SaveFeatureRuleRequest r, PlatformFeaturesService s, CancellationToken ct) => s.UpdateAsync(key, r, ct))
             .RequireAuthorization(Policies.PlatformSuper);
         // The signed-in business's features by state (on, off, upgrade), for the product apps' nav.
-        app.MapGet("/api/me/features", (MyFeaturesService s, CancellationToken ct) => s.GetAsync(ct)).RequireAuthorization().WithTags("Account");
+        // A parent or portal patient (no business in the token) names the school or clinic it is looking at: ?business={tenantId}.
+        app.MapGet("/api/me/features", (Guid? business, MyFeaturesService s, CancellationToken ct) => s.GetAsync(ct, business)).RequireAuthorization().WithTags("Account");
 
         // Errors seen in production (API crashes and web app crash reports), grouped by kind. Support reads them and marks them fixed.
         var errors = platform.MapGroup("/errors").RequireAuthorization(Policies.PlatformSupport);

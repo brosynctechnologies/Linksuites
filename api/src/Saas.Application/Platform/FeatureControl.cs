@@ -306,17 +306,24 @@ public sealed class FeatureGate(IAppDbContext db, FeatureControlCache cache, Tim
 /// <see cref="Upgrade"/> ones with their upgrade prompt.</summary>
 public sealed record MyFeaturesDto(string? Product, IReadOnlyList<string> On, IReadOnlyList<string> Off, IReadOnlyList<string> Upgrade);
 
-/// <summary>The signed-in business's features; for a student account (no business in its token), its school's.</summary>
+/// <summary>
+/// The signed-in business's features; for a student account (no business in its token), its school's. A customer account (parent,
+/// portal patient) passes <c>business</c>: the school or clinic of the child or patient it is looking at, answered only when the account
+/// is linked to that business (else nothing), with the account's own user overrides applied.
+/// </summary>
 public sealed class MyFeaturesService(FeatureGate gate, ITenantContext tenant, IFeatureActor actor, IAppDbContext db, ICurrentUser user)
 {
-    public async Task<MyFeaturesDto> GetAsync(CancellationToken ct)
+    public async Task<MyFeaturesDto> GetAsync(CancellationToken ct, Guid? business = null)
     {
         var id = tenant.TenantId;
         var userId = id is { } t ? actor.UserIdFor(t) : null;
-        if (id is null && user.UserId is { } student && user.Role is null)
+        if (id is null && user.UserId is { } customer && user.Role is null && !user.IsSupportView)
         {
-            id = await db.Students.IgnoreQueryFilters().Where(s => s.UserId == student).Select(s => (Guid?)s.TenantId).FirstOrDefaultAsync(ct);
-            userId = student;
+            if (business is { } asked)
+                id = await PortalLinks.IsLinkedAsync(db, customer, asked, ct) ? asked : null;
+            else
+                id = await db.Students.IgnoreQueryFilters().Where(s => s.UserId == customer).Select(s => (Guid?)s.TenantId).FirstOrDefaultAsync(ct);
+            userId = customer;
         }
         if (id is not { } tenantId) return new(null, [], [], []);
         var product = await gate.ProductAsync(tenantId, ct);
