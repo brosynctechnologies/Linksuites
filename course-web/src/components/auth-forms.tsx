@@ -52,7 +52,26 @@ export function LearnerLoginForm() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [returned, setReturned] = useState(false);
-  const { busy, error, run, finish, unconfirmed, setUnconfirmed } = useAuthSubmit("/learn");
+  const [byCode, setByCode] = useState(false);
+  const { busy, error, setError, run, finish, unconfirmed, setUnconfirmed } = useAuthSubmit("/learn");
+
+  if (byCode) {
+    return (
+      <EmailCodeLogin
+        email={email}
+        setEmail={setEmail}
+        verifyPath="/api/auth/learner/otp/verify"
+        busy={busy}
+        error={error}
+        run={run}
+        onPassword={() => {
+          setError(null);
+          setReturned(true);
+          setByCode(false);
+        }}
+      />
+    );
+  }
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -77,18 +96,131 @@ export function LearnerLoginForm() {
   }
 
   return (
-    <form onSubmit={submit} className="space-y-4">
-      <Input label="Email" type="email" autoComplete="email" required autoFocus={returned} value={email} onChange={(e) => setEmail(e.target.value)} />
-      <Input label="Password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
-      <p className="-mt-2 text-right text-sm">
-        <Link href="/forgot-password" className={linkClass}>
-          Forgot password?
-        </Link>
-      </p>
-      <ErrorBox error={error} />
-      <Button type="submit" loading={busy} className="w-full">
-        Log in
+    <div className="space-y-4">
+      <form onSubmit={submit} className="space-y-4">
+        <Input label="Email" type="email" autoComplete="email" required autoFocus={returned} value={email} onChange={(e) => setEmail(e.target.value)} />
+        <Input label="Password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+        <p className="-mt-2 text-right text-sm">
+          <Link href="/forgot-password" className={linkClass}>
+            Forgot password?
+          </Link>
+        </p>
+        <ErrorBox error={error} />
+        <Button type="submit" loading={busy} className="w-full">
+          Log in
+        </Button>
+      </form>
+      <div className="flex items-center gap-3 text-xs text-muted">
+        <span className="h-px flex-1 bg-line" /> or <span className="h-px flex-1 bg-line" />
+      </div>
+      <Button
+        variant="secondary"
+        className="w-full"
+        onClick={() => {
+          setError(null);
+          setByCode(true);
+        }}
+      >
+        Email me a code
       </Button>
+    </div>
+  );
+}
+
+/**
+ * Signing in with an emailed 6-digit code instead of a password: the email step, then the code step. The code is requested with
+ * /api/auth/otp/request and checked at `verifyPath`.
+ */
+function EmailCodeLogin({
+  email,
+  setEmail,
+  verifyPath,
+  product,
+  busy,
+  error,
+  run,
+  onPassword,
+}: {
+  email: string;
+  setEmail: (email: string) => void;
+  verifyPath: string;
+  product?: string;
+  busy: boolean;
+  error: ApiError | null;
+  run: (fn: () => Promise<AuthResponse | SignupPending | void>) => Promise<void>;
+  onPassword: () => void;
+}) {
+  const [sent, setSent] = useState(false);
+  const [code, setCode] = useState("");
+  const request = () => api("/api/auth/otp/request", { method: "POST", body: { email: email.trim() }, auth: false });
+
+  if (!sent) {
+    return (
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          run(async () => {
+            await request();
+            setSent(true);
+          });
+        }}
+        className="space-y-4"
+      >
+        <p className="text-sm text-slate-600">We&apos;ll email you a 6-digit code to log in without a password.</p>
+        <Input label="Email" type="email" autoComplete="email" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
+        <ErrorBox error={error} />
+        <Button type="submit" loading={busy} className="w-full" disabled={!email}>
+          Send code
+        </Button>
+        <Button variant="ghost" className="w-full" onClick={onPassword}>
+          Use password instead
+        </Button>
+      </form>
+    );
+  }
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        run(() =>
+          api<AuthResponse>(verifyPath, { method: "POST", body: { email: email.trim(), code: code.trim(), ...(product ? { product } : {}) }, auth: false }),
+        );
+      }}
+      className="space-y-4"
+    >
+      <Notice tone="success">
+        If an account exists for <strong>{email}</strong>, a code is on its way.
+      </Notice>
+      <Input
+        label="6-digit code"
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        pattern="[0-9]*"
+        maxLength={6}
+        required
+        autoFocus
+        value={code}
+        onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+        className="text-center text-lg tracking-[0.4em] tabular-nums"
+      />
+      <ErrorBox error={error} />
+      <Button type="submit" loading={busy} className="w-full" disabled={code.length !== 6}>
+        Verify and log in
+      </Button>
+      <div className="flex justify-between text-sm">
+        <button
+          type="button"
+          className="font-semibold text-lagoon-text underline-offset-2 hover:underline"
+          disabled={busy}
+          onClick={() => run(async () => void (await request()))}
+        >
+          Resend code
+        </button>
+        <button type="button" className="text-slate-600 hover:text-ink" onClick={onPassword}>
+          Use password
+        </button>
+      </div>
     </form>
   );
 }

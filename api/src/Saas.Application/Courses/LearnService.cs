@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using Saas.Application.Billing;
 using Saas.Application.Common;
+using Saas.Application.Platform;
 using Saas.Domain.Courses;
 
 namespace Saas.Application.Courses;
@@ -42,6 +43,8 @@ public sealed class LearnService(IAppDbContext db, CourseCore core, SalesGateway
             return new CheckoutResultDto(true, null, null, course.PriceMinor, discount, 0);
         }
 
+        // A demo academy takes no real money: its paid courses can't be bought (free ones and 100% coupons still enrol, above).
+        if (await db.IsDemoAsync(course.TenantId, ct)) throw new ConflictException(DemoRules.PaymentRefused, "demo_business");
         // The provider chosen in Payment settings; online payment switched off (or the provider without keys) is refused before an order exists.
         var gateway = await gateways.ForCheckoutAsync(ct);
         // A sale only counts as a marketplace sale if the course is actually in the marketplace.

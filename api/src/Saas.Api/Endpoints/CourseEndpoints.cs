@@ -26,6 +26,9 @@ public static partial class CourseEndpoints
         learnerAuth.MapPost("/signup/confirm", (ConfirmSignupRequest r, AuthService s, CancellationToken ct) => s.ConfirmSignupAsync(r, customer: true, ct))
             .Validate<ConfirmSignupRequest>().RequireRateLimiting(RateLimits.Otp);
         learnerAuth.MapPost("/login", (LoginRequest r, AuthService s, CancellationToken ct) => s.LearnerLoginAsync(r, ct)).Validate<LoginRequest>();
+        // Or an emailed code (requested with POST /api/auth/otp/request), as parents and patients sign in; accounts without a password use it.
+        learnerAuth.MapPost("/otp/verify", (OtpVerifyRequest r, AuthService s, CancellationToken ct) => s.CustomerVerifyOtpAsync(r, ct))
+            .Validate<OtpVerifyRequest>().RequireRateLimiting(RateLimits.Otp);
 
         // Studio (tutor business).
         var studio = app.MapGroup("/api").RequireAuthorization(Policies.CoursesProduct);
