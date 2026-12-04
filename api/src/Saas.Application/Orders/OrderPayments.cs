@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Saas.Application.Billing;
 using Saas.Application.Common;
+using Saas.Application.Platform;
 using Saas.Domain.Core;
 using Saas.Domain.Orders;
 
@@ -153,6 +154,8 @@ public sealed class OrderPaymentService(
         if (DeliveryToBeAgreed(order))
             throw new ConflictException("The delivery fee isn't agreed yet. Agree it with the store on WhatsApp first.", "delivery_fee_not_agreed");
         if (!await CanPayAsync(order, store, ct)) throw new ConflictException(NotSetUp, "online_payments_unavailable");
+        // A demo store shows payments as connected (a placeholder key) but takes no real money: nothing is sent to Paystack.
+        if (await db.IsDemoAsync(order.TenantId, ct)) throw new ConflictException(DemoRules.PaymentRefused, "demo_business");
 
         var reference = $"{ReferencePrefix}{order.Id:N}_{Guid.NewGuid():N}"[..(ReferencePrefix.Length + 32 + 1 + 16)];
         db.OrderPayments.Add(new OrderPayment
@@ -187,6 +190,7 @@ public sealed class OrderPaymentService(
         var payment = await db.OrderPayments.AsNoTracking().FirstOrDefaultAsync(p => p.Reference == reference && p.OrderId == orderId, ct)
             ?? throw new NotFoundException("Payment");
         if (!IsOpen(payment.Status)) return;
+        if (await db.IsDemoAsync(payment.TenantId, ct)) throw new ConflictException(DemoRules.PaymentRefused, "demo_business");
         var (charge, _, _) = await LookupAsync(ConfirmationKeys(store), reference, ct);
         if (charge is not null) await ConfirmAsync(payment.TenantId, charge, ct);
     }
@@ -233,7 +237,8 @@ public sealed class OrderPaymentService(
     public async Task<bool> HandleWebhookAsync(Guid tenantId, string rawBody, string? signature,
         Func<string, string, string?, bool> isValidSignature, Func<string, VerifiedCharge?> parse, CancellationToken ct)
     {
-        if (!await db.Tenants.AnyAsync(t => t.Id == tenantId && t.Product == Products.WhatsAppOrders, ct)) return false;
+        // A demo store's placeholder key is in the source code, so its webhook is refused as for a store without a key.
+        if (!await db.Tenants.AnyAsync(t => t.Id == tenantId && t.Product == Products.WhatsAppOrders && !t.IsDemo, ct)) return false;
         tenant.SetTenant(tenantId);
         var store = await db.Stores.AsNoTracking().OrderBy(s => s.CreatedAt).FirstOrDefaultAsync(ct);
         if (store is null) return false;
