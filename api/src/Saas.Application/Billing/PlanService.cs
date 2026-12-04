@@ -106,7 +106,7 @@ public static class CurrentSubscription
             .ThenByDescending(s => s.CurrentPeriodEnd == null).ThenByDescending(s => s.CurrentPeriodEnd).ThenByDescending(s => s.CurrentPeriodStart);
 }
 
-public sealed class PlanService(IAppDbContext db, ITenantContext tenant, TimeProvider clock, Platform.FeatureGate features, Platform.IFeatureActor actor)
+public sealed class PlanService(IAppDbContext db, ITenantContext tenant, TimeProvider clock, Platform.FeatureGate features)
 {
     /// <summary>The current tenant's current subscription (see <see cref="CurrentSubscription"/>), with its plan; null on the free plan.</summary>
     public async Task<Subscription?> GetCurrentSubscriptionAsync(CancellationToken ct = default) => await CurrentSubscriptionAsync(await ProductAsync(ct), ct);
@@ -124,14 +124,16 @@ public sealed class PlanService(IAppDbContext db, ITenantContext tenant, TimePro
     /// <summary>
     /// The plan the current tenant is on: its current subscription (what it paid for this period), or the product's free plan. Its on/off
     /// limits follow the admin console's feature switches (<see cref="Platform.FeatureGate.EffectiveLimitsAsync"/>): a feature an admin
-    /// turned on or off for the business, its user or everyone reads as included or not; numeric limits are the plan's.
+    /// turned on or off for the business or everyone reads as included or not (never per user: the limits belong to the whole business);
+    /// numeric limits are the plan's.
     /// </summary>
     public async Task<Plan> GetCurrentPlanAsync(CancellationToken ct = default)
     {
         var tenantId = tenant.TenantId ?? throw new ForbiddenException();
         var product = await ProductAsync(ct);
         var plan = await Platform.PlanLookup.CurrentAsync(db, tenantId, product, clock.GetUtcNow(), ct);
-        plan.Limits = await features.EffectiveLimitsAsync(plan, tenantId, product, actor.UserIdFor(tenantId), ct);
+        // The business's limits, the same for every caller: decided with no user (user overrides are refused on plan-switch features).
+        plan.Limits = await features.EffectiveLimitsAsync(plan, tenantId, product, userId: null, ct);
         return plan;
     }
 
