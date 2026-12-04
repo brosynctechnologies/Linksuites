@@ -23,6 +23,18 @@ public sealed class PropertySeedTests(ApiFixture api)
     }
 
     [Fact]
+    public async Task Abuja_areas_are_seeded_under_Abuja()
+    {
+        var areas = await api.WithDbAsync(async db =>
+        {
+            var abuja = await db.Locations.SingleAsync(l => l.Slug == "abuja", Ct);
+            return await db.Locations.Where(l => l.ParentId == abuja.Id && l.Kind == LocationKind.Area).Select(l => l.Slug).ToListAsync(Ct);
+        });
+        foreach (var slug in new[] { "maitama-abuja", "asokoro-abuja", "wuse-2-abuja", "garki-abuja", "jabi-abuja", "gwarinpa-abuja", "lokogoma-abuja" })
+            Assert.Contains(slug, areas);
+    }
+
+    [Fact]
     public async Task Property_plans_are_seeded()
     {
         var plans = await api.WithDbAsync(db => db.Plans.Where(p => p.Product == Products.Property && p.SortOrder < 9).OrderBy(p => p.SortOrder) /* plans other tests create use sort order 9 */.ToListAsync(Ct));

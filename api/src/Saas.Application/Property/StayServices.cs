@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using Saas.Application.Billing;
 using Saas.Application.Common;
 using Saas.Application.Payouts;
+using Saas.Application.Platform;
 using Saas.Domain.Payouts;
 using Saas.Domain.Property;
 
@@ -75,6 +76,8 @@ public sealed class StayService(IAppDbContext db, ICurrentUser user, PropertyCor
         var listing = await ShortLetAsync(r.ListingId, ct);
         if (await db.Memberships.IgnoreQueryFilters().AnyAsync(m => m.TenantId == listing.TenantId && m.UserId == me, ct))
             throw new ForbiddenException("You can't book your own listing.");
+        // A demo agency's short-lets are shown, never paid for (409 demo_business).
+        if (await db.IsDemoAsync(listing.TenantId, ct)) throw new ConflictException(DemoRules.PaymentRefused, "demo_business");
         await CheckAsync(listing, r, ct);
         // The provider chosen in Payment settings; online payment switched off (or the provider without keys) is refused before a hold exists.
         var gateway = await gateways.ForCheckoutAsync(ct);
@@ -378,9 +381,11 @@ public sealed class StayService(IAppDbContext db, ICurrentUser user, PropertyCor
                 .SetProperty(x => x.CancelledBy, by).SetProperty(x => x.RefundMinor, refund).SetProperty(x => x.RefundAttempts, attempt), ct);
         if (claimed == 0) throw new ConflictException("This stay has already been cancelled.");
         var sent = true;
+        // A demo agency's stays were never paid (their "paid" state is a record only): the refund is recorded, nothing goes to a provider.
+        var demo = await db.IsDemoAsync(stay.TenantId, ct);
         try
         {
-            if (refund > 0) sent = await gateways.RefundAsync(stay.Provider, stay.Reference, refund, attempt, ct);
+            if (refund > 0 && !demo) sent = await gateways.RefundAsync(stay.Provider, stay.Reference, refund, attempt, ct);
         }
         catch (RefundRefusedException)
         {
@@ -590,6 +595,8 @@ public sealed class HostStayService(IAppDbContext db, PropertyCore core, SalesGa
     public async Task<PayoutDto> RequestPayoutAsync(PayoutRequest r, CancellationToken ct)
     {
         var agency = await core.AgencyAsync(ct);
+        // A demo agency's earnings are records only: nothing is paid out (409 demo_business).
+        if (await db.IsDemoAsync(agency.TenantId, ct)) throw new ConflictException(DemoRules.PaymentRefused, "demo_business");
         return await payouts.RequestAsync(r.AmountMinor, agency.PayoutAccount, agency.Currency, ct);
     }
 

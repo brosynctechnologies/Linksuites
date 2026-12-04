@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Saas.Application.Billing;
 using Saas.Application.Common;
+using Saas.Application.Platform;
 using Saas.Domain.Core;
 using Saas.Domain.Property;
 
@@ -32,6 +33,7 @@ public sealed class BoostService(IAppDbContext db, ICurrentUser user, PropertyCo
     {
         var option = Options.FirstOrDefault(o => o.Code == r.Code) ?? throw BadRequestException.Field("code", "Choose a boost.");
         var listing = await db.Listings.FirstOrDefaultAsync(l => l.Id == listingId, ct) ?? throw new NotFoundException("Listing");
+        if (await db.IsDemoAsync(listing.TenantId, ct)) throw new ConflictException(DemoRules.PaymentRefused, "demo_business"); // a demo agency pays nothing
         if (listing.Status != ListingStatus.Active) throw new ConflictException("Only live listings can be boosted.");
         // The provider chosen in Payment settings; online payment switched off (or the provider without keys) is refused before a boost exists.
         var gateway = await gateways.ForCheckoutAsync(ct);

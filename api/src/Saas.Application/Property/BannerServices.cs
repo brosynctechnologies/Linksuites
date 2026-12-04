@@ -183,6 +183,8 @@ public sealed class BannerService(IAppDbContext db, ITenantContext tenant, ICurr
 
     public async Task<BannerPurchaseDto> BookAsync(BookBannerRequest r, CancellationToken ct)
     {
+        // A demo agency books nothing it would pay for (409 demo_business).
+        if (tenant.TenantId is { } current && await db.IsDemoAsync(current, ct)) throw new ConflictException(DemoRules.PaymentRefused, "demo_business");
         var slot = BannerRules.Slot(r.Slot) ?? throw BadRequestException.Field("slot", "Choose a banner slot.");
         var cityId = await CityAsync(slot, r.City, ct);
         var first = BannerRules.FirstBookable(Today);
