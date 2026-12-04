@@ -337,6 +337,8 @@ public interface IDbErrors
     bool IsExclusionViolation(Exception ex);
     /// <summary>True when a unique index rejected the change (e.g. two viewings booked for one agent at one time).</summary>
     bool IsUniqueViolation(Exception ex);
+    /// <summary>True when one of the named unique indexes (database names, e.g. <c>ix_patients_tenant_id_nin</c>) rejected the change.</summary>
+    bool IsUniqueViolationOf(Exception ex, params string[] indexNames);
     /// <summary>True when the database broke a deadlock between simultaneous writes; one of them lost a race.</summary>
     bool IsConcurrencyConflict(Exception ex);
 }
