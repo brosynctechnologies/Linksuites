@@ -3,7 +3,15 @@
 #   docker compose -f docker-compose.vps.yml up -d --build
 name: linksuite
 
+# Every service: rotated JSON logs (no full disk from chatty logs) and no privilege escalation inside the container.
+x-hardening: &hardening
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }
+  security_opt: ["no-new-privileges:true"]
+
 x-web: &web
+  <<: *hardening
   restart: unless-stopped
   depends_on: [api]
   deploy:
@@ -26,6 +34,7 @@ x-web-build-args: &web-build-args
 
 services:
   db:
+    <<: *hardening
     image: postgis/postgis:17-3.5
     restart: unless-stopped
     environment:
@@ -44,6 +53,7 @@ services:
         limits: { cpus: "1", memory: 2G }
 
   api:
+    <<: *hardening
     build: ./api
     restart: unless-stopped
     depends_on:
