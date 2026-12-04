@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 using Saas.Application.Common;
 using Saas.Domain.Common;
@@ -53,7 +54,7 @@ public sealed class DemoDataService(IServiceProvider services, AppDbContext db, 
     /// <summary>
     /// Seeds <paramref name="product"/> ("all" for every seeder) for <paramref name="ownerEmail"/>. A product whose demo businesses all
     /// finished seeding is skipped unless <paramref name="reseed"/>; one left half-done by an earlier run is removed and seeded again.
-    /// The owner's account is used as it is (made, without a password, only when missing).
+    /// The owner's account is used as it is and must already exist (400 on <c>owner</c> otherwise).
     /// </summary>
     public async Task<IReadOnlyList<DemoSeedOutcome>> SeedAsync(string ownerEmail, string product, bool reseed, TextWriter log, CancellationToken ct)
     {
@@ -97,16 +98,10 @@ public sealed class DemoDataService(IServiceProvider services, AppDbContext db, 
     {
         var email = (ownerEmail ?? "").Trim().ToLowerInvariant();
         if (!email.Contains('@')) throw BadRequestException.Field("owner", "Give the owner's email address.");
-        var existing = await db.Users.FirstOrDefaultAsync(u => u.NormalizedEmail == email.ToUpperInvariant(), ct);
-        if (existing is not null) return existing;
-        // Made only when missing: a confirmed address, no password (they sign in with an emailed code), and not a demo account, so
-        // removing demo data never deletes the owner.
-        using var scope = services.CreateScope();
-        var users = scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Identity.UserManager<AppUser>>();
-        var owner = new AppUser { FullName = "Demo Owner", Email = email, UserName = email, EmailConfirmed = true, EmailConfirmedAt = clock.GetUtcNow() };
-        var created = await users.CreateAsync(owner);
-        if (!created.Succeeded) throw new InvalidOperationException($"Could not create the owner account: {created.Errors.First().Description}");
-        return owner;
+        // Only an existing account: the demo logins are plus-addresses of its own address, so an unknown (or mistyped) address would hand
+        // them to whoever owns that mailbox. Never made here.
+        return await db.Users.FirstOrDefaultAsync(u => u.NormalizedEmail == email.ToUpperInvariant(), ct)
+            ?? throw BadRequestException.Field("owner", $"No account has the email {email}. Give the email of an existing account; the demo owner's account is never made here.");
     }
 
     /// <summary>Removes every demo business (or one product's), with all its data, and the demo-only accounts. Audited.</summary>
@@ -138,17 +133,114 @@ public sealed class DemoDataService(IServiceProvider services, AppDbContext db, 
         var ids = tenantIds.ToArray();
         // Accounts that were members of these businesses: candidates for removal once the businesses are gone.
         var touchedUsers = await db.Memberships.IgnoreQueryFilters().Where(m => ids.Contains(m.TenantId)).Select(m => m.UserId).Distinct().ToListAsync(ct);
+        // The platform audit log is evidence of what admins (and the businesses) did: kept, even for a demo business. A clinic's own
+        // record-access log belongs to the clinic and goes with it.
+        var tables = Tables(nameof(ITenantEntity.TenantId), exclude: typeof(Tenant)).Where(t => t.Type.ClrType != typeof(AuditLog)).ToList();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await EnsureNothingRealDependsAsync(tables, ids, ct);
+        var files = await StoredKeysAsync(tables, ids, ct);
         var rows = 0;
-        var tables = Tables(nameof(ITenantEntity.TenantId), exclude: typeof(Tenant));
         rows += await DeleteInOrderAsync(tables, "tenant_id", ids, ct);
         rows += await db.Database.ExecuteSqlRawAsync("DELETE FROM branch_groups WHERE head_tenant_id = ANY(@ids)", [new NpgsqlParameter("ids", ids)], ct);
         rows += await db.Database.ExecuteSqlRawAsync("DELETE FROM tenants WHERE id = ANY(@ids) AND is_demo", [new NpgsqlParameter("ids", ids)], ct);
         await tx.CommitAsync(ct);
         db.ChangeTracker.Clear();
+        await DeleteFilesAsync(files, ct);
         var accounts = await RemoveDemoAccountsAsync(touchedUsers, ct);
         var kept = await db.Users.CountAsync(u => u.IsDemo && touchedUsers.Contains(u.Id), ct);
         return (rows, accounts, kept);
+    }
+
+    /// <summary>
+    /// 409 <c>demo_in_use</c> when removing would reach a real business: a branch group headed by a demo business with a real branch in
+    /// it, or a real (or business-less) row pointing at a demo row through a foreign key that cascades. Nothing is removed then.
+    /// </summary>
+    private async Task EnsureNothingRealDependsAsync(List<(string Table, IEntityType Type)> tables, Guid[] ids, CancellationToken ct)
+    {
+        var realBranches = await (from m in db.BranchGroupMembers
+                                  join g in db.BranchGroups on m.GroupId equals g.Id
+                                  join t in db.Tenants.IgnoreQueryFilters() on m.TenantId equals t.Id
+                                  where ids.Contains(g.HeadTenantId) && !t.IsDemo
+                                  select t.Name).Distinct().ToListAsync(ct);
+        if (realBranches.Count > 0)
+            throw new ConflictException($"A demo business heads a branch group with real businesses in it ({string.Join(", ", realBranches)}). " +
+                "Take them out of the group first; removing demo data never touches a real business.", "demo_in_use");
+
+        // Which rows go: every row of the tenant tables with a demo tenant_id, the demo tenants and the branch groups they head.
+        var principals = tables.ToDictionary(t => t.Table, _ => "tenant_id", StringComparer.Ordinal);
+        principals["tenants"] = "id";
+        principals["branch_groups"] = "head_tenant_id";
+        var found = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var e in db.Model.GetEntityTypes())
+        {
+            if (e.IsOwned() || e.GetTableName() is not { } table || e.GetViewName() is not null || !HasColumn(table, "tenant_id")) continue;
+            var store = StoreObjectIdentifier.Table(table, e.GetSchema());
+            foreach (var fk in e.GetForeignKeys())
+            {
+                if (fk.DeleteBehavior != DeleteBehavior.Cascade || fk.PrincipalEntityType.GetTableName() is not { } parent
+                    || !principals.TryGetValue(parent, out var owner)) continue;
+                var parentStore = StoreObjectIdentifier.Table(parent, fk.PrincipalEntityType.GetSchema());
+                var cols = fk.Properties.Select(p => p.GetColumnName(store)).ToList();
+                var keys = fk.PrincipalKey.Properties.Select(p => p.GetColumnName(parentStore)).ToList();
+                if (cols.Any(c => c is null) || keys.Any(k => k is null) || cols is ["tenant_id"]) continue; // its own tenant: a demo row
+                if (!seen.Add($"{table}:{string.Join(",", cols)}->{parent}")) continue;
+                var on = string.Join(" AND ", cols.Zip(keys, (c, k) => $"d.\"{c}\" = p.\"{k}\""));
+#pragma warning disable EF1002 // table and column names come from the model, never from input
+                var count = await db.Database.SqlQueryRaw<int>(
+                    $"SELECT count(*)::int AS \"Value\" FROM \"{table}\" d JOIN \"{parent}\" p ON {on} WHERE p.\"{owner}\" = ANY(@ids) AND (d.tenant_id IS NULL OR NOT d.tenant_id = ANY(@ids))",
+                    new NpgsqlParameter("ids", ids)).SingleAsync(ct);
+#pragma warning restore EF1002
+                if (count > 0) found.Add($"{table} ({count} pointing at {parent})");
+            }
+        }
+        if (found.Count > 0)
+            throw new ConflictException($"Rows of real businesses point at demo data and would be deleted with it: {string.Join(", ", found)}. " +
+                "Remove or detach them first; removing demo data never touches a real business.", "demo_in_use");
+    }
+
+    /// <summary>Property names that hold a storage key (a file in <see cref="IFileStorage"/>) on a business's rows.</summary>
+    private static readonly HashSet<string> StorageKeyProperties =
+    [
+        "LogoKey", "SignatureKey", "StampKey", "PhotoKey", "FileKey", "ResultFileKey", "AttachmentKey", "StorageKey", "ReceiptKey",
+        "BrochureKey", "OriginalKey", "SourceKey", "PlaybackKey",
+    ];
+
+    /// <summary>The storage keys of the demo businesses' files: <c>stored_files</c> and the key columns of their rows (logos, signatures, ...).</summary>
+    private async Task<List<string>> StoredKeysAsync(List<(string Table, IEntityType Type)> tables, Guid[] ids, CancellationToken ct)
+    {
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (table, type) in tables)
+        {
+            var store = StoreObjectIdentifier.Table(table, type.GetSchema());
+            var cols = type.GetProperties().Where(p => p.ClrType == typeof(string) && (StorageKeyProperties.Contains(p.Name) || (type.ClrType == typeof(StoredFile) && p.Name == nameof(StoredFile.Key))))
+                .Select(p => p.GetColumnName(store)).OfType<string>().Distinct();
+            foreach (var col in cols)
+            {
+#pragma warning disable EF1002 // table and column names come from the model, never from input
+                keys.UnionWith(await db.Database.SqlQueryRaw<string>($"SELECT DISTINCT \"{col}\" AS \"Value\" FROM \"{table}\" WHERE tenant_id = ANY(@ids) AND \"{col}\" IS NOT NULL AND \"{col}\" <> ''",
+                    new NpgsqlParameter("ids", ids)).ToListAsync(ct));
+#pragma warning restore EF1002
+            }
+        }
+        return keys.ToList();
+    }
+
+    /// <summary>After the commit: deletes the files, best effort (a failure is logged and the rest go on).</summary>
+    private async Task DeleteFilesAsync(List<string> keys, CancellationToken ct)
+    {
+        if (keys.Count == 0) return;
+        var storage = services.GetService<IFileStorage>();
+        var logger = services.GetService<ILogger<DemoDataService>>();
+        if (storage is null) return;
+        foreach (var key in keys)
+        {
+            try { await storage.DeleteAsync(key, ct); }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger?.LogWarning(ex, "Demo removal: could not delete stored file {Key}", key);
+            }
+        }
     }
 
     /// <summary>
