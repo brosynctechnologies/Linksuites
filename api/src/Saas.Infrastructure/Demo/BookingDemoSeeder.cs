@@ -281,7 +281,7 @@ public sealed class BookingDemoSeeder : IDemoSeeder
                 {
                     var periods = staff[s].Schedule.Where(i => i.Weekday == (int)day.DayOfWeek).ToList();
                     if (periods.Count == 0) continue;
-                    var count = day.DayOfWeek == DayOfWeek.Saturday ? kit.Between(1, 3) : kit.Between(0, 2);
+                    var count = day.DayOfWeek == DayOfWeek.Saturday ? kit.Between(1, 3) : kit.Between(0, 2) + (kit.Chance(0.35) ? 1 : 0);
                     if (day > Today && kit.Chance(0.3)) count = Math.Max(0, count - 1);
                     var spans = new List<(DateTimeOffset From, DateTimeOffset To)>(timeOff.Where(t => t.StaffId == staff[s].Id).Select(t => (t.StartsAt, t.EndsAt)));
                     for (var n = 0; n < count; n++)

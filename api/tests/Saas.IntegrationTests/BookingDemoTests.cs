@@ -168,7 +168,7 @@ public sealed class BookingDemoTests(ApiFixture api, ITestOutputHelper output)
             Assert.Equal(0, page.GetProperty("services")[0].GetProperty("depositMinor").GetInt64());
 
             // Public booking still works, unpaid and confirmed, with no checkout.
-            var response = await Book(anon, slug, serviceId, slots[3], "08034440002");
+            var response = await Book(anon, slug, serviceId, slots[^1], "08034440002");
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             var booked = await Json(response);
             Assert.Equal("Confirmed", booked.GetProperty("booking").GetProperty("status").GetString());
