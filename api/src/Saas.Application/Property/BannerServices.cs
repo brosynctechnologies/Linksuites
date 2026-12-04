@@ -79,7 +79,7 @@ public static class BannerRules
 /// <summary>Agencies book, pay for and track banners; the public pages fetch live ones and count impressions and clicks.</summary>
 public sealed class BannerService(IAppDbContext db, ITenantContext tenant, ICurrentUser user, PropertyCore core, SalesGateways gateways,
     LocationTree locations, IFileStorage storage, NotificationQueue notifications, Auth.PlatformOptions platform, ILogger<BannerService> logger,
-    IMemoryCache cache)
+    IMemoryCache cache, DemoVisibility demo)
 {
     private DateOnly Today => StayService.Today(core.Now);
 
@@ -441,13 +441,15 @@ public sealed class BannerService(IAppDbContext db, ITenantContext tenant, ICurr
         if (page is "search" or "city" && cityId is not null) codes.Add(("city-top", cityId));
         var today = Today;
         var ads = new List<AdDto>();
+        // A demo agency's banner (the seeder makes none live, and a demo agency can't pay for one) never shows to the public.
+        var hidden = codes.Count == 0 ? null : await demo.HiddenTenantsAsync(ct);
         foreach (var (code, city) in codes)
         {
             var slot = BannerRules.Slot(code)!;
             var row = await (from b in db.BannerBookings.IgnoreQueryFilters().AsNoTracking()
                              join a in db.AgencyProfiles.IgnoreQueryFilters() on b.TenantId equals a.TenantId
                              where b.SlotCode == code && b.CityId == city && b.Status == BannerStatus.Approved && b.StartsOn <= today && b.EndsOn > today
-                                   && db.Tenants.Any(t => t.Id == b.TenantId && t.Status == TenantStatus.Active)
+                                   && db.Tenants.Any(t => t.Id == b.TenantId && t.Status == TenantStatus.Active) && !hidden!.Contains(b.TenantId)
                              orderby EF.Functions.Random()
                              select new { b.Id, b.ImageUrl, b.LinkUrl, b.AltText, a.Name }).FirstOrDefaultAsync(ct);
             if (row is not null) ads.Add(new AdDto(row.Id, code, slot.Width, slot.Height, row.ImageUrl, row.LinkUrl, row.AltText, row.Name));

@@ -80,7 +80,7 @@ public sealed class LeadService(IAppDbContext db, ICurrentUser user, PropertyCor
             var account = await partners.AccountDetailsAsync(user.UserId!.Value, ct);
             await partners.ConsentAsync(user.UserId!.Value, offers, ConsentSource.Enquiry, enquiry.Id,
                 new SharedDetailsDto(account.Name, account.Phone, account.Email, listing.Title, core.ListingUrl(agencySlug, listing.Slug),
-                    await AreaNameAsync(listing.LocationId, ct), price), listing.Id, ct);
+                    await AreaNameAsync(listing.LocationId, ct), price), listing.Id, listing.TenantId, ct);
         }
         await db.SaveChangesAsync(ct);
         await db.AddListingStatAsync(listing.TenantId, listing.Id, StayService.Today(clock.GetUtcNow()), "enquiries", ct); // Lagos day
@@ -113,7 +113,7 @@ public sealed class LeadService(IAppDbContext db, ICurrentUser user, PropertyCor
             var account = await partners.AccountDetailsAsync(user.UserId!.Value, ct);
             await partners.ConsentAsync(user.UserId!.Value, offers, ConsentSource.Enquiry, enquiry.Id,
                 new SharedDetailsDto(account.Name, account.Phone, account.Email, project.Name, core.ProjectUrl(agencySlug, project.Slug),
-                    await AreaNameAsync(project.LocationId, ct), null), null, ct);
+                    await AreaNameAsync(project.LocationId, ct), null), null, project.TenantId, ct);
         }
         await db.SaveChangesAsync(ct);
     }

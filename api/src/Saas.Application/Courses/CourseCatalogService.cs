@@ -1,25 +1,31 @@
 using Microsoft.EntityFrameworkCore;
 using Saas.Application.Billing;
 using Saas.Application.Common;
+using Saas.Application.Platform;
 using Saas.Domain.Core;
 using Saas.Domain.Courses;
 
 namespace Saas.Application.Courses;
 
 /// <summary>What anyone can see: the marketplace, academy pages, course pages, previews and certificate checks.</summary>
-public sealed class CourseCatalogService(IAppDbContext db, CourseCore core, PlanService plans, ICurrentUser user, ICertificateRenderer certificates)
+public sealed class CourseCatalogService(IAppDbContext db, CourseCore core, PlanService plans, ICurrentUser user, ICertificateRenderer certificates,
+    DemoVisibility demo)
 {
     public async Task<IReadOnlyList<CategoryDto>> CategoriesAsync(CancellationToken ct) =>
         await db.CourseCategories.AsNoTracking().OrderBy(c => c.Position).ThenBy(c => c.Name)
             .Select(c => new CategoryDto(c.Id, c.Name, c.Slug, c.ParentId)).ToListAsync(ct);
 
-    /// <summary>The marketplace: published courses that their tutor listed and an admin approved.</summary>
+    /// <summary>
+    /// The marketplace (and the home page's rows and the sitemap): published courses that their tutor listed and an admin approved. Without
+    /// the demo academies the caller may not see (<see cref="DemoVisibility"/>); a demo academy's own pages still open.
+    /// </summary>
     public async Task<Paged<CourseCardDto>> SearchAsync(string? q, string? category, CourseLevel? level, string? price, string? sort,
         int page, int pageSize, CancellationToken ct)
     {
         page = Math.Max(1, page);
         pageSize = Math.Clamp(pageSize, 1, 60);
-        var query = Live().Where(c => c.ListOnMarketplace && c.MarketplaceStatus == MarketplaceStatus.Approved);
+        var hidden = await demo.HiddenTenantsAsync(ct);
+        var query = Live().Where(c => c.ListOnMarketplace && c.MarketplaceStatus == MarketplaceStatus.Approved && !hidden.Contains(c.TenantId));
         if (!string.IsNullOrWhiteSpace(q))
         {
             var term = q.Trim().ToLower();

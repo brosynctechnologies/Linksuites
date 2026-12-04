@@ -51,7 +51,7 @@ public sealed class SeekerService(IAppDbContext db, ICurrentUser user, LocationT
     {
         var me = Me;
         var ids = await db.SavedListings.Where(s => s.UserId == me).OrderByDescending(s => s.CreatedAt).Select(s => s.ListingId).Take(200).ToListAsync(ct);
-        return await search.CardsForAsync(ids, ct);
+        return await search.CardsForAsync(ids, ct, listed: false); // the seeker's own saved listings, demo or not
     }
 
     public async Task<IReadOnlyList<SavedSearchDto>> SearchesAsync(CancellationToken ct)
@@ -81,7 +81,7 @@ public sealed class SeekerService(IAppDbContext db, ICurrentUser user, LocationT
         {
             var account = await partners.AccountDetailsAsync(me, ct); // the phone only when confirmed
             await partners.ConsentAsync(me, offers, ConsentSource.SavedSearch, saved.Id,
-                new SharedDetailsDto(account.Name, account.Phone, account.Email, null, null, await AreaAsync(filter, ct), Budget(filter)), null, ct);
+                new SharedDetailsDto(account.Name, account.Phone, account.Email, null, null, await AreaAsync(filter, ct), Budget(filter)), null, null, ct);
         }
         await db.SaveChangesAsync(ct);
         return ToDto(saved);
@@ -159,6 +159,9 @@ public sealed class SearchAlerts(IAppDbContext db, LocationTree locations, Notif
         var matched = new List<SavedSearch>();
         foreach (var s in searches)
             if (await MatchesAsync(s, input, ct)) matched.Add(s);
+        // A demo agency's listing alerts only those who may see it in search (Platform.DemoVisibility).
+        var viewers = await Platform.DemoVisibility.ViewersAsync(db, matched.Select(s => s.UserId).ToList(), ct);
+        matched.RemoveAll(s => !viewers.Sees(s.UserId, l.TenantId));
         var userIds = matched.Select(s => s.UserId).Distinct().ToList();
         var emails = await db.Users.Where(u => userIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.Email, ct);
         foreach (var s in matched.DistinctBy(s => s.UserId))
