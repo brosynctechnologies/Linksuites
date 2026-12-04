@@ -52,7 +52,21 @@ export const FEATURE_PAGES: Record<string, string> = {
   "/student/exams": "school.exams",
   "/student/announcements": "school.announcements",
   "/student/attendance": "school.attendance",
+  "/parent/results": "school.results",
+  "/parent/attendance": "school.attendance",
+  "/parent/fees": "school.fees",
+  "/parent/announcements": "school.announcements",
+  "/parent/messages": "school.messages",
+  "/parent/timetable": "school.timetable",
+  "/parent/exams": "school.exams",
+  "/parent/assignments": "school.homework",
+  "/parent/library": "school.library",
+  "/parent/transport": "school.transport",
+  "/parent/hostel": "school.hostel",
 };
+
+/** The parent app as a whole: off for a child's school closes that child's pages. */
+export const PARENT_PORTAL_FEATURE = "school.parent_portal";
 
 /** The feature a page or nav link belongs to: the longest page prefix that matches, if any. */
 export function featureFor(path: string | null | undefined): string | undefined {
@@ -64,8 +78,16 @@ export function featureFor(path: string | null | undefined): string | undefined 
   return best ? FEATURE_PAGES[best] : undefined;
 }
 
-export function useFeatures(enabled = true): { isOff: (key: string | undefined) => boolean; isUpgrade: (key: string | undefined) => boolean; loaded: boolean } {
-  const { data } = useApi<MyFeatures>(enabled ? "/api/me/features" : null);
+/**
+ * `business`: for a parent (no school in the token), the tenant id of the child's school being looked at; the API answers only for a
+ * school the account is linked to, with the parent's own overrides applied.
+ */
+export function useFeatures(
+  enabled = true,
+  business?: string,
+): { isOff: (key: string | undefined) => boolean; isUpgrade: (key: string | undefined) => boolean; loaded: boolean } {
+  const path = business ? `/api/me/features?business=${encodeURIComponent(business)}` : "/api/me/features";
+  const { data } = useApi<MyFeatures>(enabled ? path : null);
   const off = data?.off ?? [];
   const upgrade = data?.upgrade ?? [];
   return {

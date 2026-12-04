@@ -517,9 +517,22 @@ An explicit decision (a mode other than Default, or an override) also rewrites t
 `PlanService.GetCurrentPlanAsync`, so the services' existing checks (`HasFeatureAsync`), background jobs (reminders) and public pages
 (storefront payments, booking deposits) follow it, and `GET /api/billing` shows the plan as the business has it. **Numeric limits are
 never rewritten**: a feature on by rule is still limited by `team_seats`, `projects`, `beds`, ... (a limit of 0 still means none).
-Routes nobody signed in to a business reaches (public pages, the parent and patient portals, class devices) aren't gated by the
-middleware; for features with a plan switch they follow it through the services. Rules and plans are cached per server for 30 seconds;
-a save drops this server's cache at once.
+**Portals without a business in the token** follow the switches too, decided for the school or clinic each request is for. Their access
+services find it first (`ParentAccess.RequireChildAsync`: the child's school; `PatientPortalAccess.RequirePatientAsync`: the patient's
+clinic; `ClassDeviceService`: the device's school, also when registering a device), after the link and suspension checks (so an unlinked
+id is still 404), then `PortalFeatureGate` applies the route's catalogue features plus the portal's own feature, with the same 403/402
+answers:
+- parent app (`/api/parent/...`): `school.parent_portal` ("Parent app": off closes every child route of that school; the children list
+  and the parent's own profile stay), plus e.g. `school.results`, `school.attendance`, `school.timetable`, `school.exams`, `school.fees`,
+  `school.homework`, `school.homework_submissions`, `school.messages`, `school.announcements`, `school.library`, `school.transport`,
+  `school.hostel` on their child routes. The parent's own user overrides apply.
+- patient portal (`/api/care-portal/patients/{id}/...`, `/api/care-portal/payments/...`): `care.portal` (off closes the clinic's portal;
+  the patient list stays), plus `care.appointments`, `care.billing`, `care.lab` (results), `care.maternity` (antenatal),
+  `care.telemedicine` (video join). The portal account's user overrides apply.
+- class device (`/api/class-device/...`, no account): `school.class_devices`, plus `school.play` on the Play routes; `/me` answers
+  `playEnabled: false` while Play is off for the school. No user overrides (a device has no user).
+Public pages aren't gated; features with a plan switch follow it through the services. Rules and plans are cached per server for 30
+seconds; a save drops this server's cache at once.
 
 | Method | Path | Role | Notes |
 |---|---|---|---|
@@ -528,7 +541,7 @@ a save drops this server's cache at once.
 | PUT | `/api/platform/features/{key}` `{ mode, planIds?, businessesOn?, businessesOff?, usersOn?, usersOff?, note? }` | SuperAdmin | `FeatureAdminDto`. The lists replace the current ones. 400: no mode, `Plans` without plans or with another product's plan, an unknown or other-product business, an unknown user, an id in both lists of a pair, a note over 300. Default with no overrides and no note deletes the row. Audit `feature.update` (entity `FeatureRule`) with before and after. |
 | GET | `/api/platform/features/effective?businessId&userId` | Support | `EffectiveFeaturesDto`: every feature of the business's product (and `platform`), decided for the business and, when given, the user, with the reason. `userId` alone works for a user in exactly one business. |
 | GET | `/api/platform/features/catalogue` | Support, Finance | `CatalogueProductDto[]`: per product, every plan limit key (label, kind, unit, whether -1 = unlimited) and every feature with its current mode. The plan editor reads it. |
-| GET | `/api/me/features` | any signed-in user (support view, student account too) | `{ product, on: string[], off: string[], upgrade: string[] }` for the current business (a student: its school); all empty without one. |
+| GET | `/api/me/features` | any signed-in user (support view, student account too) | `{ product, on: string[], off: string[], upgrade: string[] }` for the current business (a student: its school); all empty without one. A parent or portal account passes `?business={tenantId}` (the child's school or the patient's clinic it is looking at): answered with its own overrides when the account is linked to that business (a guardian of a child there, an active patient link, or a student of it), else all empty. The parent app and the patient portal hide switched-off pages with it. |
 
 ```ts
 FeatureAdminDto { key, product, name, description, routes: string[], pages: string[], gateKey: string | null, countKey: string | null,

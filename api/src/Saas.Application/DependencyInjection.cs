@@ -288,6 +288,9 @@ public static class DependencyInjection
         services.AddSingleton<Platform.FeatureControlCache>();
         services.AddScoped<Platform.FeatureGate>();
         services.AddScoped<Platform.IFeatureActor, Platform.NoFeatureActor>();
+        // The portals without a business in the token (parents, portal patients, class devices): the access services check here.
+        services.AddScoped<Platform.IRouteFeatures, Platform.NoRouteFeatures>();
+        services.AddScoped<Platform.PortalFeatureGate>();
         services.AddScoped<Platform.MyFeaturesService>();
         services.AddScoped<Platform.PlatformFeaturesService>();
         services.AddScoped<Platform.PlatformOverviewService>();

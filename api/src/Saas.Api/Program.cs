@@ -25,6 +25,7 @@ builder.Services.AddInfrastructure(builder.Configuration, builder.Environment.Co
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
 builder.Services.AddScoped<Saas.Application.Platform.IFeatureActor, HttpFeatureActor>();
+builder.Services.AddScoped<Saas.Application.Platform.IRouteFeatures, HttpRouteFeatures>();
 
 builder.Services.ConfigureHttpJsonOptions(o =>
 {

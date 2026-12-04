@@ -22,8 +22,11 @@ public sealed record PortalPatientRef(
 /// </list>
 /// Reading the record or the bills writes <see cref="RecordAccess"/> marked as a portal read (final review C1, <see cref="RecordGuard.LogPortalReadAsync"/>).
 /// </summary>
-public sealed class PatientPortalAccess(IAppDbContext db, ITenantContext tenant, ICurrentUser user, CarePortalGate gate)
+public sealed class PatientPortalAccess(IAppDbContext db, ITenantContext tenant, ICurrentUser user, CarePortalGate gate, Platform.PortalFeatureGate features)
 {
+    /// <summary>The patient portal as a whole (feature switches): off for a clinic closes every patient route of that clinic.</summary>
+    public const string PortalFeature = "care.portal";
+
     public const string SignInFirst = "Sign in to your patient portal account first.";
     public const string CustomerOnly = "Sign in to your patient portal account to use the patient portal.";
     public const string OnePatientAtATime = "Open one patient at a time.";
@@ -83,6 +86,8 @@ public sealed class PatientPortalAccess(IAppDbContext db, ITenantContext tenant,
         // the second under the first clinic's filter.
         if (tenant.TenantId is { } current && current != row.Patient.TenantId) throw new ForbiddenException(OnePatientAtATime);
         if (tenant.TenantId != row.Patient.TenantId) tenant.SetTenant(row.Patient.TenantId);
+        // Feature switches of the clinic (and this account's own overrides): the portal, and the features of this route.
+        await features.EnsureAsync(row.Patient.TenantId, PortalFeature, userId, ct);
         return ToRef(row);
     }
 
