@@ -166,7 +166,7 @@ public sealed class DemoDataService(IServiceProvider services, AppDbContext db, 
         {
             if (!HasColumn(table, "user_id")) continue;
 #pragma warning disable EF1002 // table names come from the model, never from input
-            var found = await db.Database.SqlQueryRaw<Guid>($"SELECT DISTINCT user_id AS \"Value\" FROM \"{table}\" WHERE user_id = ANY(@ids) AND tenant_id IS NOT NULL",
+            var found = await db.Database.SqlQueryRaw<Guid>($"SELECT DISTINCT user_id AS \"Value\" FROM \"{table}\" WHERE user_id = ANY(@ids) AND tenant_id IS NOT NULL AND tenant_id <> '00000000-0000-0000-0000-000000000000'",
                 new NpgsqlParameter("ids", candidateIds)).ToListAsync(ct);
 #pragma warning restore EF1002
             referenced.UnionWith(found);
@@ -177,8 +177,10 @@ public sealed class DemoDataService(IServiceProvider services, AppDbContext db, 
         var doomedIds = doomed.Select(c => c.Id).ToArray();
         var emails = doomed.Where(c => c.Email != null).Select(c => c.Email!.ToLowerInvariant()).ToArray();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        // The account's own rows outside any business (sessions, tokens, notifications, push subscriptions), then the account.
-        var own = Tables("UserId", exclude: typeof(AppUser)).Where(t => !HasColumn(t.Table, "tenant_id") || IsNullableTenant(t.Table)).ToList();
+        // The account's own rows outside any business (sessions, tokens, notifications, push subscriptions), then the account. A customer
+        // session's refresh token (a learner, parent or patient signed in with no business) carries the empty tenant id: it is the
+        // account's own row too, so it doesn't keep the account (above) and goes with it. A doomed account has no other business rows.
+        var own = Tables("UserId", exclude: typeof(AppUser)).Where(t => !HasColumn(t.Table, "tenant_id") || IsNullableTenant(t.Table) || t.Table == "refresh_tokens").ToList();
         await DeleteInOrderAsync(own, "user_id", doomedIds, ct);
         await db.Database.ExecuteSqlRawAsync("DELETE FROM otp_codes WHERE lower(target) = ANY(@emails)", [new NpgsqlParameter("emails", emails)], ct);
         var deleted = await db.Database.ExecuteSqlRawAsync("DELETE FROM users WHERE id = ANY(@ids) AND is_demo", [new NpgsqlParameter("ids", doomedIds)], ct);

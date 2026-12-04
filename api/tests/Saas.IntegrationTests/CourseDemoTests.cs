@@ -32,6 +32,9 @@ public sealed class CourseDemoTests(ApiFixture api, ITestOutputHelper output)
         // A real academy of the same product, which removal must leave alone.
         var (_, realTenant) = await new CourseFlowTests(api).TutorAsync("RealDemoCheck");
 
+        // The other test of this class may have seeded already: start from nothing.
+        Assert.Equal(0, (await DemoTestKit.CliAsync(api, "remove", "--yes", "--product", "courses")).Code);
+
         var watch = Stopwatch.StartNew();
         var seeded = await DemoTestKit.SeedAsync(api, "courses");
         output.WriteLine($"courses seed: {watch.Elapsed.TotalSeconds:0.0}s; " + string.Join(", ", seeded.Counts.Select(c => $"{c.Value} {c.Key}")));
