@@ -154,17 +154,10 @@ if (!string.Equals(storage.Provider, "R2", StringComparison.OrdinalIgnoreCase))
 {
     var uploads = Path.Combine(app.Environment.ContentRootPath, storage.LocalPath);
     Directory.CreateDirectory(uploads);
-    // Verification documents live under uploads/private and are only read through the admin API.
-    app.Use(async (context, next) =>
-    {
-        if (context.Request.Path.StartsWithSegments("/uploads/private", StringComparison.OrdinalIgnoreCase))
-        {
-            context.Response.StatusCode = StatusCodes.Status404NotFound;
-            return;
-        }
-        await next();
-    });
-    app.UseStaticFiles(new StaticFileOptions { FileProvider = new PhysicalFileProvider(uploads), RequestPath = "/uploads" });
+    // Private files (verification documents, results, pupils' files, course media) live under uploads/private and are only read through
+    // the API's signed links: the file provider refuses that folder outright, and odd path spellings are refused before it.
+    app.UseMiddleware<UploadsPathGuardMiddleware>();
+    app.UseStaticFiles(new StaticFileOptions { FileProvider = new PublicUploadsFileProvider(uploads), RequestPath = "/uploads" });
 }
 
 app.UseCors();
