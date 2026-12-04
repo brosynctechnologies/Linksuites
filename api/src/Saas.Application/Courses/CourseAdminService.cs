@@ -10,18 +10,21 @@ namespace Saas.Application.Courses;
 /// <summary>For the people who run the platform: marketplace review, categories and an overview (payouts: PayoutAdminService). Works across tenants.</summary>
 public sealed class CourseAdminService(IAppDbContext db, CourseCore core, NotificationQueue notifications)
 {
+    /// <summary>The platform's course figures. Demo academies (Tenant.IsDemo) are left out; their courses still wait in the review queue.</summary>
     public async Task<AdminOverviewDto> OverviewAsync(CancellationToken ct)
     {
         var monthStart = new DateTimeOffset(core.Now.Year, core.Now.Month, 1, 0, 0, 0, TimeSpan.Zero);
-        var earnings = await db.Earnings.IgnoreQueryFilters().Where(e => e.Source == EarningSource.CourseOrder && !e.Reversed && e.CreatedAt >= monthStart)
+        var demo = db.Tenants.Where(t => t.IsDemo).Select(t => t.Id);
+        var earnings = await db.Earnings.IgnoreQueryFilters()
+            .Where(e => e.Source == EarningSource.CourseOrder && !e.Reversed && e.CreatedAt >= monthStart && !demo.Contains(e.TenantId))
             .Select(e => new { e.GrossMinor, e.FeeMinor }).ToListAsync(ct);
         return new AdminOverviewDto(
-            await db.Academies.IgnoreQueryFilters().CountAsync(ct),
-            await db.Courses.IgnoreQueryFilters().CountAsync(c => c.Status == CourseStatus.Published, ct),
-            await db.Enrollments.IgnoreQueryFilters().Select(e => e.UserId).Distinct().CountAsync(ct),
+            await db.Academies.IgnoreQueryFilters().CountAsync(a => !demo.Contains(a.TenantId), ct),
+            await db.Courses.IgnoreQueryFilters().CountAsync(c => c.Status == CourseStatus.Published && !demo.Contains(c.TenantId), ct),
+            await db.Enrollments.IgnoreQueryFilters().Where(e => !demo.Contains(e.TenantId)).Select(e => e.UserId).Distinct().CountAsync(ct),
             earnings.Sum(e => e.GrossMinor), earnings.Sum(e => e.FeeMinor),
             await db.Courses.IgnoreQueryFilters().CountAsync(c => c.MarketplaceStatus == MarketplaceStatus.InReview, ct),
-            await db.Payouts.IgnoreQueryFilters().CountAsync(p => p.Status == PayoutStatus.Requested, ct));
+            await db.Payouts.IgnoreQueryFilters().CountAsync(p => p.Status == PayoutStatus.Requested && !demo.Contains(p.TenantId), ct));
     }
 
     public async Task<IReadOnlyList<CourseReviewItemDto>> ReviewQueueAsync(CancellationToken ct)

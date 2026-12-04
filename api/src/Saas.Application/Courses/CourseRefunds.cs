@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Saas.Application.Billing;
 using Saas.Application.Common;
 using Saas.Application.Payouts;
+using Saas.Application.Platform;
 using Saas.Domain.Courses;
 using Saas.Domain.Payouts;
 
@@ -29,6 +30,8 @@ public sealed class CourseRefunds(IAppDbContext db, CourseCore core, SalesGatewa
     /// <summary>Refunds <paramref name="order"/> (tracked, its business's tenant in use). True when the refund is pending.</summary>
     public async Task<bool> RefundAsync(CourseOrder order, bool byPlatform, CancellationToken ct)
     {
+        // A demo academy's "paid" orders are records only (no money was taken): there is nothing to send back.
+        if (await db.IsDemoAsync(order.TenantId, ct)) throw new ConflictException(DemoRules.PaymentRefused, "demo_business");
         var earning = await db.Earnings.AsNoTracking().FirstOrDefaultAsync(e => e.Source == EarningSource.CourseOrder && e.SourceId == order.Id, ct);
         var settled = earning?.SettledByProvider == true;
         if (settled && !byPlatform) throw new ConflictException(Clawbacks.SellerRefusal);

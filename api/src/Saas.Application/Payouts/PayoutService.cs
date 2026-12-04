@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Saas.Application.Billing;
 using Saas.Application.Common;
+using Saas.Application.Platform;
 using Saas.Domain.Core;
 using Saas.Domain.Payouts;
 
@@ -66,6 +67,8 @@ public sealed class PayoutService(IAppDbContext db, ITenantContext tenant, ICurr
     /// <summary>Requests a payout of available money to <paramref name="account"/> (the business's saved bank account).</summary>
     public async Task<PayoutDto> RequestAsync(long amountMinor, PayoutAccount? account, string currency, CancellationToken ct)
     {
+        // A demo business's earnings are records only: it never asks for a payout.
+        if (await db.IsDemoAsync(tenant.TenantId ?? throw new ForbiddenException(), ct)) throw new ConflictException(DemoRules.PaymentRefused, "demo_business");
         if (account is null) throw new ConflictException("Add the bank account to pay out to first.");
         if (amountMinor < LedgerRules.MinimumPayoutMinor)
             throw BadRequestException.Field("amountMinor", $"The minimum payout is {Money.Format(LedgerRules.MinimumPayoutMinor, currency)}.");
@@ -221,7 +224,8 @@ public sealed class PayoutAdminService(IAppDbContext db, ITenantContext tenant, 
 
     public async Task<IReadOnlyList<PayoutDto>> ListAsync(PayoutStatus? status, CancellationToken ct)
     {
-        var query = db.Payouts.IgnoreQueryFilters().AsNoTracking();
+        // A demo business's payouts are records only: not in Finance's queue.
+        var query = db.Payouts.IgnoreQueryFilters().AsNoTracking().Where(p => !db.Tenants.Any(t => t.Id == p.TenantId && t.IsDemo));
         if (status is { } s) query = query.Where(p => p.Status == s);
         var payouts = await query.OrderBy(p => p.CreatedAt).Take(500).ToListAsync(ct);
         var tenantIds = payouts.Select(p => p.TenantId).Distinct().ToList();
@@ -264,6 +268,7 @@ public sealed class PayoutAdminService(IAppDbContext db, ITenantContext tenant, 
     /// </summary>
     public async Task<PayoutDto> SendAsync(Guid id, CancellationToken ct)
     {
+        if (await IsDemoPayoutAsync(id, ct)) throw new ConflictException(DemoRules.PaymentRefused, "demo_business");
         if (!options.AutomaticTransfers)
             throw new ConflictException("Automatic transfers are off. Send the money by bank transfer, then mark the payout paid.");
         if (!provider.IsConfigured) throw new ServiceUnavailableException("Paystack isn't set up on the platform, so transfers can't be sent.");
@@ -333,7 +338,8 @@ public sealed class PayoutAdminService(IAppDbContext db, ITenantContext tenant, 
         if (!provider.IsConfigured) return 0;
         var due = now - options.RecheckAfter;
         var ids = await db.Payouts.IgnoreQueryFilters().AsNoTracking()
-            .Where(p => p.Status == PayoutStatus.Processing && p.TransferReference != null && p.TransferSentAt <= due)
+            .Where(p => p.Status == PayoutStatus.Processing && p.TransferReference != null && p.TransferSentAt <= due
+                && !db.Tenants.Any(t => t.Id == p.TenantId && t.IsDemo)) // a demo business's payouts are never sent or checked
             .OrderBy(p => p.TransferSentAt).Take(100).Select(p => p.Id).ToListAsync(ct);
         var settled = 0;
         foreach (var id in ids)
@@ -360,7 +366,7 @@ public sealed class PayoutAdminService(IAppDbContext db, ITenantContext tenant, 
     public async Task<bool> RecheckTransferAsync(Guid id, CancellationToken ct)
     {
         var p = await db.Payouts.IgnoreQueryFilters().AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.Status == PayoutStatus.Processing, ct);
-        if (p?.TransferReference is not { } reference) return false;
+        if (p?.TransferReference is not { } reference || await db.IsDemoAsync(p.TenantId, ct)) return false;
         var outcome = await provider.VerifyTransferAsync(reference, ct);
         if (outcome.State == TransferState.NotFound)
         {
@@ -463,6 +469,9 @@ public sealed class PayoutAdminService(IAppDbContext db, ITenantContext tenant, 
                 break;
         }
     }
+
+    private Task<bool> IsDemoPayoutAsync(Guid id, CancellationToken ct) =>
+        db.Payouts.IgnoreQueryFilters().AnyAsync(p => p.Id == id && db.Tenants.Any(t => t.Id == p.TenantId && t.IsDemo), ct);
 
     private async Task<string> RecipientAsync(Payout payout, Tenant business, CancellationToken ct)
     {
