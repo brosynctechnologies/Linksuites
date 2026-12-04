@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Saas.Application.Billing;
 using Saas.Application.Common;
+using Saas.Application.Platform;
 using Saas.Domain.Core;
 using Saas.Domain.Invoices;
 
@@ -51,6 +52,8 @@ public sealed class PublicDocumentsService(
     public async Task<PayResult> PayAsync(string token, PayRequest r, CancellationToken ct)
     {
         var invoice = await ResolveInvoiceAsync(token, track: false, ct);
+        // A demo business takes no real money: no checkout is started for its invoices, whatever key is set.
+        if (await db.IsDemoAsync(invoice.TenantId, ct)) throw new ConflictException(DemoRules.PaymentRefused, "demo_business");
         var business = await ws.BusinessAsync(ct);
         if (!await CanPayOnlineAsync(invoice, business, ct)) throw new ConflictException("This invoice can't be paid online.");
         var email = string.IsNullOrWhiteSpace(r.Email) ? invoice.Client.Email : r.Email.Trim();
