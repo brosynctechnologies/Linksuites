@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Saas.Application.Billing;
 using Saas.Application.Common;
+using Saas.Application.Platform;
 using Saas.Domain.Bookings;
 using Saas.Domain.Core;
 
@@ -129,6 +130,7 @@ public sealed class PublicBookingService(
     {
         var (booking, b) = await ResolveBookingAsync(token, ct);
         await EnsureOpenAsync(booking, b, ct);
+        if (await db.IsDemoAsync(booking.TenantId, ct)) throw new ConflictException(DemoRules.PaymentRefused, "demo_business");
         if (booking.Status != BookingStatus.Pending || booking.HoldExpiresAt <= core.Now)
             throw new ConflictException("This booking isn't waiting for a deposit any more. Book a new time.", "hold_expired");
         if (BookingCore.DepositDueMinor(booking) <= 0)
@@ -273,6 +275,8 @@ public sealed class PublicBookingService(
 
     private async Task<string> StartPaymentAsync(BookingBusiness b, Booking booking, string email, CancellationToken ct)
     {
+        // A demo business takes no real money (its deposits are switched off; this is the last guard before Paystack).
+        if (await db.IsDemoAsync(booking.TenantId, ct)) throw new ConflictException(DemoRules.PaymentRefused, "demo_business");
         var reference = $"bk_{booking.Id:N}_{Codes.Random(8).ToLowerInvariant()}";
         return await payments.InitializeAsync(secrets.Unprotect(b.PaystackSecretKeyProtected!), new PaymentInit(
             email, BookingCore.DepositDueMinor(booking), b.Currency, reference, core.ManageUrl(booking.ManageToken),
