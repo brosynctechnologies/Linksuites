@@ -390,7 +390,8 @@ such sales are Finance's (see "Refunds of directly settled sales" above): the se
   for a feature of the plan's product or `platform`, with 0 or 1, and refuses values below -1).
 - **Apply to current subscribers** (Finance): `POST /api/platform/plans/{id}/apply-to-subscribers { reason }` (10-300 characters) copies
   the plan's current limits (feature membership included) and feature lines onto every running subscription to it, comps included, now
-  rather than at their next payment. Their price stays what they paid. Answers `{ updated }`. Audit `plan.apply_to_subscribers` with the
+  rather than at their next payment. Only limits and feature lines are copied: the subscription's own `priceMinor` and `currency` are
+never changed (an older subscription without its own price keeps none). Answers `{ updated }`. Audit `plan.apply_to_subscribers` with the
   count, the copied limits and features and the reason.
 
 Limit keys per product are listed in `docs/API.md`, `INVOICES_API.md`, `BOOKINGS_API.md`, `COURSES_API.md`, `PROPERTY_API.md`,
@@ -503,7 +504,10 @@ PropertyLink 11, SchoolLink 32, CareLink 17, every app 2.
 
 Plus four override lists: businesses forced on, businesses forced off, users forced on, users forced off (up to 500 each; a business
 must be of the feature's product; a user override applies in every business the user works in, and to a student account in its
-school). **Precedence: user override > business override > the mode.** An id can't be in both lists of a pair.
+school). **Precedence: user override > business override > the mode.** An id can't be in both lists of a pair. **User overrides are
+for features without a plan switch only** (route gating and the apps' navigation): a feature with a plan switch (`gateKey`) rewrites a
+limit that belongs to the whole business, so `PUT` refuses `usersOn`/`usersOff` for it (400 on the field: force it per business
+instead), and the business's effective limits come from the business override and the mode only, never from who is calling.
 
 **Enforcement.** One middleware (`FeatureGateMiddleware`, after authorization) decides the features gating each route: those of the
 catalogue whose routes cover the route template, plus any `.RequireFeature("key")` on the endpoint or its group. It uses the token's
@@ -513,9 +517,10 @@ business (a student token: the student's school) and user, and only features of 
 - left out by the plan (Default with `feature:<key>` = 0, or `Plans` mode and not on a chosen plan) → **402** `{ code: "plan_limit", feature }`;
 - a feature with a plan switch left on Default isn't refused here: the services check the switch themselves as they always have (402).
 
-An explicit decision (a mode other than Default, or an override) also rewrites the plan switch for that business in
-`PlanService.GetCurrentPlanAsync`, so the services' existing checks (`HasFeatureAsync`), background jobs (reminders) and public pages
-(storefront payments, booking deposits) follow it, and `GET /api/billing` shows the plan as the business has it. **Numeric limits are
+An explicit decision (a mode other than Default, or a business override) also rewrites the plan switch for that business in
+`PlanService.GetCurrentPlanAsync` (decided with no user, the same for every caller), so the services' existing checks (`HasFeatureAsync`),
+background jobs (reminders), public pages (storefront payments, booking deposits) and the custom-domain jobs (checks, release, the host
+list and serving, for `orders.custom_domain`) follow it, and `GET /api/billing` shows the plan as the business has it. **Numeric limits are
 never rewritten**: a feature on by rule is still limited by `team_seats`, `projects`, `beds`, ... (a limit of 0 still means none).
 **Portals without a business in the token** follow the switches too, decided for the school or clinic each request is for. Their access
 services find it first (`ParentAccess.RequireChildAsync`: the child's school; `PatientPortalAccess.RequirePatientAsync`: the patient's
@@ -703,15 +708,16 @@ by `paid_at`). Measures (amounts NGN only, in kobo):
 
 Demo businesses are made on the server by `dotnet Saas.Api.dll demo seed` (see "Recovery" below for how server commands run, and
 `docs/deploy-vps-handoff.md`). Each is a tenant with `isDemo = true` and a `demoKey` (`school:main`, `school:branch`, `care:main`,
-`care:branch`), owned by the given owner, on the product's top plan as a comp that never ends (`provider = comp`, no end date).
+`care:branch`), owned by the given owner (`--owner` must be the email of an existing account: an unknown address is refused and no account is made;
+the demo logins are plus-addresses of that account's own address), on the product's top plan as a comp that never ends (`provider = comp`, no end date).
 
 | Method | Path | Body | Returns |
 |---|---|---|---|
 | GET | `/api/platform/demo` | | `{ businesses: [{ id, name, slug, product, demoKey, createdAt, seededAt, members }], demoAccounts, products, lastSeed, lastRemoval }`; `seededAt` null = a run was cut short (the next seed replaces it). `lastSeed`/`lastRemoval`: `{ at, by, summary }` from the audit log (`by` "server command" for the CLI). |
-| POST | `/api/platform/demo/remove` | `{ confirm: "REMOVE", product? }` | `{ businesses, rows, accounts, accountsKept }`; 400 on `confirm` unless it is exactly `REMOVE`. Deletes every demo business (or one product's) with every row whose `tenant_id` is theirs (all tables, found from the model), the branch groups they head, and the accounts the seeder made (`users.is_demo`) that no real business row or admin role points at. Audited as `demo.remove`. |
+| POST | `/api/platform/demo/remove` | `{ confirm: "REMOVE", product? }` | `{ businesses, rows, accounts, accountsKept }`; 400 on `confirm` unless it is exactly `REMOVE`. Deletes every demo business (or one product's) with every row whose `tenant_id` is theirs (all tables, found from the model), the branch groups they head, and the accounts the seeder made (`users.is_demo`) that no real business row or admin role points at. The platform audit log (`audit_logs`) is kept, the demo businesses' rows included (a clinic's own record-access log goes with it). Files the demo businesses stored (`stored_files` keys and their rows' storage key columns: logos, signatures, photos, attachments, results, product images, ...) are deleted from storage after the database commit, best effort (a failure is logged). **409** `demo_in_use`, nothing removed, when a branch group headed by a demo business has a real (non-demo) branch, or when a real business's row points at a demo row through a cascading foreign key (the message names them); detach or delete those first. Audited as `demo.remove`. |
 
 What a demo business is left out of (all server-side):
-- Overview (business counts, paying, MRR), Plans (subscriber and comp counts), Payments and its CSV, the report builder (every measure).
+- Overview (business counts, paying, MRR, course fees, short-let commission and boosts), Plans (subscriber and comp counts), Payments and its CSV, the report builder (every measure).
 - Email campaigns (audience and counts), the SMS businesses list; SMS credit adjust and buy answer 409 `demo_business`; it never queues texts.
 - Plan checkout and bank-transfer claims answer 409 `demo_business`; plan-ending reminders skip it.
 - Partner leads are never made from a demo business's listing.

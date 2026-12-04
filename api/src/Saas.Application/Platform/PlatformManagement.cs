@@ -73,7 +73,7 @@ public sealed partial class PlatformPlansService(IAppDbContext db, PlatformAudit
 
     /// <summary>
     /// "Apply to current subscribers": copies the plan's limits (feature membership included) and feature lines onto every running
-    /// subscription to it, comps included. Their price stays what they paid. Audited with the count and the reason.
+    /// subscription to it, comps included. Their price and currency are never touched. Audited with the count and the reason.
     /// </summary>
     public async Task<ApplyToSubscribersResult> ApplyToSubscribersAsync(Guid id, ReasonRequest r, CancellationToken ct)
     {
@@ -82,7 +82,12 @@ public sealed partial class PlatformPlansService(IAppDbContext db, PlatformAudit
         var now = clock.GetUtcNow();
         var subs = await db.Subscriptions.IgnoreQueryFilters()
             .Where(s => s.PlanId == id && s.Status == SubscriptionStatus.Active && (s.CurrentPeriodEnd == null || s.CurrentPeriodEnd > now)).ToListAsync(ct);
-        foreach (var s in subs) s.Snapshot(plan, s.PriceMinor ?? plan.PriceMinor, s.Currency ?? plan.Currency);
+        // Limits and feature lines only: the price and currency are what the business agreed to pay and never change here.
+        foreach (var s in subs)
+        {
+            s.Limits = new Dictionary<string, long>(plan.Limits);
+            s.Features = [.. plan.Features];
+        }
         audit.Log("plan.apply_to_subscribers", nameof(Plan), plan.Id.ToString(),
             after: new { plan.Product, plan.Code, subscriptions = subs.Count, plan.Limits, plan.Features, reason });
         await db.SaveChangesAsync(ct);
@@ -274,12 +279,13 @@ public sealed class PlatformOverviewService(IAppDbContext db, TimeProvider clock
             .Select(g => new MrrDto(g.Key, g.Sum(p => Monthly(p.PriceMinor, p.Interval)))).ToList();
         var mrr = mrrByCurrency.FirstOrDefault(m => m.Currency == "NGN")?.MonthlyMinor ?? 0; // the platform's reporting currency
 
-        // Demo businesses' fees (records only, never paid) are left out.
-        var earnings = await db.Earnings.IgnoreQueryFilters().Where(e => !e.Reversed && e.CreatedAt >= monthStart && !db.Tenants.Any(t => t.Id == e.TenantId && t.IsDemo))
+        var earnings = await db.Earnings.IgnoreQueryFilters()
+            .Where(e => !e.Reversed && e.CreatedAt >= monthStart && !db.Tenants.Any(t => t.Id == e.TenantId && t.IsDemo))
             .GroupBy(e => e.Source).Select(g => new { g.Key, Fees = g.Sum(e => e.FeeMinor) }).ToListAsync(ct);
         var courseFees = earnings.FirstOrDefault(e => e.Key == EarningSource.CourseOrder)?.Fees ?? 0;
         var stayFees = earnings.FirstOrDefault(e => e.Key == EarningSource.Stay)?.Fees ?? 0;
-        var boosts = await db.Boosts.IgnoreQueryFilters().Where(b => b.PaidAt >= monthStart && !db.Tenants.Any(t => t.Id == b.TenantId && t.IsDemo)).SumAsync(b => (long?)b.AmountMinor, ct) ?? 0;
+        var boosts = await db.Boosts.IgnoreQueryFilters().Where(b => b.PaidAt >= monthStart && !db.Tenants.Any(t => t.Id == b.TenantId && t.IsDemo))
+            .SumAsync(b => (long?)b.AmountMinor, ct) ?? 0;
 
         var payouts = await db.Payouts.IgnoreQueryFilters().Where(p => p.Status == PayoutStatus.Requested).Select(p => p.AmountMinor).ToListAsync(ct);
         var queues = new QueuesDto(

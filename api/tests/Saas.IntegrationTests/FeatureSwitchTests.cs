@@ -380,6 +380,72 @@ public sealed class FeatureSwitchTests(ApiFixture api)
         Assert.Contains(orders.GetProperty("features").EnumerateArray(), f => f.GetProperty("key").GetString() == "orders.inventory");
     }
 
+    [Fact]
+    public async Task Features_switched_by_a_plan_limit_take_business_overrides_only_and_their_limits_never_follow_the_caller()
+    {
+        var super = await SuperAsync();
+        var (owner, tenantId, ownerId) = await BusinessAsync(Products.WhatsAppOrders, "SwitchUserGate");
+
+        // A user override on a feature switched by an on/off plan limit would change the limit for the whole business while that user
+        // calls: refused, with the way to do it instead.
+        var refused = await super.PutAsJsonAsync("/api/platform/features/orders.inventory",
+            new { mode = "Default", usersOn = new[] { ownerId } }, Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.Contains("per business", await refused.Content.ReadAsStringAsync(Ct));
+        // Features without a plan limit still take user overrides.
+        await Json(await SetRuleAsync(super, "bookings.reports", usersOn: [ownerId]));
+        await Json(await SetRuleAsync(super, "bookings.reports"));
+
+        // A user override saved before this rule existed doesn't reach the plan limits.
+        await api.WithDbAsync(async db =>
+        {
+            db.FeatureRules.Add(new FeatureRule { Key = "orders.inventory", UsersOn = [ownerId] });
+            return await db.SaveChangesAsync(Ct);
+        });
+        api.Services.GetRequiredService<FeatureControlCache>().Invalidate();
+        try
+        {
+            Assert.False((await Json(await owner.GetAsync("/api/inventory", Ct))).GetProperty("enabled").GetBoolean());
+            var billing = await Json(await owner.GetAsync("/api/billing", Ct));
+            var limits = billing.GetProperty("currentPlan").GetProperty("limits");
+            Assert.Equal(0, limits.TryGetProperty("inventory", out var inventory) ? inventory.GetInt64() : 0);
+        }
+        finally
+        {
+            await api.WithDbAsync(db => db.FeatureRules.Where(r => r.Key == "orders.inventory").ExecuteDeleteAsync(Ct));
+            api.Services.GetRequiredService<FeatureControlCache>().Invalidate();
+        }
+    }
+
+    [Fact]
+    public async Task Apply_to_subscribers_copies_limits_and_features_only_never_the_price_or_currency()
+    {
+        var finance = (await PlatformAuthTests.PanelAdminAsync(api, PlatformRole.Finance)).Client;
+        var kit = new SchoolKit(api);
+        var school = await kit.SchoolAsync("Apply Price School");
+        var code = $"ap-{Guid.NewGuid():N}"[..12];
+        object Body(long price, long students) => new
+        {
+            product = "school", code, name = "Apply Price", priceMinor = price, isHidden = true, sortOrder = 91,
+            limits = new Dictionary<string, long> { ["students"] = students, ["team_seats"] = 3 }, features = new[] { $"{students} students" },
+        };
+        var planId = (await Json(await finance.PostAsJsonAsync("/api/platform/plans", Body(5_000_00, 50), Ct))).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.NoContent, (await finance.PostAsJsonAsync($"/api/platform/businesses/{school.TenantId}/comp",
+            new { planCode = code, until = DateTimeOffset.UtcNow.AddDays(30), reason = "Apply price test." }, Ct)).StatusCode);
+        // A subscription from before prices were frozen on it: no price or currency of its own.
+        await api.WithDbAsync(db => db.Subscriptions.IgnoreQueryFilters().Where(s => s.TenantId == school.TenantId && s.PlanId == planId)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.PriceMinor, (long?)null).SetProperty(x => x.Currency, (string?)null), Ct));
+
+        await Json(await finance.PutAsJsonAsync($"/api/platform/plans/{planId}", Body(9_999_00, 80), Ct));
+        await Json(await finance.PostAsJsonAsync($"/api/platform/plans/{planId}/apply-to-subscribers", new { reason = "More students for everyone." }, Ct));
+
+        var sub = await api.WithDbAsync(db => db.Subscriptions.IgnoreQueryFilters().AsNoTracking().SingleAsync(s => s.TenantId == school.TenantId && s.PlanId == planId, Ct));
+        Assert.Equal(80, sub.Limits!["students"]);
+        Assert.Equal(["80 students"], sub.Features!);
+        Assert.Null(sub.PriceMinor);
+        Assert.Null(sub.Currency);
+    }
+
     // Cache, audit, roles, validation
 
     [Fact]

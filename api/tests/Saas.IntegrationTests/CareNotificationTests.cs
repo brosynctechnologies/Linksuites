@@ -532,6 +532,7 @@ public sealed class CareNotificationTests(ApiFixture api)
                 .Where(f => f.IsLiteral && f.FieldType == typeof(string))
                 .Select(f => (Name: $"{t.Name}.{f.Name}", Value: (string)f.GetRawConstantValue()!)))
             .Where(c => c.Value.StartsWith("care.", StringComparison.Ordinal))
+            .Where(c => Saas.Application.Platform.FeatureCatalogue.Find(c.Value) is null) // feature-switch keys (care.portal...) aren't notice kinds
             .ToList();
         Assert.NotEmpty(constants);
         foreach (var (name, value) in constants)

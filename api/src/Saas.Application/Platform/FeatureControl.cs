@@ -404,6 +404,13 @@ public sealed class PlatformFeaturesService(IAppDbContext db, FeatureControlCach
         var businessesOn = await BusinessesAsync(f, r.BusinessesOn, "businessesOn", ct);
         var businessesOff = await BusinessesAsync(f, r.BusinessesOff, "businessesOff", ct);
         if (businessesOn.Intersect(businessesOff).Any()) throw BadRequestException.Field("businessesOff", "A business can't be both forced on and forced off.");
+        // A plan-switch feature rewrites a limit of the whole business, so a user override would change it for everyone in the business
+        // while that user calls: only business overrides for these.
+        if (f.GateKey is not null)
+            foreach (var (list, field) in new[] { (r.UsersOn, "usersOn"), (r.UsersOff, "usersOff") })
+                if (list is { Count: > 0 })
+                    throw BadRequestException.Field(field, $"{f.Name} is switched by the plan limit {f.GateKey}, which belongs to the whole business: " +
+                        "force it on or off per business instead. User overrides are for features without a plan switch.");
         var usersOn = await UsersAsync(r.UsersOn, "usersOn", ct);
         var usersOff = await UsersAsync(r.UsersOff, "usersOff", ct);
         if (usersOn.Intersect(usersOff).Any()) throw BadRequestException.Field("usersOff", "A user can't be both forced on and forced off.");

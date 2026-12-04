@@ -20,6 +20,14 @@ public sealed class PostgresDbErrors : IDbErrors
     /// <summary>23505 = unique_violation.</summary>
     public bool IsUniqueViolation(Exception ex) => Has(ex, PostgresErrorCodes.UniqueViolation);
 
+    public bool IsUniqueViolationOf(Exception ex, params string[] indexNames)
+    {
+        for (Exception? e = ex; e is not null; e = e.InnerException)
+            if (e is PostgresException p && p.SqlState == PostgresErrorCodes.UniqueViolation)
+                return p.ConstraintName is { } name && indexNames.Contains(name, StringComparer.Ordinal);
+        return false;
+    }
+
     /// <summary>40P01 = deadlock_detected.</summary>
     public bool IsConcurrencyConflict(Exception ex) => Has(ex, PostgresErrorCodes.DeadlockDetected);
 
