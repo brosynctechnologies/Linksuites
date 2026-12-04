@@ -274,11 +274,12 @@ public sealed class PlatformOverviewService(IAppDbContext db, TimeProvider clock
             .Select(g => new MrrDto(g.Key, g.Sum(p => Monthly(p.PriceMinor, p.Interval)))).ToList();
         var mrr = mrrByCurrency.FirstOrDefault(m => m.Currency == "NGN")?.MonthlyMinor ?? 0; // the platform's reporting currency
 
-        var earnings = await db.Earnings.IgnoreQueryFilters().Where(e => !e.Reversed && e.CreatedAt >= monthStart)
+        // Demo businesses' fees (records only, never paid) are left out.
+        var earnings = await db.Earnings.IgnoreQueryFilters().Where(e => !e.Reversed && e.CreatedAt >= monthStart && !db.Tenants.Any(t => t.Id == e.TenantId && t.IsDemo))
             .GroupBy(e => e.Source).Select(g => new { g.Key, Fees = g.Sum(e => e.FeeMinor) }).ToListAsync(ct);
         var courseFees = earnings.FirstOrDefault(e => e.Key == EarningSource.CourseOrder)?.Fees ?? 0;
         var stayFees = earnings.FirstOrDefault(e => e.Key == EarningSource.Stay)?.Fees ?? 0;
-        var boosts = await db.Boosts.IgnoreQueryFilters().Where(b => b.PaidAt >= monthStart).SumAsync(b => (long?)b.AmountMinor, ct) ?? 0;
+        var boosts = await db.Boosts.IgnoreQueryFilters().Where(b => b.PaidAt >= monthStart && !db.Tenants.Any(t => t.Id == b.TenantId && t.IsDemo)).SumAsync(b => (long?)b.AmountMinor, ct) ?? 0;
 
         var payouts = await db.Payouts.IgnoreQueryFilters().Where(p => p.Status == PayoutStatus.Requested).Select(p => p.AmountMinor).ToListAsync(ct);
         var queues = new QueuesDto(

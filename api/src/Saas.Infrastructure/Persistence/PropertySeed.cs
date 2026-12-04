@@ -6,7 +6,7 @@ using Saas.Domain.Property;
 namespace Saas.Infrastructure.Persistence;
 
 /// <summary>
-/// Idempotent reference data for the property product: Nigeria's states, launch cities with their areas,
+/// Idempotent reference data for the property product: Nigeria's states, launch cities with their areas (Lagos and Abuja),
 /// property types and amenities. Centres are approximate (state capitals and area middles) and only position
 /// the map; admins can add or edit locations in the locations manager.
 /// </summary>
@@ -45,6 +45,13 @@ public static class PropertySeed
         ("Oniru", 6.4370, 3.4500), ("Banana Island", 6.4600, 3.4450),
     ];
 
+    private static readonly (string Name, double Lat, double Lng)[] AbujaAreas =
+    [
+        ("Maitama", 9.0820, 7.4950), ("Asokoro", 9.0450, 7.5250), ("Wuse 2", 9.0790, 7.4700), ("Wuse", 9.0650, 7.4600),
+        ("Garki", 9.0300, 7.4900), ("Jabi", 9.0700, 7.4350), ("Utako", 9.0650, 7.4450), ("Gwarinpa", 9.1100, 7.4050),
+        ("Katampe", 9.1150, 7.4450), ("Life Camp", 9.0750, 7.4050), ("Guzape", 9.0200, 7.5150), ("Lokogoma", 8.9850, 7.4600),
+    ];
+
     private static readonly string[] Types =
         ["Apartment", "Duplex", "Terrace", "Bungalow", "Detached house", "Self-contain", "Room and parlour", "Land", "Shop", "Office", "Warehouse"];
 
@@ -73,6 +80,9 @@ public static class PropertySeed
         var lagos = existing["lagos"];
         for (var i = 0; i < LagosAreas.Length; i++)
             Upsert($"{Slugs.From(LagosAreas[i].Name)}-lagos", LagosAreas[i].Name, LocationKind.Area, lagos.Id, LagosAreas[i].Lat, LagosAreas[i].Lng, i);
+        var abuja = existing["abuja"];
+        for (var i = 0; i < AbujaAreas.Length; i++)
+            Upsert($"{Slugs.From(AbujaAreas[i].Name)}-abuja", AbujaAreas[i].Name, LocationKind.Area, abuja.Id, AbujaAreas[i].Lat, AbujaAreas[i].Lng, i);
 
         for (var i = 0; i < Types.Length; i++)
         {
