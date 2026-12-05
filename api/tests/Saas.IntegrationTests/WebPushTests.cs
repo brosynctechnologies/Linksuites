@@ -169,6 +169,23 @@ public sealed class WebPushTests(ApiFixture api)
     }
 
     [Fact]
+    public async Task Another_account_cannot_take_over_a_browser_with_different_keys()
+    {
+        var (a, _) = await ParentAsync();
+        var (b, _) = await ParentAsync();
+        var sub = Subscription("school");
+        await Json(await a.PostAsJsonAsync("/api/me/push/subscriptions", sub, Ct));
+        // Someone who learnt the endpoint (it is in no secret place) registers it with their own keys: refused, and a keeps it.
+        var hijack = Subscription("school", EndpointOf(sub));
+        Assert.Equal(HttpStatusCode.Conflict, (await b.PostAsJsonAsync("/api/me/push/subscriptions", hijack, Ct)).StatusCode);
+        Assert.Equal([EndpointOf(sub)], await EndpointsAsync(a));
+        Assert.Empty(await EndpointsAsync(b));
+        // The owner may re-register with new keys (the browser renewed its subscription).
+        await Json(await a.PostAsJsonAsync("/api/me/push/subscriptions", hijack, Ct));
+        Assert.Equal([EndpointOf(sub)], await EndpointsAsync(a));
+    }
+
+    [Fact]
     public async Task Invalid_subscriptions_are_refused()
     {
         var (a, _) = await ParentAsync();
