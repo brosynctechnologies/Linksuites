@@ -399,7 +399,7 @@ public sealed partial class SmsTests(ApiFixture api)
         {
             db.OtpCodes.Add(new OtpCode
             {
-                Target = email, Purpose = "login", CodeHash = Saas.Application.Common.Codes.Sha256($"{email}:246810"),
+                Target = email, Purpose = "login", CodeHash = api.Services.GetRequiredService<Saas.Application.Common.IKeyedHash>().Hash("otp:login", $"{email}:246810"), // keyed (security pass)
                 ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(10), Channel = OtpChannel.Sms,
             });
             return await db.SaveChangesAsync(Ct);

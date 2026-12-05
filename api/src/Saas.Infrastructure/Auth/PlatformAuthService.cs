@@ -24,7 +24,7 @@ public sealed record PlatformVerifyRequest(Guid ChallengeId, string Code);
 /// token, and carries <c>amr=otp</c>, which every <c>/api/platform</c> route requires.
 /// </summary>
 public sealed class PlatformAuthService(AppDbContext db, UserManager<AppUser> users, PlatformAccess access, AuthSessions sessions, NotificationQueue notifications,
-    IOptions<JwtOptions> jwtOptions, TimeProvider clock)
+    IOptions<JwtOptions> jwtOptions, TimeProvider clock, IKeyedHash keyedHash)
 {
     public const string OtpPurpose = "platform-login";
     public static readonly TimeSpan SessionLength = TimeSpan.FromHours(8);
@@ -45,21 +45,16 @@ public sealed class PlatformAuthService(AppDbContext db, UserManager<AppUser> us
         if (user is null || user.ConsoleLockoutEnd > now) throw Invalid();
         if (!await users.CheckPasswordAsync(user, r.Password))
         {
-            if (++user.ConsoleFailedCount >= MaxFailedSignIns)
-            {
-                user.ConsoleFailedCount = 0;
-                user.ConsoleLockoutEnd = now + LockoutLength;
-            }
-            await users.UpdateAsync(user);
+            // Security pass: counted in one update (attempts at once can't share a read of the count), and the lock set in another once
+            // the count reaches the limit.
+            await db.Users.Where(u => u.Id == user.Id).ExecuteUpdateAsync(s => s.SetProperty(u => u.ConsoleFailedCount, u => u.ConsoleFailedCount + 1), ct);
+            await db.Users.Where(u => u.Id == user.Id && u.ConsoleFailedCount >= MaxFailedSignIns).ExecuteUpdateAsync(s => s
+                .SetProperty(u => u.ConsoleFailedCount, 0).SetProperty(u => u.ConsoleLockoutEnd, (DateTimeOffset?)(now + LockoutLength)), ct);
             throw Invalid();
         }
         if (await access.ActiveRoleAsync(user.Id, ct) is null && !await access.CanBootstrapAsync(user.Id, user.Email, ct)) throw Invalid();
-        if (user.ConsoleFailedCount != 0 || user.ConsoleLockoutEnd is not null)
-        {
-            user.ConsoleFailedCount = 0;
-            user.ConsoleLockoutEnd = null;
-            await users.UpdateAsync(user);
-        }
+        await db.Users.Where(u => u.Id == user.Id && (u.ConsoleFailedCount != 0 || u.ConsoleLockoutEnd != null)).ExecuteUpdateAsync(s => s
+            .SetProperty(u => u.ConsoleFailedCount, 0).SetProperty(u => u.ConsoleLockoutEnd, (DateTimeOffset?)null), ct);
 
         if (await db.OtpCodes.CountAsync(o => o.Target == email && o.Purpose == OtpPurpose && o.CreatedAt > now.AddMinutes(-10), ct) >= 3)
             throw new BadRequestException("Too many codes requested. Wait a few minutes and try again.");
@@ -75,17 +70,12 @@ public sealed class PlatformAuthService(AppDbContext db, UserManager<AppUser> us
     {
         var now = clock.GetUtcNow();
         var invalid = new BadRequestException("That code is wrong or has expired. Sign in again to get a new one.");
-        var otp = await db.OtpCodes.FirstOrDefaultAsync(o => o.Id == r.ChallengeId && o.Purpose == OtpPurpose, ct) ?? throw invalid;
-        if (otp.UsedAt is not null || otp.ExpiresAt <= now || otp.Attempts >= 5) throw invalid;
-        otp.Attempts++;
-        var ok = CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(otp.CodeHash), Encoding.UTF8.GetBytes(Hash(otp.Target, r.Code.Trim())));
-        if (!ok)
-        {
-            await db.SaveChangesAsync(ct);
-            throw invalid;
-        }
-        otp.UsedAt = now;
-        await db.SaveChangesAsync(ct); // the code is spent before anything else can fail
+        var otp = await db.OtpCodes.AsNoTracking().FirstOrDefaultAsync(o => o.Id == r.ChallengeId && o.Purpose == OtpPurpose, ct) ?? throw invalid;
+        if (otp.UsedAt is not null || otp.ExpiresAt <= now || otp.Attempts >= AuthService.MaxCodeAttempts) throw invalid;
+        // Security pass: the console's codes have the same daily cap on wrong codes as sign-in codes, and each try is counted (and the code
+        // spent) in a conditional update, before anything else can fail.
+        if (await AuthService.FailedCodesTodayAsync(db, otp.Target, OtpPurpose, now, ct) >= AuthService.FailedCodesPerDay) throw invalid;
+        await AuthService.SpendCodeAttemptAsync(db, otp, Hash(otp.Target, r.Code.Trim()), now, invalid, ct);
         var user = await users.FindByEmailAsync(otp.Target) ?? throw invalid;
         var role = await access.ActiveRoleAsync(user.Id, ct)
             ?? (await access.CanBootstrapAsync(user.Id, user.Email, ct) ? await access.BootstrapAsync(user.Id, ct) : throw invalid);
@@ -120,5 +110,6 @@ public sealed class PlatformAuthService(AppDbContext db, UserManager<AppUser> us
     /// <summary>Ends the current admin-panel session (sign out).</summary>
     public Task LogoutAsync(Guid sessionId, Guid userId, CancellationToken ct) => sessions.EndAsync(sessionId, userId, ct);
 
-    private static string Hash(string target, string code) => Codes.Sha256($"{OtpPurpose}:{target}:{code}");
+    /// <summary>Security pass: a keyed hash (HMAC with the server's secret), so a copy of the database alone can't brute-force live codes.</summary>
+    private string Hash(string target, string code) => keyedHash.Hash("otp:" + OtpPurpose, $"{target}:{code}");
 }

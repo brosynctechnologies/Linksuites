@@ -16,7 +16,7 @@ public static class CoreEndpoints
     {
         var auth = app.MapGroup("/api/auth").WithTags("Auth").RequireRateLimiting(RateLimits.Auth);
         // Final fix pass B: a sign-up answers { confirmationRequired, email } and emails a code; /signup/confirm (code + the same password)
-        // issues the session. A confirmed account adding a product with its password gets a session straight away.
+        // issues the session. An address that already has a confirmed account gets the same answer (no session) and an emailed notice.
         auth.MapPost("/signup", async (SignupRequest r, AuthService s, CancellationToken ct) =>
         {
             var outcome = await s.SignupAsync(r, ct);

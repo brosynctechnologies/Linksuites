@@ -30,7 +30,7 @@ public sealed record ParentEmailConfirmRequest(string? Email, string? Code, stri
 /// </summary>
 public sealed class ParentProfileService(
     AppDbContext db, UserManager<AppUser> users, ParentAccess parents, NotificationQueue notifications, Saas.Application.Platform.AuthSessions sessions,
-    Saas.Application.Sms.SmsOutbox sms, TimeProvider clock)
+    Saas.Application.Sms.SmsOutbox sms, TimeProvider clock, IKeyedHash keyedHash)
 {
     public const string BadPhone = "Enter a phone number such as 0803 123 4567 or +234 803 123 4567.";
     public const string BadCode = "That code is wrong or has expired. Request a new one.";
@@ -41,7 +41,8 @@ public sealed class ParentProfileService(
 
     private static string Purpose(Guid userId) => $"email-change:{userId:N}";
     private static string PhonePurpose(Guid userId) => $"phone-change:{userId:N}";
-    private static string Hash(string email, string code) => Codes.Sha256($"{email}:{code}");
+    /// <summary>Security pass: a keyed hash (HMAC with the server's secret), as for sign-in codes.</summary>
+    private string Hash(string target, string code) => keyedHash.Hash("otp:profile", $"{target}:{code}");
 
     public async Task<ParentProfileDto> GetAsync(CancellationToken ct = default)
     {
@@ -148,9 +149,19 @@ public sealed class ParentProfileService(
         if (string.Equals(email, user.Email, StringComparison.OrdinalIgnoreCase))
             throw BadRequestException.Field("email", "This is already your email address.");
         // A session alone (a stolen token, a shared phone) must not be able to move the account: the password is asked for too.
-        if (await users.HasPasswordAsync(user) && (string.IsNullOrEmpty(r.CurrentPassword) || !await users.CheckPasswordAsync(user, r.CurrentPassword)))
-            throw BadRequestException.Field("currentPassword",
-                string.IsNullOrEmpty(r.CurrentPassword) ? "Enter your current password." : "Your current password is wrong.");
+        // Security pass: a wrong password counts toward the lockout as at sign-in, and a locked account is refused whatever is typed, so this
+        // form can't be used to guess the password.
+        if (await users.HasPasswordAsync(user))
+        {
+            if (string.IsNullOrEmpty(r.CurrentPassword)) throw BadRequestException.Field("currentPassword", "Enter your current password.");
+            if (await users.IsLockedOutAsync(user)) throw BadRequestException.Field("currentPassword", PasswordService.LockedOut);
+            if (!await users.CheckPasswordAsync(user, r.CurrentPassword))
+            {
+                await users.AccessFailedAsync(user);
+                throw BadRequestException.Field("currentPassword", "Your current password is wrong.");
+            }
+            await users.ResetAccessFailedCountAsync(user);
+        }
         if (await users.FindByEmailAsync(email) is { } other && other.Id != user.Id) throw new ConflictException(EmailTaken, "email_taken");
 
         var now = clock.GetUtcNow();

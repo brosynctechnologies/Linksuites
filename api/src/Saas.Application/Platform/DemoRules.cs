@@ -16,7 +16,7 @@ public static class DemoRules
     /// <summary>The emails a demo business's people still get: sign-in and account codes, so the demo logins work.</summary>
     public static readonly IReadOnlySet<string> AuthTemplates = new HashSet<string>(StringComparer.Ordinal)
     {
-        "otp", "email.change_code", "email.changed", "password.reset", "password.changed", "admin.code",
+        "otp", "account.exists", "email.change_code", "email.changed", "password.reset", "password.changed", "admin.code",
     };
 
     public const string BillingRefused = "This is a demo business. Its plan is a demo plan and is never charged.";
