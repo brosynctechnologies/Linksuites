@@ -10,6 +10,7 @@ import { Button, ErrorBox, Input, Select } from "@/components/ui";
 import { nextPath } from "@/components/auth-shell";
 import { ConfirmEmailStep, isSignupPending, type SignupPending } from "@/components/confirm-email";
 import { AgreeTerms } from "@/components/suite/agree-terms";
+import { Turnstile } from "@/components/turnstile";
 
 export function SignupForm() {
   const router = useRouter();
@@ -116,6 +117,7 @@ export function SignupForm() {
       </Select>
       <ErrorBox error={error} />
       <AgreeTerms />
+      <Turnstile />
       <Button type="submit" loading={busy} className="w-full">
         Create my account
       </Button>

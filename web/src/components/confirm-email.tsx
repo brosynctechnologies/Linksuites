@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { api, ApiError, toApiError } from "@/lib/api";
 import type { AuthResponse } from "@/lib/types";
 import { Button, ErrorBox, Input, Notice } from "./ui";
+import { Turnstile } from "@/components/turnstile";
 
 /**
  * A password sign-up's answer until the emailed 6-digit code is entered (final fix pass B): no session yet. The code goes, with the same
@@ -90,6 +91,7 @@ export function ConfirmEmailStep({
       <div className="space-y-5">
         <Notice tone="warning">{notice}</Notice>
         <ErrorBox error={error} />
+        <Turnstile />
         <Button loading={busy} className="w-full" onClick={send}>
           Email me a code
         </Button>
@@ -125,6 +127,7 @@ export function ConfirmEmailStep({
       <Button type="submit" loading={busy} className="min-h-12 w-full text-base" disabled={code.length !== 6}>
         Confirm and sign in
       </Button>
+      <Turnstile />
       <div className="flex flex-wrap justify-between gap-2 text-sm">
         <button type="button" className="min-h-11 font-semibold text-ink underline underline-offset-2 disabled:opacity-50" disabled={busy} onClick={send}>
           Send a new code

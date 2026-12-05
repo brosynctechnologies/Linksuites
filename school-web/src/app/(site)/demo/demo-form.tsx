@@ -3,6 +3,7 @@
 import { useRef, useState, type FormEvent } from "react";
 import { api, toApiError, type ApiError } from "@/lib/api";
 import { Button, ErrorBox, Input, Notice, useFocusFirstInvalid } from "@/components/ui";
+import { Turnstile } from "@/components/turnstile";
 
 const EMPTY = { schoolName: "", contactName: "", email: "", phone: "", students: "" };
 
@@ -83,6 +84,7 @@ export function DemoForm() {
         error={error?.field("students")}
       />
       <ErrorBox error={error} />
+      <Turnstile />
       <Button type="submit" loading={busy} className="w-full">
         Book a demo
       </Button>

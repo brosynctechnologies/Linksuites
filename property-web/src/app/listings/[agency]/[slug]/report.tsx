@@ -6,6 +6,7 @@ import { REPORT_REASONS } from "@/lib/config";
 import type { ReportReason } from "@/lib/types";
 import { FlagIcon } from "@/components/icons";
 import { Button, ErrorBox, Modal, Notice, Textarea, cx } from "@/components/ui";
+import { Turnstile } from "@/components/turnstile";
 
 /** "Report this listing": fake, taken, wrong price, duplicate, scam. 409 = this visitor already reported it. */
 export function ReportLink({ listingId }: { listingId: string }) {
@@ -70,6 +71,7 @@ function ReportForm({ listingId, onDone }: { listingId: string; onDone: (msg: st
       </fieldset>
       <Textarea label="Details (optional)" rows={3} value={details} onChange={(e) => setDetails(e.target.value)} error={error?.field("details")} />
       <ErrorBox error={error} />
+      <Turnstile />
       <Button type="submit" variant="danger" className="w-full" loading={busy} disabled={!reason}>
         Send report
       </Button>

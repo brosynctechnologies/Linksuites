@@ -9,6 +9,7 @@ import { formatMoney } from "@/lib/money";
 import type { Fulfilment, PlaceOrderRequest, PlaceOrderResponse, PublicStoreDto } from "@/lib/types";
 import { StoreIcon, TruckIcon, WhatsAppIcon } from "../icons";
 import { clampCartToStock, unsellableLines, useLastOrder, useQuote } from "./use-quote";
+import { Turnstile } from "@/components/turnstile";
 
 const inputCls =
   "block min-h-12 w-full rounded-control border border-field bg-surface px-3 py-3 text-base text-ink placeholder:text-subtle focus:border-ink";
@@ -349,6 +350,7 @@ export function CheckoutForm({ store }: { store: PublicStoreDto }) {
         )}
       </section>
 
+      <Turnstile />
       {error && (
         <p className="rounded-control bg-hibiscus-soft p-3.5 text-sm font-medium text-hibiscus-deep" role="alert">
           {typeof error === "string" ? error : error.message}

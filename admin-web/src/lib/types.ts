@@ -590,6 +590,22 @@ export interface SavePaymentSettingsRequest {
   bankAccountName: string;
 }
 
+/** GET/PUT /api/platform/settings/bot-protection: Cloudflare Turnstile. The secret key is write-only and never returned. */
+export interface BotProtectionSettingsDto {
+  enabled: boolean;
+  siteKey: string | null;
+  secretConfigured: boolean;
+  updatedAt: string | null;
+  updatedByName: string | null;
+}
+
+/** `secretKey` null or empty keeps the stored secret. */
+export interface SaveBotProtectionSettingsRequest {
+  enabled: boolean;
+  siteKey: string | null;
+  secretKey: string | null;
+}
+
 export type TransferStatus = "Pending" | "Succeeded" | "Failed" | "Abandoned";
 
 /** A business's "I've sent the transfer" for a plan (GET /api/platform/transfers). */

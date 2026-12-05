@@ -1,6 +1,7 @@
 import { API_URL } from "./config";
 import { clearAuth, endSupportView, getAuth, lastSchoolSlug, setAuth } from "./auth";
 import type { AuthResponse, ImportRowDto, ProblemDetails } from "./types";
+import { addTurnstileHeader, noteTurnstileProblem, resetTurnstileAfter } from "./turnstile";
 
 /** Error thrown for any non-2xx response, shaped after RFC 7807 ProblemDetails. */
 export class ApiError extends Error {
@@ -80,6 +81,7 @@ async function rawFetch(path: string, opts: ApiOptions): Promise<Response> {
     const token = getAuth()?.accessToken;
     if (token) headers.Authorization = `Bearer ${token}`;
   }
+  await addTurnstileHeader(path, headers);
   try {
     return await fetch(`${API_URL}${path}`, {
       method: opts.method ?? (opts.body !== undefined ? "POST" : "GET"),
@@ -91,6 +93,8 @@ async function rawFetch(path: string, opts: ApiOptions): Promise<Response> {
   } catch (e) {
     if (e instanceof DOMException && e.name === "AbortError") throw e;
     throw new ApiError(0);
+  } finally {
+    resetTurnstileAfter(path);
   }
 }
 
@@ -180,6 +184,7 @@ async function request(path: string, opts: ApiOptions): Promise<Response> {
 
   if (!res.ok) {
     const problem = await parse<ProblemDetails | string | undefined>(res).catch(() => undefined);
+    noteTurnstileProblem(problem);
     throw new ApiError(res.status, typeof problem === "object" && problem ? problem : {});
   }
   return res;
