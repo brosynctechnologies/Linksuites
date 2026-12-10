@@ -68,6 +68,32 @@ public sealed class SecBookingMoneyTests(ApiFixture api)
         Assert.Equal(1_500_000, booking.PaidMinor);
     }
 
+    [Fact]
+    public async Task Two_refunds_of_the_whole_deposit_sent_together_reach_Paystack_once()
+    {
+        var d = await DepositBookingAsync("DoubleRefund");
+        api.Merchant.Charges[d.Reference] = new VerifiedCharge(d.Reference, 1_500_000, "NGN", DateTimeOffset.UtcNow);
+        (await d.Anon.PostAsJsonAsync($"/api/public/bookings/{d.Token}/verify", new { reference = d.Reference }, Ct)).EnsureSuccessStatusCode();
+
+        api.Merchant.RefundDelay = TimeSpan.FromMilliseconds(500);
+        HttpResponseMessage[] responses;
+        try
+        {
+            responses = await Task.WhenAll(
+                d.Owner.PostAsJsonAsync($"/api/bookings/{d.BookingId}/refund", new { amountMinor = 1_500_000 }, Ct),
+                d.Owner.PostAsJsonAsync($"/api/bookings/{d.BookingId}/refund", new { amountMinor = 1_500_000 }, Ct));
+        }
+        finally
+        {
+            api.Merchant.RefundDelay = TimeSpan.Zero;
+        }
+
+        Assert.All(responses, r => Assert.NotEqual(HttpStatusCode.InternalServerError, r.StatusCode));
+        Assert.Single(responses, r => r.IsSuccessStatusCode);
+        Assert.Single(api.Merchant.Refunds, r => r.Reference == d.Reference);
+        Assert.Equal(0, (await BookingAsync(d.BookingId)).PaidMinor);
+    }
+
     // Helpers
 
     private sealed record Deposit(HttpClient Owner, HttpClient Anon, Guid TenantId, Guid BookingId, string Token, string Reference, string OwnerEmail);

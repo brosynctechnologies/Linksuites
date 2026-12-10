@@ -355,10 +355,13 @@ public sealed class FakeMerchantPayments : IMerchantPayments
 
     public List<(string Reference, long AmountMinor)> Refunds { get; } = [];
 
-    public Task RefundAsync(string secretKey, string reference, long amountMinor, CancellationToken ct)
+    /// <summary>How long each refund call takes (to let two refunds overlap); zero by default.</summary>
+    public TimeSpan RefundDelay { get; set; }
+
+    public async Task RefundAsync(string secretKey, string reference, long amountMinor, CancellationToken ct)
     {
-        Refunds.Add((reference, amountMinor));
-        return Task.CompletedTask;
+        if (RefundDelay > TimeSpan.Zero) await Task.Delay(RefundDelay, ct);
+        lock (Refunds) Refunds.Add((reference, amountMinor));
     }
 }
 
