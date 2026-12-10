@@ -49,7 +49,7 @@ public interface ICertificateRenderer
 /// <summary>Rules shared by the studio, catalogue, learning and admin services.</summary>
 public sealed class CourseCore(
     IAppDbContext db, ITenantContext tenant, PlanService plans, NotificationQueue notifications, MediaSigner media, AppUrls urls,
-    TimeProvider clock, ILogger<CourseCore> logger)
+    TimeProvider clock, ILogger<CourseCore> logger, Saas.Application.Payouts.FinanceAlerts finance)
 {
     public DateTimeOffset Now => clock.GetUtcNow();
 
@@ -207,8 +207,12 @@ public sealed class CourseCore(
         {
             logger.LogWarning("Course order {Reference}: charged {Amount} {Currency}, expected {Expected} {ExpectedCurrency}",
                 reference, amountMinor, currency, order.TotalMinor, order.Currency);
-            await db.CourseOrders.IgnoreQueryFilters().Where(o => o.Id == order.Id && o.Status == OrderState.Pending)
-                .ExecuteUpdateAsync(s => s.SetProperty(o => o.Status, OrderState.Failed), ct);
+            if (await db.CourseOrders.IgnoreQueryFilters().Where(o => o.Id == order.Id && o.Status == OrderState.Pending)
+                    .ExecuteUpdateAsync(s => s.SetProperty(o => o.Status, OrderState.Failed), ct) == 1)
+            {
+                await ReleaseCouponAsync(order.Id, ct);
+                await AlertMismatchAsync(order, amountMinor, currency, ct);
+            }
             return false;
         }
 
@@ -224,8 +228,13 @@ public sealed class CourseCore(
             return await db.CourseOrders.IgnoreQueryFilters().AnyAsync(o => o.Id == order.Id && o.Status == OrderState.Paid, ct);
         }
         await EnrollAsync(course, order.UserId, order.CouponCode is null ? EnrollmentSource.Purchase : EnrollmentSource.Coupon, order.Id, ct);
-        if (order.CouponCode is { } code)
-            await db.CourseCoupons.Where(c => c.Code == code).ExecuteUpdateAsync(s => s.SetProperty(c => c.Uses, c => c.Uses + 1), ct);
+        // The checkout normally holds the coupon's use already; an order whose hold was given back (abandoned, then paid late) or that
+        // predates holds counts it now, even past MaxUses: the money was taken at the discounted price.
+        if (order.CouponCode is { } code
+            && await db.CourseOrders.IgnoreQueryFilters().Where(o => o.Id == order.Id && !o.CouponClaimed)
+                .ExecuteUpdateAsync(s => s.SetProperty(o => o.CouponClaimed, true), ct) == 1)
+            await db.CourseCoupons.IgnoreQueryFilters().Where(c => c.TenantId == order.TenantId && c.Code == code)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.Uses, c => c.Uses + 1), ct);
         var (pct, fee, net) = CourseRules.Split(order.TotalMinor, order.Channel, await PlanLimitForTenantAsync(LimitKeys.AcademyFeePercent, ct));
         // Paid with a Paystack split: Paystack kept the fee agreed at checkout and settles the rest to the tutor directly.
         var split = await db.PaymentSplits.AsNoTracking().FirstOrDefaultAsync(s => s.Reference == reference, ct);
@@ -238,6 +247,65 @@ public sealed class CourseCore(
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return true;
+    }
+
+    /// <summary>
+    /// A course payment that didn't match the order: the payer and Finance are told, so the money is refunded or settled rather than
+    /// silently kept. Sent by the one caller whose conditional update failed the order, so once.
+    /// </summary>
+    private async Task AlertMismatchAsync(CourseOrder order, long paidMinor, string paidCurrency, CancellationToken ct)
+    {
+        var title = await db.Courses.IgnoreQueryFilters().Where(c => c.Id == order.CourseId).Select(c => c.Title).FirstOrDefaultAsync(ct) ?? "a course";
+        var paid = Money.Format(paidMinor, paidCurrency.ToUpperInvariant());
+        var expected = Money.Format(order.TotalMinor, order.Currency);
+        var payer = await db.Users.Where(u => u.Id == order.UserId).Select(u => u.Email).FirstOrDefaultAsync(ct);
+        if (!string.IsNullOrWhiteSpace(payer))
+            notifications.Email(payer, "course.payment_mismatch", new()
+            {
+                ["course"] = title, ["paid"] = paid, ["expected"] = expected, ["reference"] = order.Reference,
+                ["link"] = $"{urls.Web(Products.Courses)}/checkout/{order.Id}",
+            }, order.TenantId, order.UserId);
+        await finance.QueueAsync("payments.mismatch", new()
+        {
+            ["kind"] = "Course order", ["listing"] = title, ["paid"] = paid, ["expected"] = expected, ["reference"] = order.Reference,
+        }, ct);
+        await db.SaveChangesAsync(ct);
+    }
+
+    // Coupons
+
+    /// <summary>How long an unpaid checkout holds its coupon's use before giving it back.</summary>
+    public static readonly TimeSpan CouponHold = TimeSpan.FromHours(24);
+
+    /// <summary>
+    /// Takes one use of a coupon in a single conditional update (the use count is checked in SQL, under the row lock), so checkouts sent
+    /// together can't all pass a stale MaxUses check. False when it is used up.
+    /// </summary>
+    public async Task<bool> ClaimCouponAsync(Guid couponId, CancellationToken ct) =>
+        await db.CourseCoupons.IgnoreQueryFilters().Where(c => c.Id == couponId && (c.MaxUses == null || c.Uses < c.MaxUses))
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.Uses, c => c.Uses + 1), ct) == 1;
+
+    /// <summary>Gives back the coupon use an unpaid order holds (its payment failed or was abandoned). Once per hold.</summary>
+    public async Task ReleaseCouponAsync(Guid orderId, CancellationToken ct)
+    {
+        var order = await db.CourseOrders.IgnoreQueryFilters().AsNoTracking().Where(o => o.Id == orderId)
+            .Select(o => new { o.TenantId, o.CouponCode }).FirstOrDefaultAsync(ct);
+        if (order?.CouponCode is not { } code) return;
+        if (await db.CourseOrders.IgnoreQueryFilters().Where(o => o.Id == orderId && o.CouponClaimed && o.Status != OrderState.Paid)
+                .ExecuteUpdateAsync(s => s.SetProperty(o => o.CouponClaimed, false), ct) == 0) return;
+        await db.CourseCoupons.IgnoreQueryFilters().Where(c => c.TenantId == order.TenantId && c.Code == code && c.Uses > 0)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.Uses, c => c.Uses - 1), ct);
+    }
+
+    /// <summary>Gives back the coupon uses of checkouts unpaid for longer than <see cref="CouponHold"/>. The orders stay open for a late payment.</summary>
+    public async Task<int> ReleaseAbandonedCouponsAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        var before = now - CouponHold;
+        var ids = await db.CourseOrders.IgnoreQueryFilters().AsNoTracking()
+            .Where(o => o.Status == OrderState.Pending && o.CouponClaimed && o.CreatedAt <= before)
+            .OrderBy(o => o.CreatedAt).Take(500).Select(o => o.Id).ToListAsync(ct);
+        foreach (var id in ids) await ReleaseCouponAsync(id, ct);
+        return ids.Count;
     }
 }
 

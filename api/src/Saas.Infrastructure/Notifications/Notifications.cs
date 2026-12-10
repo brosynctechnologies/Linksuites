@@ -371,6 +371,8 @@ public static class EmailTemplates
             "plan.payment_mismatch" => ($"Your payment for the {P("plan")} plan didn't match",
                 $"Hi {P("name")},\n\nWe received {P("paid")} for {P("business")}'s {P("plan")} plan, but the plan costs {P("expected")}, so it hasn't started. " +
                 $"Our team will contact you to refund or settle the difference. Reference: {P("reference")}.\n\nYour plan page: {P("link")}"),
+            "course.payment_mismatch" => ($"Your payment for {P("course")} didn't match",
+                $"We received {P("paid")} for {P("course")}, but the course costs {P("expected")}, so you aren't enrolled yet. Our team will contact you to refund or settle the difference. Reference: {P("reference")}.\n\n{P("link")}"),
             "boost.payment_mismatch" => ($"Your boost payment for {P("listing")} didn't match",
                 $"We received {P("paid")} for a boost on {P("listing")}, but the boost costs {P("expected")}, so it isn't on yet. Our team will contact you to refund or settle the difference. Reference: {P("reference")}.\n\n{P("link")}"),
             // Wave 4 (4d): banner ads.

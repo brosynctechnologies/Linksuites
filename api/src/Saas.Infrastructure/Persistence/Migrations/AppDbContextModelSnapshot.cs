@@ -7716,6 +7716,10 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(30)")
                         .HasColumnName("channel");
 
+                    b.Property<bool>("CouponClaimed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("coupon_claimed");
+
                     b.Property<string>("CouponCode")
                         .HasColumnType("text")
                         .HasColumnName("coupon_code");
