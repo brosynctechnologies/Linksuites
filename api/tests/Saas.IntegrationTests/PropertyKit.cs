@@ -19,7 +19,7 @@ public sealed class PropertyKit(ApiFixture api)
         var email = $"{name.ToLowerInvariant().Replace(' ', '-')}-{Guid.NewGuid():N}@example.com";
         var response = await api.SignUpAsync(client, "/api/auth/signup", new
         {
-            fullName = $"{name} Owner", email, password = "password123", country = "NG", product = "property", businessName = name,
+            fullName = $"{name} Owner", email, password = "orchid-lantern-73", country = "NG", product = "property", businessName = name,
         }, Ct);
         response.EnsureSuccessStatusCode();
         var auth = await Json(response);
@@ -40,9 +40,9 @@ public sealed class PropertyKit(ApiFixture api)
     {
         var client = api.CreateClient();
         email ??= $"{name.ToLowerInvariant().Replace(' ', '-')}-{Guid.NewGuid():N}@example.com";
-        var response = await api.SignUpAsync(client, "/api/auth/seeker/signup", new { fullName = $"{name} Seeker", email, password = "password123" }, Ct);
+        var response = await api.SignUpAsync(client, "/api/auth/seeker/signup", new { fullName = $"{name} Seeker", email, password = "orchid-lantern-73" }, Ct);
         if (!response.IsSuccessStatusCode)
-            response = await client.PostAsJsonAsync("/api/auth/seeker/login", new { email, password = "password123" }, Ct);
+            response = await client.PostAsJsonAsync("/api/auth/seeker/login", new { email, password = "orchid-lantern-73" }, Ct);
         response.EnsureSuccessStatusCode();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", (await Json(response)).GetProperty("accessToken").GetString());
         return client;
@@ -52,7 +52,7 @@ public sealed class PropertyKit(ApiFixture api)
     public async Task<HttpClient> AdminAsync()
     {
         await SeekerAsync("Admin", ApiFixture.AdminEmail); // makes sure the account exists
-        return (await PlatformAuthTests.PanelLoginAsync(api, ApiFixture.AdminEmail, "password123")).Client;
+        return (await PlatformAuthTests.PanelLoginAsync(api, ApiFixture.AdminEmail, "orchid-lantern-73")).Client;
     }
 
     public Task<Guid> LocationAsync(string slug) => api.WithDbAsync(db => db.Locations.Where(l => l.Slug == slug).Select(l => l.Id).SingleAsync(Ct));

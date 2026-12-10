@@ -76,7 +76,7 @@ public sealed class InvoiceFlowTests(ApiFixture api)
         var orders = api.CreateClient();
         (await api.SignUpAsync(orders, "/api/auth/signup", new
         {
-            fullName = "Multi", email, password = "password123", storeName = "Multi Store", whatsappNumber = "08031234567", country = "NG",
+            fullName = "Multi", email, password = "orchid-lantern-73", storeName = "Multi Store", whatsappNumber = "08031234567", country = "NG",
         }, Ct)).EnsureSuccessStatusCode();
 
         var wrongPassword = await api.SignUpAsync(api.CreateClient(), "/api/auth/signup",
@@ -86,8 +86,8 @@ public sealed class InvoiceFlowTests(ApiFixture api)
         var (invoicesClient, auth) = await api.SignupInvoicesAsync("Multi", email);
         Assert.Equal("invoices", auth.GetProperty("tenant").GetProperty("product").GetString());
 
-        var ordersLogin = await Json(await api.CreateClient().PostAsJsonAsync("/api/auth/login", new { email, password = "password123", product = "whatsapp-orders" }, Ct));
-        var invoicesLogin = await Json(await api.CreateClient().PostAsJsonAsync("/api/auth/login", new { email, password = "password123", product = "invoices" }, Ct));
+        var ordersLogin = await Json(await api.CreateClient().PostAsJsonAsync("/api/auth/login", new { email, password = "orchid-lantern-73", product = "whatsapp-orders" }, Ct));
+        var invoicesLogin = await Json(await api.CreateClient().PostAsJsonAsync("/api/auth/login", new { email, password = "orchid-lantern-73", product = "invoices" }, Ct));
         Assert.NotEqual(ordersLogin.GetProperty("tenant").GetProperty("id").GetGuid(), invoicesLogin.GetProperty("tenant").GetProperty("id").GetGuid());
 
         Assert.Equal(HttpStatusCode.Forbidden, (await invoicesClient.GetAsync("/api/products", Ct)).StatusCode);

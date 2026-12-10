@@ -24,7 +24,7 @@ public sealed class BlockerSuspensionTests(ApiFixture api)
         var client = api.CreateClient();
         var auth = await Json(await api.SignUpAsync(client, "/api/auth/signup", new
         {
-            fullName = $"{name} Owner", email = $"{name.ToLowerInvariant()}-{Guid.NewGuid():N}@example.com", password = "password123",
+            fullName = $"{name} Owner", email = $"{name.ToLowerInvariant()}-{Guid.NewGuid():N}@example.com", password = "orchid-lantern-73",
             country = "NG", product = "bookings", businessName = $"{name} Salon {Guid.NewGuid().ToString("N")[..4]}",
         }, Ct));
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth.GetProperty("accessToken").GetString());
@@ -59,7 +59,7 @@ public sealed class BlockerSuspensionTests(ApiFixture api)
         var (support, _, _) = await PlatformAuthTests.PanelAdminAsync(api, PlatformRole.Support);
         (await support.PostAsJsonAsync($"/api/platform/businesses/{tenantId}/suspend", new { reason = "Investigating fake bookings." }, Ct)).EnsureSuccessStatusCode();
 
-        var accept = await api.CreateClient().PostAsJsonAsync($"/api/auth/invites/{token}/accept", new { fullName = "New Staff", password = "password123" }, Ct);
+        var accept = await api.CreateClient().PostAsJsonAsync($"/api/auth/invites/{token}/accept", new { fullName = "New Staff", password = "orchid-lantern-73" }, Ct);
 
         Assert.Equal(HttpStatusCode.Forbidden, accept.StatusCode);
         Assert.False(await api.WithDbAsync(db => db.Memberships.IgnoreQueryFilters().AnyAsync(m => m.TenantId == tenantId && m.User!.Email == email, Ct)));

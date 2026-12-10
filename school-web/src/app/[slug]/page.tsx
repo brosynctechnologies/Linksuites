@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { API_URL } from "@/lib/config";
+import { internalRenderHeaders } from "@/lib/internal-render";
 import type { SchoolPublicDto } from "@/lib/types";
 import { SchoolSignIn, SchoolUnavailable } from "./school-sign-in";
 
@@ -16,7 +17,7 @@ type Lookup = { school: SchoolPublicDto } | { status: number };
 /** `GET /api/school/{slug}/public`, once per request for both the metadata and the page. Status 0: the API couldn't be reached. */
 const lookup = cache(async (slug: string): Promise<Lookup> => {
   try {
-    const res = await fetch(`${API_URL}/api/school/${encodeURIComponent(slug)}/public`, { headers: { Accept: "application/json" } });
+    const res = await fetch(`${API_URL}/api/school/${encodeURIComponent(slug)}/public`, { headers: { Accept: "application/json", ...internalRenderHeaders() } });
     if (!res.ok) return { status: res.status };
     return { school: (await res.json()) as SchoolPublicDto };
   } catch {

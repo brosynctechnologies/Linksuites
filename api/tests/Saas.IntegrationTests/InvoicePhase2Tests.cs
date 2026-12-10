@@ -113,11 +113,11 @@ public sealed class InvoicePhase2Tests(ApiFixture api)
         Assert.False(preview.GetProperty("hasAccount").GetBoolean());
         Assert.Equal("Boss Studio", preview.GetProperty("businessName").GetString());
 
-        var joined = await Json(await anon.PostAsJsonAsync($"/api/auth/invites/{token}/accept", new { fullName = "Acct", password = "password123" }, Ct));
+        var joined = await Json(await anon.PostAsJsonAsync($"/api/auth/invites/{token}/accept", new { fullName = "Acct", password = "orchid-lantern-73" }, Ct));
         Assert.Equal("Accountant", joined.GetProperty("tenant").GetProperty("role").GetString());
         Assert.Equal(tenantId, joined.GetProperty("tenant").GetProperty("id").GetGuid());
         Assert.Equal(HttpStatusCode.BadRequest,
-            (await anon.PostAsJsonAsync($"/api/auth/invites/{token}/accept", new { password = "password123" }, Ct)).StatusCode); // used
+            (await anon.PostAsJsonAsync($"/api/auth/invites/{token}/accept", new { password = "orchid-lantern-73" }, Ct)).StatusCode); // used
 
         var accountant = api.CreateClient();
         accountant.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", joined.GetProperty("accessToken").GetString());
@@ -163,7 +163,7 @@ public sealed class InvoicePhase2Tests(ApiFixture api)
         Assert.True((await Json(await anon.GetAsync($"/api/public/invites/{token}", Ct))).GetProperty("hasAccount").GetBoolean());
         Assert.Equal(HttpStatusCode.BadRequest,
             (await anon.PostAsJsonAsync($"/api/auth/invites/{token}/accept", new { password = "wrong-password" }, Ct)).StatusCode);
-        (await anon.PostAsJsonAsync($"/api/auth/invites/{token}/accept", new { password = "password123" }, Ct)).EnsureSuccessStatusCode();
+        (await anon.PostAsJsonAsync($"/api/auth/invites/{token}/accept", new { password = "orchid-lantern-73" }, Ct)).EnsureSuccessStatusCode();
 
         var businesses = await Json(await freelancer.GetAsync("/api/me/businesses", Ct));
         Assert.Equal(2, businesses.GetArrayLength());

@@ -116,7 +116,7 @@ public sealed class CourseWave2Tests(ApiFixture api)
         var client = api.CreateClient();
         var response = await api.SignUpAsync(client, "/api/auth/signup", new
         {
-            fullName = $"{name} Tutor", email = $"crs2-{name.ToLowerInvariant()}-{Guid.NewGuid():N}@example.com", password = "password123",
+            fullName = $"{name} Tutor", email = $"crs2-{name.ToLowerInvariant()}-{Guid.NewGuid():N}@example.com", password = "orchid-lantern-73",
             country = "NG", product = "courses", businessName = $"{name} Academy",
         }, Ct);
         response.EnsureSuccessStatusCode();
@@ -130,7 +130,7 @@ public sealed class CourseWave2Tests(ApiFixture api)
         var client = api.CreateClient();
         var response = await api.SignUpAsync(client, "/api/auth/learner/signup", new
         {
-            fullName = $"{name} Learner", email = $"crs2-{name.ToLowerInvariant()}-{Guid.NewGuid():N}@example.com", password = "password123",
+            fullName = $"{name} Learner", email = $"crs2-{name.ToLowerInvariant()}-{Guid.NewGuid():N}@example.com", password = "orchid-lantern-73",
         }, Ct);
         response.EnsureSuccessStatusCode();
         var auth = await Json(response);

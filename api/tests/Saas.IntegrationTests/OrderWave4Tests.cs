@@ -393,8 +393,8 @@ public sealed class OrderWave4Tests(ApiFixture api)
         Assert.Equal(HttpStatusCode.PaymentRequired, key.StatusCode);
         var id = await ProductAsync(s, "Rice", 1_000);
         var code = await PlaceAsync(s.Slug, id, 1);
-        Assert.False((await Json(await api.CreateClient().GetAsync($"/api/public/orders/{code}", Ct))).GetProperty("canPayOnline").GetBoolean());
-        var pay = await api.CreateClient().PostAsJsonAsync($"/api/public/orders/{code}/pay", new { }, Ct);
+        Assert.False((await Json(await api.CreateClient().GetAsync($"/api/public/orders/{await api.OrderTokenAsync(code)}", Ct))).GetProperty("canPayOnline").GetBoolean());
+        var pay = await api.CreateClient().PostAsJsonAsync($"/api/public/orders/{await api.OrderTokenAsync(code)}/pay", new { }, Ct);
         Assert.Equal(HttpStatusCode.Conflict, pay.StatusCode);
         Assert.Equal("online_payments_unavailable", (await Json(pay)).GetProperty("code").GetString());
     }
@@ -410,14 +410,14 @@ public sealed class OrderWave4Tests(ApiFixture api)
         var id = await ProductAsync(s, "Rice", 250_000);
         var placed = await Json(await api.CreateClient().PostAsJsonAsync($"/api/public/stores/{s.Slug}/orders", OrderBody(id, 2), Ct));
         var code = placed.GetProperty("code").GetString()!;
-        Assert.EndsWith($"/o/{code}?pay=1", placed.GetProperty("payUrl").GetString());
+        Assert.EndsWith($"/o/{await api.OrderTokenAsync(code)}?pay=1", placed.GetProperty("payUrl").GetString());
         Assert.Contains($"Pay online: ", Uri.UnescapeDataString(placed.GetProperty("whatsappUrl").GetString()!));
-        Assert.True((await Json(await api.CreateClient().GetAsync($"/api/public/orders/{code}", Ct))).GetProperty("canPayOnline").GetBoolean());
+        Assert.True((await Json(await api.CreateClient().GetAsync($"/api/public/orders/{await api.OrderTokenAsync(code)}", Ct))).GetProperty("canPayOnline").GetBoolean());
 
         var reference = await StartPayAsync(code);
         var init = api.Merchant.Initialized.Single(i => i.Reference == reference);
         Assert.Equal(500_000, init.AmountMinor);
-        Assert.Contains($"/o/{code}?reference=", init.CallbackUrl);
+        Assert.Contains($"/o/{await api.OrderTokenAsync(code)}?reference=", init.CallbackUrl);
 
         var body = ChargeBody(reference, 500_000);
         Assert.Equal(HttpStatusCode.Unauthorized, (await WebhookAsync(s.TenantId, body, Sign(body, "sk_test_someone_elses_key_000"))).StatusCode);
@@ -426,7 +426,7 @@ public sealed class OrderWave4Tests(ApiFixture api)
         Assert.Equal(HttpStatusCode.OK, (await WebhookAsync(s.TenantId, body, Sign(body, StoreKey))).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await WebhookAsync(s.TenantId, body, Sign(body, StoreKey))).StatusCode); // Paystack retries
         api.Merchant.Charges[reference] = new VerifiedCharge(reference, 500_000, "NGN", DateTimeOffset.UtcNow);
-        var afterReturn = await Json(await api.CreateClient().PostAsJsonAsync($"/api/public/orders/{code}/verify", new { reference }, Ct));
+        var afterReturn = await Json(await api.CreateClient().PostAsJsonAsync($"/api/public/orders/{await api.OrderTokenAsync(code)}/verify", new { reference }, Ct));
 
         Assert.Equal("Paid", afterReturn.GetProperty("paymentStatus").GetString());
         Assert.Equal("Paid", afterReturn.GetProperty("status").GetString());
@@ -437,7 +437,7 @@ public sealed class OrderWave4Tests(ApiFixture api)
         Assert.Equal("Succeeded", order.GetProperty("payments")[0].GetProperty("status").GetString());
         Assert.Equal(1, await api.WithDbAsync(db => db.Notifications.CountAsync(n => n.TenantId == s.TenantId && n.TemplateKey == "order.payment", Ct)));
 
-        var again = await api.CreateClient().PostAsJsonAsync($"/api/public/orders/{code}/pay", new { }, Ct);
+        var again = await api.CreateClient().PostAsJsonAsync($"/api/public/orders/{await api.OrderTokenAsync(code)}/pay", new { }, Ct);
         Assert.Equal("order_paid", (await Json(again)).GetProperty("code").GetString());
     }
 
@@ -450,7 +450,7 @@ public sealed class OrderWave4Tests(ApiFixture api)
         var reference = await StartPayAsync(code);
         api.Merchant.Charges[reference] = new VerifiedCharge(reference, 1_000, "NGN", DateTimeOffset.UtcNow);
 
-        var result = await Json(await api.CreateClient().PostAsJsonAsync($"/api/public/orders/{code}/verify", new { reference }, Ct));
+        var result = await Json(await api.CreateClient().PostAsJsonAsync($"/api/public/orders/{await api.OrderTokenAsync(code)}/verify", new { reference }, Ct));
 
         Assert.Equal("Unpaid", result.GetProperty("paymentStatus").GetString());
         var order = await Json(await s.Client.GetAsync($"/api/orders/{await OrderIdAsync(s, code)}", Ct));
@@ -496,7 +496,7 @@ public sealed class OrderWave4Tests(ApiFixture api)
         api.Merchant.Charges[refA] = new VerifiedCharge(refA, 100_000, "NGN", DateTimeOffset.UtcNow);
 
         // Store A's reference checked against store B's order, by the customer or by B's staff: not found, nothing applied.
-        Assert.Equal(HttpStatusCode.NotFound, (await api.CreateClient().PostAsJsonAsync($"/api/public/orders/{codeB}/verify", new { reference = refA }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await api.CreateClient().PostAsJsonAsync($"/api/public/orders/{await api.OrderTokenAsync(codeB)}/verify", new { reference = refA }, Ct)).StatusCode);
         var orderA = await OrderIdAsync(a, codeA);
         Assert.Equal(HttpStatusCode.NotFound, (await b.Client.PostAsync($"/api/orders/{orderA}/payments/{refA}/verify", null, Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await b.Client.GetAsync($"/api/orders/{orderA}", Ct)).StatusCode);
@@ -523,7 +523,7 @@ public sealed class OrderWave4Tests(ApiFixture api)
         Assert.Equal(JsonValueKind.Null, placed.GetProperty("payUrl").ValueKind);
         var code = placed.GetProperty("code").GetString()!;
         Assert.False((await PublicOrderAsync(code)).GetProperty("canPayOnline").GetBoolean());
-        var pay = await api.CreateClient().PostAsJsonAsync($"/api/public/orders/{code}/pay", new { }, Ct);
+        var pay = await api.CreateClient().PostAsJsonAsync($"/api/public/orders/{await api.OrderTokenAsync(code)}/pay", new { }, Ct);
         Assert.Equal("delivery_fee_not_agreed", (await Json(pay)).GetProperty("code").GetString());
     }
 
@@ -570,7 +570,7 @@ public sealed class OrderWave4Tests(ApiFixture api)
         if (!invite.IsSuccessStatusCode) throw new InvalidOperationException($"{(int)invite.StatusCode} {await invite.Content.ReadAsStringAsync(Ct)}");
         var link = (await api.WithDbAsync(db => db.Notifications.Where(n => n.TemplateKey == "team.invite" && n.Recipient == email).FirstAsync(Ct))).Payload["link"];
         var accepted = await api.CreateClient().PostAsJsonAsync($"/api/auth/invites/{link[(link.LastIndexOf('/') + 1)..]}/accept",
-            new { fullName = $"{role} Member", password = "password123" }, Ct);
+            new { fullName = $"{role} Member", password = "orchid-lantern-73" }, Ct);
         if (!accepted.IsSuccessStatusCode) throw new InvalidOperationException($"{(int)accepted.StatusCode} {await accepted.Content.ReadAsStringAsync(Ct)}");
         var client = api.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", (await Json(accepted)).GetProperty("accessToken").GetString());
@@ -603,14 +603,14 @@ public sealed class OrderWave4Tests(ApiFixture api)
 
     private async Task<string> StartPayAsync(string code)
     {
-        var response = await api.CreateClient().PostAsJsonAsync($"/api/public/orders/{code}/pay", new { email = "bola@example.com" }, Ct);
+        var response = await api.CreateClient().PostAsJsonAsync($"/api/public/orders/{await api.OrderTokenAsync(code)}/pay", new { email = "bola@example.com" }, Ct);
         if (!response.IsSuccessStatusCode) throw new InvalidOperationException($"{(int)response.StatusCode} {await response.Content.ReadAsStringAsync(Ct)}");
         var body = await Json(response);
         Assert.StartsWith("https://checkout.example/", body.GetProperty("authorizationUrl").GetString());
         return body.GetProperty("reference").GetString()!;
     }
 
-    private async Task<JsonElement> PublicOrderAsync(string code) => await Json(await api.CreateClient().GetAsync($"/api/public/orders/{code}", Ct));
+    private async Task<JsonElement> PublicOrderAsync(string code) => await Json(await api.CreateClient().GetAsync($"/api/public/orders/{await api.OrderTokenAsync(code)}", Ct));
 
     private Task<int> AlertCountAsync(Seller s) =>
         api.WithDbAsync(db => db.Notifications.CountAsync(n => n.TenantId == s.TenantId && n.TemplateKey == StockLedger.LowStockKind, Ct));

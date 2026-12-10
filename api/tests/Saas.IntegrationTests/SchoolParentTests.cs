@@ -115,7 +115,7 @@ public sealed class SchoolParentTests(ApiFixture api)
 
         // Final fix pass B (user decision I3, superseding the Task 15 R1 scope): the parent confirmed the address with the code at sign-up, so
         // a later code sign-in is no takeover. The password still signs in and the earlier session still works.
-        var login = await Json(await anonymous.PostAsJsonAsync("/api/auth/parent/login", new { email = parentEmail, password = "password123" }, Ct));
+        var login = await Json(await anonymous.PostAsJsonAsync("/api/auth/parent/login", new { email = parentEmail, password = "orchid-lantern-73" }, Ct));
         Assert.Equal(JsonValueKind.Null, login.GetProperty("tenant").ValueKind);
         Assert.Equal(2, (await Json(await byCode.GetAsync("/api/parent/children", Ct))).GetArrayLength()); // the code session works
         Assert.Equal(2, (await Json(await parent.GetAsync("/api/parent/children", Ct))).GetArrayLength()); // and so does the sign-up's
@@ -254,7 +254,7 @@ public sealed class SchoolParentTests(ApiFixture api)
         var token = await kit.InviteAsync(school, guardianId);
 
         // The teacher signs in to the same account as a parent (no business attached) and accepts.
-        var auth = await Json(await api.CreateClient().PostAsJsonAsync("/api/auth/parent/login", new { email = teacherEmail, password = "password123" }, Ct));
+        var auth = await Json(await api.CreateClient().PostAsJsonAsync("/api/auth/parent/login", new { email = teacherEmail, password = "orchid-lantern-73" }, Ct));
         var parent = api.CreateClient();
         parent.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth.GetProperty("accessToken").GetString());
         await Json(await parent.PostAsync($"/api/school-invites/{token}/accept", null, Ct));

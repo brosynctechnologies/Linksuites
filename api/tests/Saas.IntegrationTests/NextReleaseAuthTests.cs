@@ -34,7 +34,7 @@ public sealed class NextReleaseAuthTests(ApiFixture api)
         var client = api.CreateClient();
         var forgot = await client.PostAsJsonAsync("/api/auth/password/forgot", new { product = "property" }, Ct);
         Assert.Equal(HttpStatusCode.BadRequest, forgot.StatusCode);
-        var reset = await client.PostAsJsonAsync("/api/auth/password/reset", new { token = "x", newPassword = "password123" }, Ct);
+        var reset = await client.PostAsJsonAsync("/api/auth/password/reset", new { token = "x", newPassword = "orchid-lantern-73" }, Ct);
         Assert.Equal(HttpStatusCode.BadRequest, reset.StatusCode);
     }
 
@@ -50,14 +50,14 @@ public sealed class NextReleaseAuthTests(ApiFixture api)
         var client = api.CreateClient();
         for (var i = 0; i < 6; i++) await client.PostAsJsonAsync("/api/auth/seeker/login", new { email, password = "wrong-password" }, Ct);
 
-        Assert.True((await client.PostAsJsonAsync("/api/platform/auth/login", new { email, password = "password123" }, Ct)).IsSuccessStatusCode,
+        Assert.True((await client.PostAsJsonAsync("/api/platform/auth/login", new { email, password = "orchid-lantern-73" }, Ct)).IsSuccessStatusCode,
             "customer-side failures locked the console");
 
         var (_, other) = await PlatformRoleTests.AdminWithRoleAsync(api, PlatformRole.Support);
         var otherEmail = await api.WithDbAsync(db => db.Users.Where(u => u.Id == other).Select(u => u.Email!).SingleAsync(Ct));
         for (var i = 0; i < 6; i++) await client.PostAsJsonAsync("/api/platform/auth/login", new { email = otherEmail, password = "wrong-password" }, Ct);
-        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/platform/auth/login", new { email = otherEmail, password = "password123" }, Ct)).StatusCode);
-        Assert.True((await client.PostAsJsonAsync("/api/auth/seeker/login", new { email = otherEmail, password = "password123" }, Ct)).IsSuccessStatusCode,
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/platform/auth/login", new { email = otherEmail, password = "orchid-lantern-73" }, Ct)).StatusCode);
+        Assert.True((await client.PostAsJsonAsync("/api/auth/seeker/login", new { email = otherEmail, password = "orchid-lantern-73" }, Ct)).IsSuccessStatusCode,
             "console failures locked the customer account");
     }
 
@@ -92,7 +92,7 @@ public sealed class NextReleaseAuthTests(ApiFixture api)
         (await agency.Client.PostAsJsonAsync("/api/team/invites", new { email, role = "Staff" }, Ct)).EnsureSuccessStatusCode();
         var link = (await api.WithDbAsync(db => db.Notifications.Where(n => n.TemplateKey == "team.invite" && n.Recipient == email).FirstAsync(Ct))).Payload["link"];
         var accepted = await Json(await api.CreateClient().PostAsJsonAsync($"/api/auth/invites/{link[(link.LastIndexOf('/') + 1)..]}/accept",
-            new { fullName = "Agency Staff", password = "password123" }, Ct));
+            new { fullName = "Agency Staff", password = "orchid-lantern-73" }, Ct));
         var staff = api.CreateClient();
         staff.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accepted.GetProperty("accessToken").GetString());
         var earnings = await staff.GetAsync("/api/property/earnings", Ct);

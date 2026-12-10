@@ -424,7 +424,7 @@ public sealed partial class SchoolPlatformTests(ApiFixture api)
         var client = api.CreateClient();
         Task<HttpResponseMessage> SignupAsync(string businessName, string? slug) => api.SignUpAsync(client, "/api/auth/signup", new
         {
-            fullName = "Reserved Proprietor", email = $"reserved-{Guid.NewGuid():N}@example.com", password = "password123", country = "NG",
+            fullName = "Reserved Proprietor", email = $"reserved-{Guid.NewGuid():N}@example.com", password = "orchid-lantern-73", country = "NG",
             product = "school", businessName, slug,
         }, Ct);
 
@@ -462,7 +462,7 @@ public sealed partial class SchoolPlatformTests(ApiFixture api)
         var client = api.CreateClient();
         var auth = await Json(await api.SignUpAsync(client, "/api/auth/signup", new
         {
-            fullName = "Grandfathered Owner", email = $"gf-{Guid.NewGuid():N}@example.com", password = "password123", country = "NG",
+            fullName = "Grandfathered Owner", email = $"gf-{Guid.NewGuid():N}@example.com", password = "orchid-lantern-73", country = "NG",
             product, businessName = name, storeName = name, whatsappNumber = "+2348099999999",
         }, Ct));
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth.GetProperty("accessToken").GetString());
@@ -517,7 +517,7 @@ public sealed partial class SchoolPlatformTests(ApiFixture api)
         var wanted = $"my-invoices-{Guid.NewGuid().ToString("N")[..6]}";
         var refused = await api.SignUpAsync(api.CreateClient(), "/api/auth/signup", new
         {
-            fullName = "Invoice Owner", email = $"inv-{Guid.NewGuid():N}@example.com", password = "password123", country = "NG",
+            fullName = "Invoice Owner", email = $"inv-{Guid.NewGuid():N}@example.com", password = "orchid-lantern-73", country = "NG",
             product = "invoices", businessName = "My Invoices", slug = wanted,
         }, Ct);
         Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
@@ -537,7 +537,7 @@ public sealed partial class SchoolPlatformTests(ApiFixture api)
 
         var response = await api.SignUpAsync(api.CreateClient(), "/api/auth/signup", new
         {
-            fullName = "Race Proprietor", email, password = "password123", country = "NG", product = "school", businessName = "Race School", slug = stale,
+            fullName = "Race Proprietor", email, password = "orchid-lantern-73", country = "NG", product = "school", businessName = "Race School", slug = stale,
         }, Ct);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
@@ -569,7 +569,7 @@ public sealed partial class SchoolPlatformTests(ApiFixture api)
 
             var response = await api.SignUpAsync(api.CreateClient(), "/api/auth/signup", new
             {
-                fullName = "Second Owner", email = $"second-{Guid.NewGuid():N}@example.com", password = "password123", country = "NG",
+                fullName = "Second Owner", email = $"second-{Guid.NewGuid():N}@example.com", password = "orchid-lantern-73", country = "NG",
                 product, businessName = $"Moved Link {suffix}",
             }, Ct);
 
@@ -599,10 +599,10 @@ public sealed partial class SchoolPlatformTests(ApiFixture api)
         }
         const string rename = "We couldn't set up your account with that business name. Try a slightly different name.";
         Assert.Equal(("slug", "That link is taken. Choose another."),
-            Of(new("Ada", "a@example.com", "password123", "NG", Product: "school", BusinessName: "St Anne's", Slug: "st-annes")));
-        Assert.Equal(("businessName", rename), Of(new("Ada", "a@example.com", "password123", "NG", Product: "school", BusinessName: "St Anne's")));
-        Assert.Equal(("businessName", rename), Of(new("Ada", "a@example.com", "password123", "NG", Product: "bookings", BusinessName: "Ada's Salon")));
-        Assert.Equal(("storeName", rename), Of(new("Ada", "a@example.com", "password123", "NG", StoreName: "Ada's Shop", WhatsappNumber: "08031234567")));
+            Of(new("Ada", "a@example.com", "orchid-lantern-73", "NG", Product: "school", BusinessName: "St Anne's", Slug: "st-annes")));
+        Assert.Equal(("businessName", rename), Of(new("Ada", "a@example.com", "orchid-lantern-73", "NG", Product: "school", BusinessName: "St Anne's")));
+        Assert.Equal(("businessName", rename), Of(new("Ada", "a@example.com", "orchid-lantern-73", "NG", Product: "bookings", BusinessName: "Ada's Salon")));
+        Assert.Equal(("storeName", rename), Of(new("Ada", "a@example.com", "orchid-lantern-73", "NG", StoreName: "Ada's Shop", WhatsappNumber: "08031234567")));
     }
 
     [Fact]

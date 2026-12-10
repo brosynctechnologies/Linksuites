@@ -46,12 +46,23 @@ public sealed record QuoteDto(
     IReadOnlyList<QuoteLineDto> Lines, long SubtotalMinor, long DeliveryFeeMinor, long DiscountMinor,
     long TotalMinor, string Currency, string? DiscountMessage);
 
-public sealed record PlaceOrderResult(string Code, long Number, long TotalMinor, string Currency, string WhatsappUrl, string OrderUrl, string? PayUrl = null);
+/// <summary>Security pass: a public order link's token (32 lower-case hex characters for new orders, 64 for ones backfilled at migration).</summary>
+public static class OrderTokens
+{
+    /// <summary>The token as stored, or null when it can't be one (a short order code, say), so no lookup is made.</summary>
+    public static string? Normalize(string? token)
+    {
+        var t = (token ?? "").Trim().ToLowerInvariant();
+        return t.Length is >= 32 and <= 64 && t.All(char.IsAsciiHexDigitLower) ? t : null;
+    }
+}
+
+public sealed record PlaceOrderResult(string Token, string Code, long Number, long TotalMinor, string Currency, string WhatsappUrl, string OrderUrl, string? PayUrl = null);
 
 public sealed record PublicOrderItemDto(string Name, string? Variant, int Quantity, long LineTotalMinor);
 
 public sealed record PublicOrderDto(
-    string Code, long Number, string StoreName, string StoreSlug, OrderStatus Status, OrderPaymentStatus PaymentStatus,
+    string Token, string Code, long Number, string StoreName, string StoreSlug, OrderStatus Status, OrderPaymentStatus PaymentStatus,
     Fulfilment Fulfilment, IReadOnlyList<PublicOrderItemDto> Items, long SubtotalMinor, long DeliveryFeeMinor,
     long DiscountMinor, long TotalMinor, string Currency, DateTimeOffset CreatedAt, string WhatsappUrl, bool ShowBranding,
     bool DeliveryToBeAgreed = false, bool CanPayOnline = false);

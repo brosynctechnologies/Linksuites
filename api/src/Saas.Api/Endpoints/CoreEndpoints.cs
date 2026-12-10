@@ -239,6 +239,8 @@ public static class RateLimits
     public const string Auth = "auth";
     public const string Otp = "otp";
     public const string PublicWrite = "public-write";
+    /// <summary>Security pass: the public order page, per IP (RateLimits:PublicOrdersPerMinute, default 30).</summary>
+    public const string PublicOrder = "public-order";
     /// <summary>Payment provider webhooks: per IP but high, because one provider sends every business's webhooks from a few IPs.</summary>
     public const string Webhook = "webhook";
     public const string Preview = "preview";

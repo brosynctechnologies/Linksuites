@@ -10,7 +10,7 @@ namespace Saas.Application.School;
 public static class StudentLogins
 {
     public const string EmailDomain = "@students.schoollink.invalid";
-    public const int MinPasswordLength = 8;
+    public const int MinPasswordLength = 10; // security pass (new passwords; existing ones keep working)
 
     /// <summary>True for a student's synthetic email. Such accounts get no email, no email code and no email sign-in.</summary>
     public static bool IsStudentEmail(string? email) => email is not null && email.EndsWith(EmailDomain, StringComparison.OrdinalIgnoreCase);

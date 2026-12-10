@@ -172,7 +172,7 @@ public sealed class SecAuthTests(ApiFixture api)
         var email = await api.WithDbAsync(db => db.Users.Where(u => u.Id == userId).Select(u => u.Email!).SingleAsync(Ct));
         async Task<(Guid Challenge, string Code)> ChallengeAsync()
         {
-            var challenge = await Json(await api.CreateClient().PostAsJsonAsync("/api/platform/auth/login", new { email, password = "password123" }, Ct));
+            var challenge = await Json(await api.CreateClient().PostAsJsonAsync("/api/platform/auth/login", new { email, password = "orchid-lantern-73" }, Ct));
             var code = (await api.WithDbAsync(db => db.Notifications.Where(n => n.TemplateKey == "admin.code" && n.Recipient == email)
                 .OrderByDescending(n => n.CreatedAt).FirstAsync(Ct))).Payload["code"];
             return (challenge.GetProperty("challengeId").GetGuid(), code);
@@ -247,7 +247,7 @@ public sealed class SecAuthTests(ApiFixture api)
         await Task.WhenAll(Enumerable.Range(0, 10).Select(i =>
             api.CreateClient().PostAsJsonAsync("/api/platform/auth/login", new { email, password = $"wrong-console-{i}" }, Ct)));
         Assert.NotNull(await api.WithDbAsync(db => db.Users.Where(u => u.Id == userId).Select(u => u.ConsoleLockoutEnd).SingleAsync(Ct)));
-        await ProblemAsync(await api.CreateClient().PostAsJsonAsync("/api/platform/auth/login", new { email, password = "password123" }, Ct),
+        await ProblemAsync(await api.CreateClient().PostAsJsonAsync("/api/platform/auth/login", new { email, password = "orchid-lantern-73" }, Ct),
             HttpStatusCode.BadRequest);
     }
 
@@ -311,5 +311,129 @@ public sealed class SecAuthTests(ApiFixture api)
         await api.DrainAccountEmailsAsync();
         Assert.Equal(1, await SentAsync(email, "password.reset"));
         Assert.True(await SentAsync(email, "otp") >= 2); // the sign-up's code and this one
+    }
+
+    // ---------- 7. Unconfirmed sign-ups are cleaned up; sign-up emails to one address are capped ----------
+
+    private Task<Guid> UserIdAsync(string email) => api.WithDbAsync(db => db.Users.Where(u => u.Email == email).Select(u => u.Id).SingleAsync(Ct));
+
+    private Task<List<Guid>> TenantIdsAsync(Guid userId) =>
+        api.WithDbAsync(db => db.Memberships.IgnoreQueryFilters().Where(m => m.UserId == userId).Select(m => m.TenantId).ToListAsync(Ct));
+
+    private Task<(int Accounts, int Businesses)> CleanUpAsync(DateTimeOffset now, params Guid[] only) =>
+        api.AsTenantAsync<Saas.Infrastructure.Auth.AbandonedSignupJobs, (int Accounts, int Businesses)>(Guid.Empty, j => j.RunOnceAsync(now, Ct, only));
+
+    /// <summary>
+    /// 48 hours after a sign-up nobody confirmed, the account and the empty business it made are removed. A newer one, a confirmed one, one
+    /// whose business has more than its provisioning, and one sharing its business with someone else are kept.
+    /// </summary>
+    [Fact]
+    public async Task Unconfirmed_signups_are_removed_after_48_hours_with_their_empty_business()
+    {
+        async Task<(string Email, Guid User, List<Guid> Tenants)> PendingAsync(string what)
+        {
+            var email = NewEmail(what);
+            Assert.False((await Json(await api.CreateClient().PostAsJsonAsync("/api/auth/signup", Business(email, Password), Ct))).TryGetProperty("accessToken", out _));
+            var user = await UserIdAsync(email);
+            return (email, user, await TenantIdsAsync(user));
+        }
+        var abandoned = await PendingAsync("sec-abandoned");
+        var withData = await PendingAsync("sec-abandoned-data");
+        var shared = await PendingAsync("sec-abandoned-shared");
+        var confirmed = await ConfirmedOwnerAsync("sec-abandoned-confirmed");
+        var confirmedId = await UserIdAsync(confirmed);
+        Assert.Single(abandoned.Tenants);
+
+        // Something made in one business after its provisioning (as a customer's order would be); someone else joins another.
+        await api.WithDbAsync(async db =>
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE memberships SET updated_at = now() + interval '1 hour' WHERE tenant_id = {withData.Tenants[0]}", Ct);
+            db.Memberships.Add(new Membership { TenantId = shared.Tenants[0], UserId = confirmedId, Role = MemberRole.Staff });
+            return await db.SaveChangesAsync(Ct);
+        });
+
+        var all = new[] { abandoned.User, withData.User, shared.User, confirmedId };
+        // Not yet 48 hours: nothing goes.
+        Assert.Equal((0, 0), await CleanUpAsync(DateTimeOffset.UtcNow.AddHours(47), all));
+        Assert.Equal((1, 1), await CleanUpAsync(DateTimeOffset.UtcNow.AddHours(49), all));
+
+        await api.WithDbAsync(async db =>
+        {
+            Assert.False(await db.Users.AnyAsync(u => u.Id == abandoned.User, Ct));
+            Assert.False(await db.Tenants.IgnoreQueryFilters().AnyAsync(t => t.Id == abandoned.Tenants[0], Ct));
+            Assert.False(await db.Memberships.IgnoreQueryFilters().AnyAsync(m => m.TenantId == abandoned.Tenants[0], Ct));
+            foreach (var kept in new[] { withData.User, shared.User, confirmedId }) Assert.True(await db.Users.AnyAsync(u => u.Id == kept, Ct));
+            Assert.True(await db.Tenants.IgnoreQueryFilters().AnyAsync(t => t.Id == withData.Tenants[0], Ct));
+            Assert.True(await db.Tenants.IgnoreQueryFilters().AnyAsync(t => t.Id == shared.Tenants[0], Ct));
+            return 0;
+        });
+        // The address is free again: signing up with it starts over.
+        Assert.Equal(HttpStatusCode.OK, (await api.CreateClient().PostAsJsonAsync("/api/auth/signup", Business(abandoned.Email, Password), Ct)).StatusCode);
+    }
+
+    /// <summary>At most 6 sign-up emails (codes or "someone tried to sign up" notices) go to one address a day, however often it's typed.</summary>
+    [Fact]
+    public async Task Signup_emails_to_one_address_are_capped_at_six_a_day()
+    {
+        var confirmed = await ConfirmedOwnerAsync("sec-cap-confirmed");
+        for (var i = 0; i < 9; i++)
+            Assert.Equal(HttpStatusCode.OK, (await api.CreateClient().PostAsJsonAsync("/api/auth/signup", Business(confirmed, Password), Ct)).StatusCode);
+        Assert.Equal(6 - 1, await SentAsync(confirmed, "account.exists")); // its own sign-up's code was the first of the 6
+
+        var pending = NewEmail("sec-cap-pending");
+        for (var i = 0; i < 9; i++)
+        {
+            Assert.Equal(HttpStatusCode.OK, (await api.CreateClient().PostAsJsonAsync("/api/auth/signup", Business(pending, Password), Ct)).StatusCode);
+            // Past the separate 3-codes-in-10-minutes limit, so only the daily cap is left to stop them.
+            await api.WithDbAsync(db => db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE otp_codes SET created_at = created_at - interval '11 minutes' WHERE target = {pending}", Ct));
+        }
+        Assert.Equal(6, await SentAsync(pending, "otp"));
+    }
+
+    // ---------- 9. New passwords: at least 10 characters and not a common one; existing passwords keep working ----------
+
+    /// <summary>A short or common new password is refused at sign-up, password change and reset.</summary>
+    [Theory]
+    [InlineData("kestrel42")] // 9 characters
+    [InlineData("password1234")]
+    [InlineData("Qwertyuiop")]
+    [InlineData("P@ssw0rd2024!")]
+    [InlineData("iloveyou2025")]
+    [InlineData("1234567890")]
+    [InlineData("zzzzzzzzzzzz")]
+    public async Task Short_or_common_new_passwords_are_refused(string weak)
+    {
+        var signup = await api.CreateClient().PostAsJsonAsync("/api/auth/signup", Business(NewEmail("sec-weak"), weak), Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, signup.StatusCode);
+
+        var email = await ConfirmedOwnerAsync("sec-weak-change");
+        var auth = await Json(await api.CreateClient().PostAsJsonAsync("/api/auth/login", new { email, password = Password }, Ct));
+        var client = Bearer(api.CreateClient(), auth);
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await client.PostAsJsonAsync("/api/auth/password/change", new { currentPassword = Password, newPassword = weak }, Ct)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await api.CreateClient().PostAsJsonAsync("/api/auth/password/forgot", new { email }, Ct)).StatusCode);
+        var link = (await api.WithDbAsync(db => db.Notifications.Where(n => n.TemplateKey == "password.reset" && n.Recipient == email)
+            .OrderByDescending(n => n.CreatedAt).FirstAsync(Ct))).Payload["link"];
+        var fragment = System.Web.HttpUtility.ParseQueryString(link[(link.IndexOf('#') + 1)..]);
+        Assert.Equal(HttpStatusCode.BadRequest, (await api.CreateClient().PostAsJsonAsync("/api/auth/password/reset",
+            new { email = fragment["email"], token = fragment["token"], newPassword = weak }, Ct)).StatusCode);
+        // The account's password is unchanged.
+        await Json(await api.CreateClient().PostAsJsonAsync("/api/auth/login", new { email, password = Password }, Ct));
+    }
+
+    /// <summary>A password set before the rule (8 or 9 characters, or a common one) still signs in.</summary>
+    [Fact]
+    public async Task Existing_short_passwords_keep_working()
+    {
+        var email = await ConfirmedOwnerAsync("sec-old-password");
+        await api.WithDbAsync(async db =>
+        {
+            var user = await db.Users.SingleAsync(u => u.Email == email, Ct);
+            user.PasswordHash = new Microsoft.AspNetCore.Identity.PasswordHasher<AppUser>().HashPassword(user, "oldpass1");
+            return await db.SaveChangesAsync(Ct);
+        });
+        await Json(await api.CreateClient().PostAsJsonAsync("/api/auth/login", new { email, password = "oldpass1" }, Ct));
     }
 }

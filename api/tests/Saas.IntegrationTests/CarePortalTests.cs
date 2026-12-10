@@ -64,7 +64,7 @@ public sealed class CarePortalTests(ApiFixture api)
     {
         var email = $"portal-{Guid.NewGuid():N}@example.com";
         var client = api.CreateClient();
-        var auth = await Json(await api.SignUpAsync(client, "/api/auth/parent/signup", new { fullName = name, email, password = "password123" }, Ct));
+        var auth = await Json(await api.SignUpAsync(client, "/api/auth/parent/signup", new { fullName = name, email, password = "orchid-lantern-73" }, Ct));
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth.GetProperty("accessToken").GetString());
         return (client, auth.GetProperty("user").GetProperty("id").GetGuid(), email);
     }
@@ -777,8 +777,8 @@ public sealed class CarePortalTests(ApiFixture api)
         var patientId = Id(await kit.PatientAsync(clinic, "Auth", "Patient"));
         var email = $"patient-{Guid.NewGuid():N}@example.com";
         var client = api.CreateClient();
-        await Json(await api.SignUpAsync(client, "/api/auth/patient/signup", new { fullName = "Auth Patient", email, password = "password123" }, Ct));
-        var login = await Json(await client.PostAsJsonAsync("/api/auth/patient/login", new { email, password = "password123" }, Ct));
+        await Json(await api.SignUpAsync(client, "/api/auth/patient/signup", new { fullName = "Auth Patient", email, password = "orchid-lantern-73" }, Ct));
+        var login = await Json(await client.PostAsJsonAsync("/api/auth/patient/login", new { email, password = "orchid-lantern-73" }, Ct));
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", login.GetProperty("accessToken").GetString());
         await LinkAsync(client, clinic, patientId);
         await Json(await client.GetAsync($"{P(patientId)}/record", Ct));
@@ -824,7 +824,7 @@ public sealed class CarePortalTests(ApiFixture api)
     private async Task<HttpClient> PortalLoginAsync(string email)
     {
         var client = api.CreateClient();
-        var auth = await Json(await client.PostAsJsonAsync("/api/auth/patient/login", new { email, password = "password123" }, Ct));
+        var auth = await Json(await client.PostAsJsonAsync("/api/auth/patient/login", new { email, password = "orchid-lantern-73" }, Ct));
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth.GetProperty("accessToken").GetString());
         return client;
     }
@@ -834,7 +834,7 @@ public sealed class CarePortalTests(ApiFixture api)
     {
         var anonymous = api.CreateClient();
         if (!await api.WithDbAsync(db => db.Users.AnyAsync(u => u.NormalizedEmail == email.ToUpperInvariant(), Ct)))
-            await Json(await api.SignUpAsync(anonymous, "/api/auth/patient/signup", new { fullName = "Code Family", email, password = "password123" }, Ct));
+            await Json(await api.SignUpAsync(anonymous, "/api/auth/patient/signup", new { fullName = "Code Family", email, password = "orchid-lantern-73" }, Ct));
         (await anonymous.PostAsJsonAsync("/api/auth/otp/request", new { email }, Ct)).EnsureSuccessStatusCode();
         var code = (await api.WithDbAsync(db => db.Notifications.Where(n => n.TemplateKey == "otp" && n.Recipient == email)
             .OrderByDescending(n => n.CreatedAt).FirstAsync(Ct))).Payload["code"];
@@ -865,13 +865,13 @@ public sealed class CarePortalTests(ApiFixture api)
         await ProblemAsync(await anonymous.PostAsJsonAsync("/api/auth/otp/verify", new { email, code }, Ct), HttpStatusCode.BadRequest);
         Assert.Equal((false, (DateTimeOffset?)null), await StateAsync());
         // Still the squatter's password at this point.
-        Assert.True((await anonymous.PostAsJsonAsync("/api/auth/patient/login", new { email, password = "password123" }, Ct)).IsSuccessStatusCode);
+        Assert.True((await anonymous.PostAsJsonAsync("/api/auth/patient/login", new { email, password = "orchid-lantern-73" }, Ct)).IsSuccessStatusCode);
 
         await ConfirmByCodeAsync(email);
         var (confirmed, at) = await StateAsync();
         Assert.True(confirmed);
         Assert.NotNull(at);
-        Assert.False((await anonymous.PostAsJsonAsync("/api/auth/patient/login", new { email, password = "password123" }, Ct)).IsSuccessStatusCode);
+        Assert.False((await anonymous.PostAsJsonAsync("/api/auth/patient/login", new { email, password = "orchid-lantern-73" }, Ct)).IsSuccessStatusCode);
     }
 
     /// <summary>The emailed sign-in code most recently sent to <paramref name="email"/>.</summary>
@@ -910,18 +910,18 @@ public sealed class CarePortalTests(ApiFixture api)
         await Json(await anonymous.PostAsJsonAsync("/api/auth/refresh", new { refreshToken = session.GetProperty("refreshToken").GetString() }, Ct));
 
         // First confirmation: the password set before it no longer signs in; a reset (a mailbox proof too) restores one.
-        Assert.False((await anonymous.PostAsJsonAsync("/api/auth/login", new { email, password = "password123" }, Ct)).IsSuccessStatusCode);
+        Assert.False((await anonymous.PostAsJsonAsync("/api/auth/login", new { email, password = "orchid-lantern-73" }, Ct)).IsSuccessStatusCode);
         (await anonymous.PostAsJsonAsync("/api/auth/password/forgot", new { email }, Ct)).EnsureSuccessStatusCode();
         var link = (await api.WithDbAsync(db => db.Notifications.Where(n => n.TemplateKey == "password.reset" && n.Recipient == email)
             .OrderByDescending(n => n.CreatedAt).FirstAsync(Ct))).Payload["link"];
         var fragment = System.Web.HttpUtility.ParseQueryString(link[(link.IndexOf('#') + 1)..]);
-        (await anonymous.PostAsJsonAsync("/api/auth/password/reset", new { email = fragment["email"], token = fragment["token"], newPassword = "password456" }, Ct))
+        (await anonymous.PostAsJsonAsync("/api/auth/password/reset", new { email = fragment["email"], token = fragment["token"], newPassword = "violet-harbour-56" }, Ct))
             .EnsureSuccessStatusCode();
-        await Json(await anonymous.PostAsJsonAsync("/api/auth/login", new { email, password = "password456" }, Ct));
+        await Json(await anonymous.PostAsJsonAsync("/api/auth/login", new { email, password = "violet-harbour-56" }, Ct));
 
         // Already confirmed: a later code sign-in is no takeover, so the password stays.
         await Json(await anonymous.PostAsJsonAsync("/api/auth/otp/verify", new { email, code = await RequestCodeAsync(email) }, Ct));
-        await Json(await anonymous.PostAsJsonAsync("/api/auth/login", new { email, password = "password456" }, Ct));
+        await Json(await anonymous.PostAsJsonAsync("/api/auth/login", new { email, password = "violet-harbour-56" }, Ct));
     }
 
     /// <summary>
@@ -942,19 +942,19 @@ public sealed class CarePortalTests(ApiFixture api)
         await api.LegacyUnconfirmedAccountAsync(email, name: "Squatter");
         var pending = await Json(await anonymous.PostAsJsonAsync("/api/auth/signup", new
         {
-            fullName = "Squatter", email, password = "password123", country = "NG", product = "care", businessName = $"Squat Clinic {Guid.NewGuid():N}",
+            fullName = "Squatter", email, password = "orchid-lantern-73", country = "NG", product = "care", businessName = $"Squat Clinic {Guid.NewGuid():N}",
         }, Ct));
         Assert.True(pending.GetProperty("confirmationRequired").GetBoolean()); // still no session from the sign-up itself
-        var squatterBusiness = await Json(await anonymous.PostAsJsonAsync("/api/auth/login", new { email, password = "password123", product = "care" }, Ct));
-        var squatterLogin = await Json(await anonymous.PostAsJsonAsync("/api/auth/patient/login", new { email, password = "password123" }, Ct));
+        var squatterBusiness = await Json(await anonymous.PostAsJsonAsync("/api/auth/login", new { email, password = "orchid-lantern-73", product = "care" }, Ct));
+        var squatterLogin = await Json(await anonymous.PostAsJsonAsync("/api/auth/patient/login", new { email, password = "orchid-lantern-73" }, Ct));
         var squatterPortal = api.CreateClient();
         squatterPortal.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", squatterLogin.GetProperty("accessToken").GetString());
         await ProblemAsync(await AcceptAsync(squatterPortal, token), HttpStatusCode.Conflict, OtherEmail); // not confirmed
 
         await Task.Delay(TimeSpan.FromMilliseconds(1100), Ct); // the squatter's tokens fall in an earlier second than the confirmation
         await Json(await anonymous.PostAsJsonAsync("/api/auth/otp/verify", new { email, code = await RequestCodeAsync(email) }, Ct));
-        Assert.False((await anonymous.PostAsJsonAsync("/api/auth/login", new { email, password = "password123" }, Ct)).IsSuccessStatusCode);
-        Assert.False((await anonymous.PostAsJsonAsync("/api/auth/patient/login", new { email, password = "password123" }, Ct)).IsSuccessStatusCode);
+        Assert.False((await anonymous.PostAsJsonAsync("/api/auth/login", new { email, password = "orchid-lantern-73" }, Ct)).IsSuccessStatusCode);
+        Assert.False((await anonymous.PostAsJsonAsync("/api/auth/patient/login", new { email, password = "orchid-lantern-73" }, Ct)).IsSuccessStatusCode);
         foreach (var refresh in new[] { squatterBusiness, squatterLogin })
             Assert.False((await anonymous.PostAsJsonAsync("/api/auth/refresh", new { refreshToken = refresh.GetProperty("refreshToken").GetString() }, Ct)).IsSuccessStatusCode);
 
@@ -1021,7 +1021,7 @@ public sealed class CarePortalTests(ApiFixture api)
         var email = $"{local}@example.com";
         var unconfirmed = api.CreateClient();
         await api.LegacyUnconfirmedAccountAsync(email, name: "Bound Family");
-        var auth = await Json(await unconfirmed.PostAsJsonAsync("/api/auth/patient/login", new { email, password = "password123" }, Ct));
+        var auth = await Json(await unconfirmed.PostAsJsonAsync("/api/auth/patient/login", new { email, password = "orchid-lantern-73" }, Ct));
         unconfirmed.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth.GetProperty("accessToken").GetString());
         await ProblemAsync(await AcceptAsync(unconfirmed, token), HttpStatusCode.Conflict, OtherEmail);
         Assert.Equal(1, await PendingInvitesAsync(patientId));
@@ -1038,7 +1038,7 @@ public sealed class CarePortalTests(ApiFixture api)
 
         // R1: whoever registered the address first with a password has lost the account to the mailbox's owner: the password no longer
         // signs in, the refresh token is revoked, and the old (still unexpired) access token can neither accept an invite nor read the record.
-        Assert.False((await api.CreateClient().PostAsJsonAsync("/api/auth/patient/login", new { email, password = "password123" }, Ct)).IsSuccessStatusCode);
+        Assert.False((await api.CreateClient().PostAsJsonAsync("/api/auth/patient/login", new { email, password = "orchid-lantern-73" }, Ct)).IsSuccessStatusCode);
         Assert.False((await api.CreateClient().PostAsJsonAsync("/api/auth/refresh",
             new { refreshToken = auth.GetProperty("refreshToken").GetString() }, Ct)).IsSuccessStatusCode);
         var second = TokenOf((await InviteAsync(clinic.Owner, patientId, email: email)).GetProperty("link").GetString()!);

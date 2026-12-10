@@ -80,7 +80,7 @@ function AcceptForm({ token, invite }: { token: string; invite: PublicInviteDto 
     if (!invite.hasAccount) {
       const missing: Record<string, string[]> = {};
       if (!fullName.trim()) missing.fullName = ["Enter your full name."];
-      if (password.length < 8) missing.password = ["Password must be at least 8 characters."];
+      if (password.length < 10) missing.password = ["Password must be at least 10 characters."];
       if (Object.keys(missing).length > 0) return setError(new ApiError(400, { detail: "Some details are missing:", errors: missing }));
     }
     setBusy(true);
@@ -117,7 +117,7 @@ function AcceptForm({ token, invite }: { token: string; invite: PublicInviteDto 
         autoComplete={invite.hasAccount ? "current-password" : "new-password"}
         required
         minLength={invite.hasAccount ? undefined : 8}
-        hint={invite.hasAccount ? undefined : "At least 8 characters."}
+        hint={invite.hasAccount ? undefined : "At least 10 characters."}
         value={password}
         onChange={(e) => setPassword(e.target.value)}
         error={error?.field("password")}

@@ -103,7 +103,7 @@ public sealed class CarePostBuildTests(ApiFixture api)
         var portal = api.CreateClient();
         var portalEmail = $"review-family-{Guid.NewGuid():N}@example.com";
         var auth = await Json(await api.SignUpAsync(portal, "/api/auth/patient/signup",
-            new { fullName = "Review Family", email = portalEmail, password = "password123" }, Ct));
+            new { fullName = "Review Family", email = portalEmail, password = "orchid-lantern-73" }, Ct));
         portal.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth.GetProperty("accessToken").GetString());
         await Json(await portal.PostAsJsonAsync($"/api/care-portal/invites/{link[(link.LastIndexOf('/') + 1)..]}/accept", new { relationship = "Parent" }, Ct));
         var portalUserId = await api.WithDbAsync(db => db.Users.Where(u => u.Email == portalEmail).Select(u => u.Id).FirstAsync(Ct));

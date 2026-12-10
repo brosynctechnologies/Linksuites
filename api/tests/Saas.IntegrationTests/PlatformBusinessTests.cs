@@ -64,7 +64,7 @@ public sealed class PlatformBusinessTests(ApiFixture api)
         var slugName = $"Corner Shop {Guid.NewGuid().ToString("N")[..6]}";
         var signup = await Json(await api.SignUpAsync(owner, "/api/auth/signup", new
         {
-            fullName = "Shop Owner", email = $"shop-{Guid.NewGuid():N}@example.com", password = "password123", country = "NG",
+            fullName = "Shop Owner", email = $"shop-{Guid.NewGuid():N}@example.com", password = "orchid-lantern-73", country = "NG",
             businessName = slugName, storeName = slugName, whatsappNumber = "+2348099999999",
         }, Ct));
         var tenantId = signup.GetProperty("tenant").GetProperty("id").GetGuid();
@@ -91,7 +91,7 @@ public sealed class PlatformBusinessTests(ApiFixture api)
         var blocked = await agency.Client.GetAsync("/api/property/listings", Ct); // token issued before the suspension
         Assert.Equal(HttpStatusCode.Forbidden, blocked.StatusCode);
         Assert.Contains("suspended", await blocked.Content.ReadAsStringAsync(Ct));
-        var login = await api.CreateClient().PostAsJsonAsync("/api/auth/login", new { email = agency.Email, password = "password123", product = "property" }, Ct);
+        var login = await api.CreateClient().PostAsJsonAsync("/api/auth/login", new { email = agency.Email, password = "orchid-lantern-73", product = "property" }, Ct);
         Assert.Equal(HttpStatusCode.Forbidden, login.StatusCode);
         Assert.Contains("suspended", await login.Content.ReadAsStringAsync(Ct));
 
@@ -120,7 +120,7 @@ public sealed class PlatformBusinessTests(ApiFixture api)
         var id = await kit.LiveListingAsync(agency.Client, await kit.ListingBodyAsync());
         await api.SignUpAsync(api.CreateClient(), "/api/auth/signup", new
         {
-            fullName = "Busy Owner", email = agency.Email, password = "password123", country = "NG", product = "courses", businessName = "Busy Owner Academy",
+            fullName = "Busy Owner", email = agency.Email, password = "orchid-lantern-73", country = "NG", product = "courses", businessName = "Busy Owner Academy",
         }, Ct);
         var userId = await api.WithDbAsync(db => db.Users.Where(u => u.Email == agency.Email).Select(u => u.Id).SingleAsync(Ct));
         await api.WithDbAsync(db => db.Users.Where(u => u.Id == userId)

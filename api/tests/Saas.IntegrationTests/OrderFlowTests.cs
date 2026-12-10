@@ -372,11 +372,11 @@ public sealed class OrderFlowTests(ApiFixture api)
         var product = await Json(await seller.PostAsJsonAsync("/api/products", new { name = "Rice", priceMinor = 1_000 }, Ct));
         var code = await PlaceAsync(slug, product.GetProperty("id").GetGuid(), 1);
 
-        var free = await Json(await api.CreateClient().GetAsync($"/api/public/orders/{code}", Ct));
+        var free = await Json(await api.CreateClient().GetAsync($"/api/public/orders/{await api.OrderTokenAsync(code)}", Ct));
         Assert.True(free.GetProperty("showBranding").GetBoolean());
 
         await api.MakeProAsync(TenantId(auth), Products.WhatsAppOrders);
-        var pro = await Json(await api.CreateClient().GetAsync($"/api/public/orders/{code}", Ct));
+        var pro = await Json(await api.CreateClient().GetAsync($"/api/public/orders/{await api.OrderTokenAsync(code)}", Ct));
         Assert.False(pro.GetProperty("showBranding").GetBoolean());
     }
 

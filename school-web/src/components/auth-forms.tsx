@@ -307,7 +307,7 @@ export function SchoolSignupForm() {
       businessName: !form.businessName.trim() && "Enter the school's name.",
       fullName: !form.fullName.trim() && "Enter your full name.",
       email: !form.email.trim() && "Enter your email.",
-      password: form.password.length < 8 && "Use at least 8 characters for your password.",
+      password: form.password.length < 10 && "Use at least 10 characters for your password.",
     });
     if (problem) {
       setError(problem);
@@ -361,10 +361,10 @@ export function SchoolSignupForm() {
         type="password"
         autoComplete="new-password"
         required
-        minLength={8}
+        minLength={10}
         value={form.password}
         onChange={set("password")}
-        hint="At least 8 characters."
+        hint="At least 10 characters."
         error={error?.field("password")}
       />
       <ErrorBox error={error} />
@@ -480,7 +480,7 @@ export function ParentSignupForm({ onSignedIn }: { onSignedIn: (res: AuthRespons
     const problem = invalid({
       fullName: !form.fullName.trim() && "Enter your full name.",
       email: !form.email.trim() && "Enter your email.",
-      password: form.password.length < 8 && "Use at least 8 characters for your password.",
+      password: form.password.length < 10 && "Use at least 10 characters for your password.",
     });
     if (problem) {
       setError(problem);
@@ -517,8 +517,8 @@ export function ParentSignupForm({ onSignedIn }: { onSignedIn: (res: AuthRespons
         type="password"
         autoComplete="new-password"
         required
-        minLength={8}
-        hint="At least 8 characters. Next time you can also sign in with an emailed code."
+        minLength={10}
+        hint="At least 10 characters. Next time you can also sign in with an emailed code."
         value={form.password}
         onChange={set("password")}
         error={error?.field("password")}

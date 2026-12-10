@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Saas.Application.Common;
 using Saas.Application.School;
+using Saas.Application.Sms;
 using Saas.Domain.Core;
 using Saas.Application.Billing;
 using Saas.Infrastructure.Persistence;
@@ -73,12 +74,14 @@ public sealed class ParentProfileService(
             return ToDto(user, null);
         }
 
+        // Security pass (SMS pumping): the platform pays for this text, so it only goes to Nigerian numbers.
+        if (SmsOutbox.PlatformNumber(phone) is null) throw BadRequestException.Field("phone", SmsOutbox.NigeriaOnly);
         var now = clock.GetUtcNow();
         var purpose = PhonePurpose(user.Id);
         if (await db.OtpCodes.CountAsync(o => o.Purpose == purpose && o.CreatedAt > now.AddMinutes(-10), ct) >= CodesPer10Minutes)
             throw new BadRequestException(TooManyCodes);
         var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
-        if (!sms.PhoneCode(user.Id, phone, code, Products.Brand(Products.School))) throw BadRequestException.Field("phone", BadPhone);
+        if (!await sms.PhoneCodeAsync(user.Id, phone, code, Products.Brand(Products.School), ct)) throw BadRequestException.Field("phone", BadPhone);
         db.OtpCodes.Add(new OtpCode
         {
             Target = phone, Purpose = purpose, CodeHash = Hash(phone, code), ExpiresAt = now.AddMinutes(10), Channel = OtpChannel.Sms,

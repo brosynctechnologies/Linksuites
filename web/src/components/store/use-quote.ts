@@ -85,9 +85,12 @@ export function usePricedCart(slug: string) {
 
 const noop = () => () => {};
 
-/** Code of the last order placed in this browser for the store, if any. */
-export function useLastOrder(slug: string): string | null {
-  return useSyncExternalStore(
+/**
+ * The last order placed in this browser for the store, if any: its link token and its short code (stored as "<token> <code>").
+ * The order page is found by the token alone; a value stored before tokens (a code by itself) is ignored.
+ */
+export function useLastOrder(slug: string): { token: string; code: string } | null {
+  const raw = useSyncExternalStore(
     noop,
     () => {
       try {
@@ -98,4 +101,9 @@ export function useLastOrder(slug: string): string | null {
     },
     () => null,
   );
+  const [token, code] = (raw ?? "").split(" ");
+  return token && code ? { token, code } : null;
 }
+
+/** What {@link useLastOrder} reads back. */
+export const lastOrderValue = (token: string, code: string) => `${token} ${code}`;

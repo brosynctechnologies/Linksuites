@@ -31,7 +31,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="Invoices\Fonts\*.ttf" LogicalName="InvoiceFonts.%(Filename)%(Extension)" />  </ItemGroup>
+    <EmbeddedResource Include="Invoices\Fonts\*.ttf" LogicalName="InvoiceFonts.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Auth\common-passwords.txt" LogicalName="CommonPasswords.txt" />  </ItemGroup>
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>

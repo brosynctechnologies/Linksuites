@@ -14,9 +14,8 @@ import { OrderTicket, type TicketRow } from "@/components/order-ticket";
 
 type Props = PageProps<"/o/[code]">;
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const { code } = await params;
-  return { title: `Order ${code}`, robots: { index: false }, alternates: {} };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: "Your order", robots: { index: false }, alternates: {} };
 }
 
 export default function OrderPage(props: Props) {
@@ -43,8 +42,8 @@ function stepDone(order: PublicOrderDto, step: OrderStatus) {
 }
 
 async function Order({ params }: Props) {
-  const { code } = await params;
-  const order = await getPublicOrder(code);
+  const { code: token } = await params; // the folder keeps its name; the segment is the order's link token
+  const order = await getPublicOrder(token);
   if (!order) notFound();
   // The pay button wears the store's own colour (green stays for WhatsApp).
   const store = order.canPayOnline ? await getStore(order.storeSlug).catch(() => null) : null;

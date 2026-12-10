@@ -56,7 +56,7 @@ public sealed class PlatformReviewFixTests(ApiFixture api)
     {
         var email = ApiFixture.UnclaimedAdminEmail;
         var squatter = api.CreateClient();
-        var signup = await api.SignUpAsync(squatter, "/api/auth/seeker/signup", new { fullName = "Squatter", email, password = "password123" }, Ct);
+        var signup = await api.SignUpAsync(squatter, "/api/auth/seeker/signup", new { fullName = "Squatter", email, password = "orchid-lantern-73" }, Ct);
         signup.EnsureSuccessStatusCode();
         var auth = await signup.Content.ReadFromJsonAsync<JsonElement>(ApiFixture.Json, Ct);
         Assert.False(auth.GetProperty("user").GetProperty("isPlatformAdmin").GetBoolean());
@@ -65,7 +65,7 @@ public sealed class PlatformReviewFixTests(ApiFixture api)
         var userId = auth.GetProperty("user").GetProperty("id").GetGuid();
         Assert.False(await api.WithDbAsync(db => db.PlatformAdmins.AnyAsync(a => a.UserId == userId, Ct)));
 
-        var (panel, _) = await PlatformAuthTests.PanelLoginAsync(api, email, "password123"); // needs the code sent to the mailbox
+        var (panel, _) = await PlatformAuthTests.PanelLoginAsync(api, email, "orchid-lantern-73"); // needs the code sent to the mailbox
         Assert.Equal(HttpStatusCode.OK, (await panel.GetAsync("/api/platform/health", Ct)).StatusCode);
         Assert.Equal(PlatformRole.SuperAdmin, await api.WithDbAsync(db => db.PlatformAdmins.Where(a => a.UserId == userId).Select(a => a.Role).SingleAsync(Ct)));
     }
@@ -77,7 +77,7 @@ public sealed class PlatformReviewFixTests(ApiFixture api)
         var tutor = api.CreateClient();
         var signup = await (await api.SignUpAsync(tutor, "/api/auth/signup", new
         {
-            fullName = "Fraud Tutor", email = $"fraud-{Guid.NewGuid():N}@example.com", password = "password123", country = "NG", product = "courses",
+            fullName = "Fraud Tutor", email = $"fraud-{Guid.NewGuid():N}@example.com", password = "orchid-lantern-73", country = "NG", product = "courses",
             businessName = $"Fraud Academy {Guid.NewGuid().ToString("N")[..6]}",
         }, Ct)).Content.ReadFromJsonAsync<JsonElement>(ApiFixture.Json, Ct);
         tutor.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", signup.GetProperty("accessToken").GetString());
@@ -156,7 +156,7 @@ public sealed class PlatformReviewFixTests(ApiFixture api)
         var email = $"salon-{Guid.NewGuid():N}@example.com";
         var signup = await (await api.SignUpAsync(owner, "/api/auth/signup", new
         {
-            fullName = "Salon Owner", email, password = "password123", country = "NG", product = "bookings", businessName = $"Salon {Guid.NewGuid().ToString("N")[..6]}",
+            fullName = "Salon Owner", email, password = "orchid-lantern-73", country = "NG", product = "bookings", businessName = $"Salon {Guid.NewGuid().ToString("N")[..6]}",
         }, Ct)).Content.ReadFromJsonAsync<JsonElement>(ApiFixture.Json, Ct);
         var tenantId = signup.GetProperty("tenant").GetProperty("id").GetGuid();
         var (support, _, _) = await PlatformAuthTests.PanelAdminAsync(api, PlatformRole.Support);

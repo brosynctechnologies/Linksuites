@@ -127,9 +127,9 @@ public sealed class DemoDataService(IServiceProvider services, AppDbContext db, 
     /// found from the model, so tables added later are covered), the branch groups they head, then the businesses, then the demo accounts
     /// left belonging to nothing real. Tables are emptied children first; a delete still blocked by a reference is retried after the rest.
     /// </summary>
-    private async Task<(int Rows, int Accounts, int Kept)> RemoveTenantsAsync(List<Guid> tenantIds, CancellationToken ct)
+    private async Task<(int Rows, int Accounts, int Kept)> RemoveTenantsAsync(List<Guid> tenantIds, CancellationToken ct, bool abandoned = false)
     {
-        if (tenantIds.Count == 0) return (0, await RemoveDemoAccountsAsync([], ct), 0);
+        if (tenantIds.Count == 0) return (0, abandoned ? 0 : await RemoveDemoAccountsAsync([], ct), 0);
         var ids = tenantIds.ToArray();
         // Accounts that were members of these businesses: candidates for removal once the businesses are gone.
         var touchedUsers = await db.Memberships.IgnoreQueryFilters().Where(m => ids.Contains(m.TenantId)).Select(m => m.UserId).Distinct().ToListAsync(ct);
@@ -142,10 +142,13 @@ public sealed class DemoDataService(IServiceProvider services, AppDbContext db, 
         var rows = 0;
         rows += await DeleteInOrderAsync(tables, "tenant_id", ids, ct);
         rows += await db.Database.ExecuteSqlRawAsync("DELETE FROM branch_groups WHERE head_tenant_id = ANY(@ids)", [new NpgsqlParameter("ids", ids)], ct);
-        rows += await db.Database.ExecuteSqlRawAsync("DELETE FROM tenants WHERE id = ANY(@ids) AND is_demo", [new NpgsqlParameter("ids", ids)], ct);
+        // A demo removal only ever deletes demo businesses; the abandoned sign-up clean-up (security pass) only ever real ones.
+        rows += await db.Database.ExecuteSqlRawAsync(abandoned ? "DELETE FROM tenants WHERE id = ANY(@ids) AND NOT is_demo" : "DELETE FROM tenants WHERE id = ANY(@ids) AND is_demo",
+            [new NpgsqlParameter("ids", ids)], ct);
         await tx.CommitAsync(ct);
         db.ChangeTracker.Clear();
         await DeleteFilesAsync(files, ct);
+        if (abandoned) return (rows, 0, 0);
         var accounts = await RemoveDemoAccountsAsync(touchedUsers, ct);
         var kept = await db.Users.CountAsync(u => u.IsDemo && touchedUsers.Contains(u.Id), ct);
         return (rows, accounts, kept);
@@ -249,7 +252,18 @@ public sealed class DemoDataService(IServiceProvider services, AppDbContext db, 
     /// </summary>
     private async Task<int> RemoveDemoAccountsAsync(List<Guid> touched, CancellationToken ct)
     {
-        var candidates = await db.Users.Where(u => u.IsDemo).Select(u => new { u.Id, u.Email }).ToListAsync(ct);
+        var candidates = await db.Users.Where(u => u.IsDemo).Select(u => new Account(u.Id, u.Email)).ToListAsync(ct);
+        return await RemoveAccountsAsync(candidates, "is_demo", ct);
+    }
+
+    private sealed record Account(Guid Id, string? Email);
+
+    /// <summary>
+    /// Deletes the <paramref name="candidates"/> no business row names (nor the platform admin list), with their own rows outside any
+    /// business, where <paramref name="guard"/> (fixed SQL) still holds on the account.
+    /// </summary>
+    private async Task<int> RemoveAccountsAsync(List<Account> candidates, string guard, CancellationToken ct)
+    {
         if (candidates.Count == 0) return 0;
         var candidateIds = candidates.Select(c => c.Id).ToArray();
         var referenced = new HashSet<Guid>();
@@ -275,9 +289,46 @@ public sealed class DemoDataService(IServiceProvider services, AppDbContext db, 
         var own = Tables("UserId", exclude: typeof(AppUser)).Where(t => !HasColumn(t.Table, "tenant_id") || IsNullableTenant(t.Table) || t.Table == "refresh_tokens").ToList();
         await DeleteInOrderAsync(own, "user_id", doomedIds, ct);
         await db.Database.ExecuteSqlRawAsync("DELETE FROM otp_codes WHERE lower(target) = ANY(@emails)", [new NpgsqlParameter("emails", emails)], ct);
-        var deleted = await db.Database.ExecuteSqlRawAsync("DELETE FROM users WHERE id = ANY(@ids) AND is_demo", [new NpgsqlParameter("ids", doomedIds)], ct);
+#pragma warning disable EF1002 // the guard is one of this class's fixed strings, never input
+        var deleted = await db.Database.ExecuteSqlRawAsync($"DELETE FROM users WHERE id = ANY(@ids) AND {guard}", [new NpgsqlParameter("ids", doomedIds)], ct);
+#pragma warning restore EF1002
         await tx.CommitAsync(ct);
         return deleted;
+    }
+
+    // ---------- Security pass: sign-ups never confirmed (AbandonedSignupJobs decides which) ----------
+
+    private const string AbandonedGuard = "NOT is_demo AND NOT email_confirmed AND last_login_at IS NULL";
+
+    /// <summary>
+    /// Of <paramref name="tenantIds"/>, the real businesses holding nothing made or changed after their sign-up's provisioning (every row of
+    /// every business table created and last updated within 10 minutes of the business itself).
+    /// </summary>
+    internal async Task<List<Guid>> UntouchedSinceSignupAsync(List<Guid> tenantIds, CancellationToken ct)
+    {
+        if (tenantIds.Count == 0) return [];
+        var ids = tenantIds.ToArray();
+        var touched = new HashSet<Guid>(await db.Tenants.IgnoreQueryFilters()
+            .Where(t => ids.Contains(t.Id) && (t.IsDemo || (t.UpdatedAt != null && t.UpdatedAt > t.CreatedAt.AddMinutes(10)))).Select(t => t.Id).ToListAsync(ct));
+        foreach (var (table, _) in Tables(nameof(ITenantEntity.TenantId), exclude: typeof(Tenant)))
+        {
+            if (!HasColumn(table, "created_at")) continue;
+            var updated = HasColumn(table, "updated_at") ? " OR d.updated_at > t.created_at + interval '10 minutes'" : "";
+#pragma warning disable EF1002 // table and column names come from the model, never from input
+            touched.UnionWith(await db.Database.SqlQueryRaw<Guid>(
+                $"SELECT DISTINCT d.tenant_id AS \"Value\" FROM \"{table}\" d JOIN tenants t ON t.id = d.tenant_id WHERE d.tenant_id = ANY(@ids) " +
+                $"AND (d.created_at > t.created_at + interval '10 minutes'{updated})", new NpgsqlParameter("ids", ids)).ToListAsync(ct));
+#pragma warning restore EF1002
+        }
+        return tenantIds.Where(id => !touched.Contains(id)).ToList();
+    }
+
+    /// <summary>Removes the given abandoned sign-ups' businesses (never a demo one) and then the accounts (never a confirmed or demo one).</summary>
+    internal async Task<(int Businesses, int Accounts)> RemoveAbandonedAsync(List<Guid> tenantIds, List<Guid> userIds, CancellationToken ct)
+    {
+        await RemoveTenantsAsync(tenantIds, ct, abandoned: true);
+        var accounts = await db.Users.Where(u => userIds.Contains(u.Id) && !u.IsDemo && !u.EmailConfirmed).Select(u => new Account(u.Id, u.Email)).ToListAsync(ct);
+        return (tenantIds.Count, await RemoveAccountsAsync(accounts, AbandonedGuard, ct));
     }
 
     private readonly Dictionary<string, HashSet<string>> columns = [];

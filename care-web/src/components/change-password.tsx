@@ -68,8 +68,8 @@ export function ChangePassword() {
           type="password"
           autoComplete="new-password"
           required
-          minLength={8}
-          hint="At least 8 characters."
+          minLength={10}
+          hint="At least 10 characters."
           error={newError}
           value={password}
           onChange={(e) => setPassword(e.target.value)}

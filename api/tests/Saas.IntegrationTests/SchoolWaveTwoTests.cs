@@ -398,7 +398,7 @@ public sealed class SchoolWaveTwoTests(ApiFixture api)
         {
             var (client, userId, _) = await kit.ParentAccountAsync();
             Assert.Equal(HttpStatusCode.NoContent,
-                (await client.PostAsJsonAsync("/api/parent/profile/email", new { currentPassword = "password123", email = target }, Ct)).StatusCode);
+                (await client.PostAsJsonAsync("/api/parent/profile/email", new { currentPassword = "orchid-lantern-73", email = target }, Ct)).StatusCode);
             parents.Add((client, await LatestChangeCodeAsync(target, userId)));
         }
         var responses = await Task.WhenAll(parents.Select(p => p.Client.PostAsJsonAsync("/api/parent/profile/email/confirm", new { email = target, code = p.Code }, Ct)));
@@ -412,7 +412,7 @@ public sealed class SchoolWaveTwoTests(ApiFixture api)
         var (parent, userId, _) = await kit.ParentAccountAsync();
         var target = $"guess-{Guid.NewGuid():N}@example.com";
         Assert.Equal(HttpStatusCode.NoContent,
-            (await parent.PostAsJsonAsync("/api/parent/profile/email", new { currentPassword = "password123", email = target }, Ct)).StatusCode);
+            (await parent.PostAsJsonAsync("/api/parent/profile/email", new { currentPassword = "orchid-lantern-73", email = target }, Ct)).StatusCode);
         var code = await LatestChangeCodeAsync(target, userId);
         var wrong = code == "000000" ? "111111" : "000000";
         var responses = await Task.WhenAll(Enumerable.Range(0, 12).Select(_ => parent.PostAsJsonAsync("/api/parent/profile/email/confirm", new { email = target, code = wrong }, Ct)));

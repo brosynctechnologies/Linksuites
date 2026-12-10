@@ -157,7 +157,7 @@ public sealed class OrderDemoTests(ApiFixture api, ITestOutputHelper output)
             .Where(o => o.TenantId == tenantId && o.Status == OrderStatus.New && o.PaymentStatus == OrderPaymentStatus.Unpaid && o.TotalMinor > 0)
             .Select(o => o.Code).FirstAsync(Ct));
         var initialized = api.Merchant.Initialized.Count;
-        var pay = await api.CreateClient().PostAsJsonAsync($"/api/public/orders/{open}/pay", new { email = "ada@example.com" }, Ct);
+        var pay = await api.CreateClient().PostAsJsonAsync($"/api/public/orders/{await api.OrderTokenAsync(open)}/pay", new { email = "ada@example.com" }, Ct);
         Assert.Equal(HttpStatusCode.Conflict, pay.StatusCode);
         Assert.Equal("demo_business", (await pay.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("code").GetString());
         Assert.Equal(initialized, api.Merchant.Initialized.Count);
@@ -170,7 +170,7 @@ public sealed class OrderDemoTests(ApiFixture api, ITestOutputHelper output)
         // The customer-facing return check on a seeded paid order asks Paystack nothing.
         var paidRef = await api.WithDbAsync(db => db.OrderPayments.IgnoreQueryFilters().Where(p => p.TenantId == tenantId)
             .Select(p => new { p.Reference, Code = db.Orders.IgnoreQueryFilters().Where(o => o.Id == p.OrderId).Select(o => o.Code).First() }).FirstAsync(Ct));
-        (await api.CreateClient().PostAsJsonAsync($"/api/public/orders/{paidRef.Code}/verify", new { reference = paidRef.Reference }, Ct)).EnsureSuccessStatusCode();
+        (await api.CreateClient().PostAsJsonAsync($"/api/public/orders/{await api.OrderTokenAsync(paidRef.Code)}/verify", new { reference = paidRef.Reference }, Ct)).EnsureSuccessStatusCode();
         Assert.False(api.Merchant.LookupsFor.ContainsKey(paidRef.Reference));
 
         // Logins: the owner, an admin and a staff member, all without passwords.

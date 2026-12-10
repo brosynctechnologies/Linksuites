@@ -76,10 +76,18 @@ builder.Services.AddScoped<Microsoft.AspNetCore.Authorization.IAuthorizationHand
 var authPerMinute = builder.Configuration.GetValue("RateLimits:AuthPerMinute", 20);
 var publicWritesPerMinute = builder.Configuration.GetValue("RateLimits:PublicWritesPerMinute", 10);
 var webhooksPerMinute = builder.Configuration.GetValue("RateLimits:WebhooksPerMinute", 600);
+var publicReads = new PublicReadLimits(builder.Configuration);
+builder.Services.AddSingleton(publicReads);
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     static string Ip(HttpContext c) => c.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+    // Security pass: anonymous public reads are limited per IP (scraping), except the web apps' own server renders (shared secret).
+    o.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(publicReads.Partition);
+    // The public order page per IP; the web app's server render of it is exempt as above (every visitor shares its IP).
+    o.AddPolicy(RateLimits.PublicOrder, c => publicReads.IsInternalRender(c) ? RateLimitPartition.GetNoLimiter("internal-render")
+        : RateLimitPartition.GetFixedWindowLimiter($"order:{Ip(c)}",
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = builder.Configuration.GetValue("RateLimits:PublicOrdersPerMinute", 30), Window = TimeSpan.FromMinutes(1) }));
     o.AddPolicy(RateLimits.Auth, c => RateLimitPartition.GetFixedWindowLimiter(Ip(c),
         _ => new FixedWindowRateLimiterOptions { PermitLimit = authPerMinute, Window = TimeSpan.FromMinutes(1) }));
     o.AddPolicy(RateLimits.Otp, c => RateLimitPartition.GetFixedWindowLimiter(Ip(c),
@@ -116,8 +124,11 @@ builder.Services.AddTransient<Microsoft.AspNetCore.Cors.Infrastructure.ICorsPoli
 builder.Services.Configure<ForwardedHeadersOptions>(o =>
 {
     o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    // Security pass: X-Forwarded-For is believed only from loopback and the Docker bridge networks (nginx and the web containers reach the
+    // API through them), so a client talking to the API directly can't pick the IP the rate limits see.
     o.KnownIPNetworks.Clear();
     o.KnownProxies.Clear();
+    foreach (var network in ForwardedProxyNetworks) o.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(network));
 });
 builder.Services.AddHealthChecks();
 
@@ -205,4 +216,8 @@ app.MapGrowthEndpoints();
 
 app.Run();
 
-public partial class Program;
+public partial class Program
+{
+    /// <summary>The proxies whose X-Forwarded-For is believed: loopback and the Docker bridge networks.</summary>
+    public static readonly string[] ForwardedProxyNetworks = ["127.0.0.0/8", "::1/128", "172.16.0.0/12"];
+}

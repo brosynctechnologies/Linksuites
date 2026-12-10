@@ -3,8 +3,8 @@
 import type { ApiError } from "@/lib/api";
 import { Input } from "./ui";
 
-/** The API's rule (Identity options): at least 8 characters, nothing else required. */
-export const PASSWORD_MIN = 8;
+/** The API's rule for a new password: at least 10 characters and not a common one (the API says which). */
+export const PASSWORD_MIN = 10;
 
 /** Local checks before sending: length and the two entries matching. */
 export function newPasswordProblems(password: string, confirm: string): { newPassword?: string; confirm?: string } {

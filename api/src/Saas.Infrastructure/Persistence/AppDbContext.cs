@@ -560,6 +560,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
             e.HasIndex(o => new { o.StoreId, o.Number }).IsUnique();
             e.HasIndex(o => new { o.TenantId, o.Status, o.CreatedAt });
             e.Property(o => o.Code).HasMaxLength(12);
+            e.Property(o => o.PublicToken).HasMaxLength(64);
+            e.HasIndex(o => o.PublicToken).IsUnique();
             e.HasMany(o => o.Items).WithOne().HasForeignKey(i => i.OrderId).OnDelete(DeleteBehavior.Cascade);
             e.HasMany(o => o.History).WithOne().HasForeignKey(h => h.OrderId).OnDelete(DeleteBehavior.Cascade);
         });
