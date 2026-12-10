@@ -142,6 +142,13 @@ public sealed class DataKeyRotation(
         }
         foreach (var k in all.Where(k => plainIds.Contains(k.KeyId) && !k.IsRevoked))
             keys.RevokeKey(k.KeyId, "Moved under the Data Protection certificate (security rotate-data-keys).");
+        // The key ring is refreshed in the background after a change: wait until new payloads are made with the certificate's key.
+        for (var attempt = 0; ; attempt++)
+        {
+            if (PayloadKeyId(protector.Protect("probe")) is { } probe && !plainIds.Contains(probe)) break;
+            if (attempt >= 120) throw new InvalidOperationException("The new key didn't become the default; nothing was changed. Run the command again.");
+            await Task.Delay(TimeSpan.FromMilliseconds(250), ct);
+        }
 
         // Pass 2: re-encrypt under the new default key and delete the plain keys, in one transaction.
         await using var tx = await db.Database.BeginTransactionAsync(ct);
