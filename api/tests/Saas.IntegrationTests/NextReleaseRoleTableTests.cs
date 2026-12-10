@@ -64,6 +64,8 @@ public sealed partial class NextReleaseRoleTableTests(ApiFixture api)
         ["POST /api/admin/stays/{id:guid}/refund"] = [Fin],
         ["GET /api/platform/payment-settings"] = [Fin],
         ["PUT /api/platform/payment-settings"] = [], // where money goes: super admin only
+        ["GET /api/platform/settings/bot-protection"] = [], // the Turnstile keys: super admin only
+        ["PUT /api/platform/settings/bot-protection"] = [],
         ["GET /api/platform/transfers/"] = [Fin],
         ["POST /api/platform/transfers/{id:guid}/confirm"] = [Fin],
         ["POST /api/platform/transfers/{id:guid}/reject"] = [Fin],
