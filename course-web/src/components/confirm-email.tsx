@@ -5,6 +5,7 @@ import { api, ApiError, toApiError } from "@/lib/api";
 import type { AuthResponse } from "@/lib/types";
 import { Button, ErrorBox, Input, Notice } from "./ui";
 import { cx, linkClass } from "./styles";
+import { Turnstile } from "@/components/turnstile";
 
 /**
  * A password sign-up's answer until the emailed 6-digit code is entered (final fix pass B): no session yet. The code goes, with the same
@@ -91,6 +92,7 @@ export function ConfirmEmailStep({
       <div className="space-y-4">
         <Notice tone="warning">{notice}</Notice>
         <ErrorBox error={error} />
+        <Turnstile />
         <Button loading={busy} className="w-full" onClick={send}>
           Email me a code
         </Button>
@@ -125,6 +127,7 @@ export function ConfirmEmailStep({
       <Button type="submit" loading={busy} className="w-full" disabled={code.length !== 6}>
         Confirm and sign in
       </Button>
+      <Turnstile />
       <div className="flex justify-between gap-2 text-sm">
         <button type="button" className={cx(linkClass, "min-h-11")} disabled={busy} onClick={send}>
           Send a new code

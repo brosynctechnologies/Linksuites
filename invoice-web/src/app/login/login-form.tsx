@@ -11,6 +11,7 @@ import { nextPath } from "@/components/auth-shell";
 import { ConfirmEmailStep, isUnconfirmed } from "@/components/confirm-email";
 import { useFocusOnStep } from "@/components/form-focus";
 import { PRODUCT } from "@/lib/config";
+import { Turnstile } from "@/components/turnstile";
 
 type Mode = "password" | "otp-email" | "otp-code" | "confirm";
 
@@ -114,6 +115,7 @@ function LoginStep({ mode, setMode }: { mode: Mode; setMode: (m: Mode) => void }
             </Link>
           </p>
           <ErrorBox error={error} />
+          <Turnstile afterFailure />
           <Button type="submit" loading={busy} className="w-full">
             Log in
           </Button>
@@ -134,6 +136,7 @@ function LoginStep({ mode, setMode }: { mode: Mode; setMode: (m: Mode) => void }
         <p className="text-sm text-slate-600">We&apos;ll email you a 6-digit code to log in without a password.</p>
         <Input label="Email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
         <ErrorBox error={error} />
+        <Turnstile />
         <Button type="submit" loading={busy} className="w-full" disabled={!email}>
           Send code
         </Button>
@@ -164,6 +167,7 @@ function LoginStep({ mode, setMode }: { mode: Mode; setMode: (m: Mode) => void }
       <Button type="submit" loading={busy} className="w-full" disabled={code.length !== 6}>
         Verify and log in
       </Button>
+      <Turnstile />
       <div className="flex justify-between text-sm">
         <button type="button" className="font-semibold text-ink underline-offset-2 hover:underline" onClick={() => requestCode()} disabled={busy}>
           Resend code

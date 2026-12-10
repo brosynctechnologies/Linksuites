@@ -130,7 +130,8 @@ public static class OrderSystemEndpoints
         pub.MapPost("/stores/{slug}/quote", (string slug, QuoteRequest r, StorefrontService s, CancellationToken ct) =>
             s.QuoteAsync(slug, r, ct)).Validate<QuoteRequest>();
         pub.MapPost("/stores/{slug}/orders", (string slug, PlaceOrderRequest r, StorefrontService s, CancellationToken ct) =>
-            s.PlaceOrderAsync(slug, r, ct)).Validate<PlaceOrderRequest>().RequireRateLimiting(RateLimits.PublicWrite);
+            s.PlaceOrderAsync(slug, r, ct)).Validate<PlaceOrderRequest>().RequireRateLimiting(RateLimits.PublicWrite)
+            .RequireTurnstile(TurnstileMode.ExceptOwnCustomDomain);
         pub.MapGet("/orders/{code}", (string code, StorefrontService s, CancellationToken ct) => s.GetOrderAsync(code, ct));
         pub.MapPost("/orders/{code}/pay", (string code, OrderPayRequest r, OrderPaymentService s, CancellationToken ct) => s.StartAsync(code, r, ct))
             .Validate<OrderPayRequest>().RequireRateLimiting(RateLimits.PublicWrite);

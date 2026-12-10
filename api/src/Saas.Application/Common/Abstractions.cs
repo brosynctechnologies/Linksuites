@@ -44,6 +44,7 @@ public interface IAppDbContext
     DbSet<Subscription> Subscriptions { get; }
     DbSet<Payment> Payments { get; }
     DbSet<PlatformPaymentSettings> PlatformPaymentSettings { get; }
+    DbSet<PlatformBotProtectionSettings> PlatformBotProtectionSettings { get; }
     DbSet<FeatureFlag> FeatureFlags { get; }
     DbSet<FeatureRule> FeatureRules { get; }
     DbSet<ErrorEvent> ErrorEvents { get; }

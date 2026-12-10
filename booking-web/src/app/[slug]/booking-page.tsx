@@ -11,6 +11,7 @@ import type { PublicBookingPageDto, PublicBookResponse, PublicServiceDto, Public
 import { DateSlotPicker } from "@/components/slot-picker";
 import { ErrorBox, Input, Notice, Textarea, cx } from "@/components/ui";
 import { CheckIcon } from "@/components/icons";
+import { Turnstile } from "@/components/turnstile";
 
 // ---------- The four steps ----------
 
@@ -323,6 +324,7 @@ export function BookingFlow({ page, slug, embed }: { page: PublicBookingPageDto;
         </Step>
       )}
 
+      <Turnstile />
       {/* Sticky book bar */}
       <div className="fixed inset-x-0 bottom-0 z-30 bg-surface/95 pb-[env(safe-area-inset-bottom)] shadow-bar backdrop-blur">
         <div className="mx-auto max-w-[560px] px-4 py-3">

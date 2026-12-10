@@ -9,6 +9,7 @@ import type { AuthResponse } from "@/lib/types";
 import { Button, ErrorBox, Input, Notice } from "@/components/ui";
 import { nextPath } from "@/components/auth-shell";
 import { ConfirmEmailStep, isUnconfirmed } from "@/components/confirm-email";
+import { Turnstile } from "@/components/turnstile";
 
 type Mode = "password" | "otp-email" | "otp-code" | "confirm";
 
@@ -123,6 +124,7 @@ export function LoginForm() {
             </Link>
           </p>
           <ErrorBox error={error} />
+          <Turnstile afterFailure />
           <Button type="submit" loading={busy} className="min-h-12 w-full text-base">
             Log in
           </Button>
@@ -143,6 +145,7 @@ export function LoginForm() {
         <p className="text-sm text-ink-2">We&apos;ll email you a 6-digit code to log in without a password.</p>
         <Input label="Email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
         <ErrorBox error={error} />
+        <Turnstile />
         <Button type="submit" loading={busy} className="min-h-12 w-full text-base" disabled={!email}>
           Send code
         </Button>
@@ -173,6 +176,7 @@ export function LoginForm() {
       <Button type="submit" loading={busy} className="min-h-12 w-full text-base" disabled={code.length !== 6}>
         Verify and log in
       </Button>
+      <Turnstile />
       <div className="flex flex-wrap justify-between gap-2 text-sm">
         <button type="button" className="min-h-11 font-semibold text-ink underline underline-offset-2 disabled:opacity-50" onClick={() => requestCode()} disabled={busy}>
           Resend code

@@ -21,10 +21,11 @@ public static class CoreEndpoints
         {
             var outcome = await s.SignupAsync(r, ct);
             return outcome.Session is { } session ? Results.Ok(session) : Results.Ok(outcome.Pending);
-        }).Validate<SignupRequest>();
+        }).Validate<SignupRequest>().RequireTurnstile();
         auth.MapPost("/signup/confirm", (ConfirmSignupRequest r, AuthService s, CancellationToken ct) => s.ConfirmSignupAsync(r, customer: false, ct))
             .Validate<ConfirmSignupRequest>().RequireRateLimiting(RateLimits.Otp);
-        auth.MapPost("/login", (LoginRequest r, AuthService s, CancellationToken ct) => s.LoginAsync(r, ct)).Validate<LoginRequest>();
+        auth.MapPost("/login", (LoginRequest r, AuthService s, CancellationToken ct) => s.LoginAsync(r, ct)).Validate<LoginRequest>()
+            .RequireTurnstile(TurnstileMode.AfterFailedLogin);
         auth.MapPost("/refresh", (RefreshRequest r, AuthService s, CancellationToken ct) => s.RefreshAsync(r, ct));
         auth.MapPost("/logout", async (RefreshRequest r, AuthService s, CancellationToken ct) =>
         {
@@ -35,7 +36,7 @@ public static class CoreEndpoints
         {
             await s.RequestOtpAsync(r, ct);
             return Results.NoContent();
-        }).Validate<OtpRequest>().RequireRateLimiting(RateLimits.Otp);
+        }).Validate<OtpRequest>().RequireRateLimiting(RateLimits.Otp).RequireTurnstile();
         auth.MapPost("/otp/verify", (OtpVerifyRequest r, AuthService s, CancellationToken ct) => s.VerifyOtpAsync(r, ct))
             .Validate<OtpVerifyRequest>().RequireRateLimiting(RateLimits.Otp);
 

@@ -28,7 +28,7 @@ public static class PlatformEndpoints
         {
             await s.ForgotAsync(r, ct);
             return Results.NoContent();
-        });
+        }).RequireTurnstile();
         password.MapPost("/reset", async (ResetPasswordRequest r, PasswordService s, CancellationToken ct) =>
         {
             await s.ResetAsync(r, ct);

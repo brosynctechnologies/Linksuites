@@ -21,8 +21,10 @@ public static class DependencyInjection
 {
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration config, string contentRoot)
     {
-        var connectionString = config.GetConnectionString("Default")
-            ?? throw new InvalidOperationException("ConnectionStrings:Default is not set.");
+        // Least privilege: requests run as the limited role when DB_APP_PASSWORD is set; migrations use ConnectionStrings:Migrations.
+        var connections = DatabaseConnections.Resolve(config);
+        services.AddSingleton(connections);
+        var connectionString = connections.App;
         services.AddDbContext<AppDbContext>(o => o
             .UseNpgsql(connectionString, npgsql => npgsql.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery).UseNetTopologySuite())
             .UseSnakeCaseNamingConvention());

@@ -21,11 +21,12 @@ public static partial class CourseEndpoints
         // Learner accounts (no business attached).
         var learnerAuth = app.MapGroup("/api/auth/learner").WithTags("Auth").RequireRateLimiting(RateLimits.Auth);
         learnerAuth.MapPost("/signup", (LearnerSignupRequest r, AuthService s, CancellationToken ct) => s.LearnerSignupAsync(r, Saas.Application.Billing.Products.Courses, ct))
-            .Validate<LearnerSignupRequest>();
+            .Validate<LearnerSignupRequest>().RequireTurnstile();
         // Final fix pass B: the sign-up answers { confirmationRequired } and emails a code; this route (code + password) issues the session.
         learnerAuth.MapPost("/signup/confirm", (ConfirmSignupRequest r, AuthService s, CancellationToken ct) => s.ConfirmSignupAsync(r, customer: true, ct))
             .Validate<ConfirmSignupRequest>().RequireRateLimiting(RateLimits.Otp);
-        learnerAuth.MapPost("/login", (LoginRequest r, AuthService s, CancellationToken ct) => s.LearnerLoginAsync(r, ct)).Validate<LoginRequest>();
+        learnerAuth.MapPost("/login", (LoginRequest r, AuthService s, CancellationToken ct) => s.LearnerLoginAsync(r, ct)).Validate<LoginRequest>()
+            .RequireTurnstile(TurnstileMode.AfterFailedLogin);
         // Or an emailed code (requested with POST /api/auth/otp/request), as parents and patients sign in; accounts without a password use it.
         learnerAuth.MapPost("/otp/verify", (OtpVerifyRequest r, AuthService s, CancellationToken ct) => s.CustomerVerifyOtpAsync(r, ct))
             .Validate<OtpVerifyRequest>().RequireRateLimiting(RateLimits.Otp);

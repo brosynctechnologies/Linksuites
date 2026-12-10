@@ -12,6 +12,7 @@ import { ConfirmEmailStep, isSignupPending, isUnconfirmed, type SignupPending } 
 import { Button, ErrorBox, Input, Notice, useFocusFirstInvalid } from "./ui";
 import { cx, linkClass } from "./styles";
 import { AgreeTerms } from "@/components/suite/agree-terms";
+import { Turnstile } from "@/components/turnstile";
 
 /**
  * Runs a sign-in call, stores the session and moves on: to the path `then` returns, else `?next=` or `fallback`. Final fix pass B: a
@@ -139,6 +140,7 @@ function EmailCode({
           onChange={(e) => setEmail(e.target.value)}
         />
         <ErrorBox error={error} />
+        <Turnstile />
         <Button type="submit" loading={busy} className="w-full" disabled={!email.trim()}>
           Send code
         </Button>
@@ -185,6 +187,7 @@ function EmailCode({
       <Button type="submit" loading={busy} className="w-full" disabled={code.length !== 6}>
         Sign in
       </Button>
+      <Turnstile />
       <div className="flex justify-between text-sm">
         <button type="button" className={cx(linkClass, "min-h-11")} disabled={busy} onClick={request}>
           Send a new code
@@ -273,6 +276,7 @@ export function StaffLoginForm({ schoolSlug }: { schoolSlug?: string }) {
           </Link>
         </p>
         <ErrorBox error={error} />
+        <Turnstile afterFailure />
         <Button type="submit" loading={busy} className="w-full">
           {schoolSlug ? "Sign in as staff" : "Sign in"}
         </Button>
@@ -369,6 +373,7 @@ export function SchoolSignupForm() {
       />
       <ErrorBox error={error} />
       <AgreeTerms />
+      <Turnstile />
       <Button type="submit" loading={busy} className="w-full">
         Create my school
       </Button>
@@ -446,6 +451,7 @@ export function ParentSignInForm({ schoolSlug, onSignedIn }: { schoolSlug?: stri
         </Link>
       </p>
       <ErrorBox error={error} />
+      <Turnstile afterFailure />
       <Button type="submit" loading={busy} className="w-full">
         Sign in
       </Button>
@@ -525,6 +531,7 @@ export function ParentSignupForm({ onSignedIn }: { onSignedIn: (res: AuthRespons
       />
       <ErrorBox error={error} />
       <AgreeTerms />
+      <Turnstile />
       <Button type="submit" loading={busy} className="w-full">
         Create my parent account
       </Button>
@@ -580,6 +587,7 @@ export function StudentSignInForm({ schoolSlug }: { schoolSlug: string }) {
         error={error?.field("password")}
       />
       <ErrorBox error={error} />
+      <Turnstile afterFailure />
       <Button type="submit" loading={busy} className="w-full">
         Sign in
       </Button>

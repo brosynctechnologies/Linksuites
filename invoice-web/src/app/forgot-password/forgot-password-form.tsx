@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { api, ApiError, toApiError } from "@/lib/api";
 import { PRODUCT } from "@/lib/config";
 import { Button, ErrorBox, Input, Notice } from "@/components/ui";
+import { Turnstile } from "@/components/turnstile";
 
 export function ForgotPasswordForm() {
   const [email, setEmail] = useState("");
@@ -43,6 +44,7 @@ export function ForgotPasswordForm() {
     <form onSubmit={submit} className="space-y-4">
       <Input label="Email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
       <ErrorBox error={error} />
+      <Turnstile />
       <Button type="submit" loading={busy} className="w-full">
         Send reset link
       </Button>

@@ -12,6 +12,7 @@ import { ConfirmEmailStep, isSignupPending, isUnconfirmed, type SignupPending } 
 import { Button, ErrorBox, Input, Notice, useFocusFirstInvalid } from "./ui";
 import { cx, linkClass } from "./styles";
 import { AgreeTerms } from "@/components/suite/agree-terms";
+import { Turnstile } from "@/components/turnstile";
 
 /**
  * Runs a sign-in call, stores the session and moves on (`?next=` or `fallback`). Final fix pass B: a sign-up answers "confirm your email"
@@ -127,6 +128,7 @@ export function SeekerLoginForm() {
         </Link>
       </p>
       <ErrorBox error={error} />
+      <Turnstile afterFailure />
       <Button type="submit" loading={busy} className="w-full">
         Log in
       </Button>
@@ -202,6 +204,7 @@ export function SeekerSignupForm() {
       />
       <ErrorBox error={error} />
       <AgreeTerms />
+      <Turnstile />
       <Button type="submit" loading={busy} className="w-full">
         Create my account
       </Button>
@@ -264,6 +267,7 @@ export function AgencyLoginForm() {
             </Link>
           </p>
           <ErrorBox error={error} />
+          <Turnstile afterFailure />
           <Button type="submit" loading={busy} className="w-full">
             Log in to the studio
           </Button>
@@ -294,6 +298,7 @@ export function AgencyLoginForm() {
         <p className="text-sm text-slate-600">We&apos;ll email you a 6-digit code to log in without a password.</p>
         <Input label="Email" type="email" autoComplete="email" required autoFocus={switched} value={email} onChange={(e) => setEmail(e.target.value)} />
         <ErrorBox error={error} />
+        <Turnstile />
         <Button type="submit" loading={busy} className="w-full" disabled={!email}>
           Send code
         </Button>
@@ -331,6 +336,7 @@ export function AgencyLoginForm() {
       <Button type="submit" loading={busy} className="w-full" disabled={code.length !== 6}>
         Verify and log in
       </Button>
+      <Turnstile />
       <div className="flex justify-between text-sm">
         <button
           type="button"
@@ -463,6 +469,7 @@ export function AgencySignupForm() {
       />
       <ErrorBox error={error} />
       <AgreeTerms />
+      <Turnstile />
       <Button type="submit" loading={busy} className="w-full">
         Create my studio
       </Button>

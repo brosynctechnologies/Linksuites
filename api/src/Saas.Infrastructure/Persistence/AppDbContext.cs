@@ -33,6 +33,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
     public DbSet<Subscription> Subscriptions => Set<Subscription>();
     public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<PlatformPaymentSettings> PlatformPaymentSettings => Set<PlatformPaymentSettings>();
+    public DbSet<PlatformBotProtectionSettings> PlatformBotProtectionSettings => Set<PlatformBotProtectionSettings>();
     public DbSet<FeatureFlag> FeatureFlags => Set<FeatureFlag>();
     public DbSet<FeatureRule> FeatureRules => Set<FeatureRule>();
     public DbSet<ErrorEvent> ErrorEvents => Set<ErrorEvent>();
@@ -383,6 +384,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
             e.Property(x => x.BankName).HasMaxLength(Saas.Application.Billing.PaymentSettingsRules.MaxBankName);
             e.Property(x => x.BankAccountNumber).HasMaxLength(10);
             e.Property(x => x.BankAccountName).HasMaxLength(Saas.Application.Billing.PaymentSettingsRules.MaxAccountName);
+        });
+        b.Entity<PlatformBotProtectionSettings>(e =>
+        {
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.SiteKey).HasMaxLength(Saas.Application.Platform.BotProtectionRules.MaxKey);
+            e.Property(x => x.SecretKeyProtected).HasMaxLength(2000);
         });
         b.Entity<FeatureFlag>(e =>
         {

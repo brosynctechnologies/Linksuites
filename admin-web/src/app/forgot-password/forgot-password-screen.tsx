@@ -5,6 +5,7 @@ import { useState, type FormEvent } from "react";
 import { AuthFrame } from "@/components/sign-in";
 import { Button, ErrorPanel, Input, linkClass } from "@/components/ui";
 import { api, toApiError, type ApiError } from "@/lib/api";
+import { Turnstile } from "@/components/turnstile";
 
 /** Ask for a reset link. The answer is the same whether or not the email belongs to an admin. */
 export function ForgotPasswordScreen() {
@@ -59,6 +60,7 @@ export function ForgotPasswordScreen() {
           autoFocus
         />
         {error && !error.field("email") && <ErrorPanel error={error} />}
+        <Turnstile />
         <Button type="submit" className="w-full" loading={busy} disabled={!email.trim()}>
           Send reset link
         </Button>
