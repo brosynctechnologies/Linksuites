@@ -257,12 +257,13 @@ public sealed class PlatformOverviewService(IAppDbContext db, TimeProvider clock
 {
     public async Task<OverviewDto> GetAsync(CancellationToken ct)
     {
-        var overview = await FiguresAsync(ct);
+        var overview = await AllFiguresAsync(ct);
         return await viewer.SeesMoneyAsync(ct) ? overview
             : overview with { MrrMinor = null, MrrByCurrency = null, Fees = null, Queues = overview.Queues with { PayoutsMinor = null } };
     }
 
-    private async Task<OverviewDto> FiguresAsync(CancellationToken ct)
+    /// <summary>Every figure, money included, whoever asks: for in-process callers (jobs, tests). Endpoints use <see cref="GetAsync"/>.</summary>
+    public async Task<OverviewDto> AllFiguresAsync(CancellationToken ct)
     {
         var now = clock.GetUtcNow();
         var monthStart = new DateTimeOffset(now.Year, now.Month, 1, 0, 0, 0, TimeSpan.Zero);
