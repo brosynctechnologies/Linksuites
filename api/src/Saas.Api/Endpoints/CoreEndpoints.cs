@@ -136,14 +136,7 @@ public static class CoreEndpoints
         app.MapPost("/api/webhooks/opay", async (HttpRequest request, ILogger<BillingService> logger, CancellationToken ct) =>
         {
             // An anonymous body is read at most 64 KB; OPay's callbacks are under 2 KB.
-            if (request.ContentLength > OpayCallbackMaxChars) return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
-            using var reader = new StreamReader(request.Body);
-            var buffer = new char[OpayCallbackMaxChars + 1];
-            var read = 0;
-            int n;
-            while (read < buffer.Length && (n = await reader.ReadAsync(buffer.AsMemory(read), ct)) > 0) read += n;
-            if (read > OpayCallbackMaxChars) return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
-            var body = new string(buffer, 0, read);
+            if (await ReadWebhookBodyAsync(request, ct) is not { } body) return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
             var reference = OpayCallbackReference(body);
             if (reference is null)
             {
@@ -159,11 +152,11 @@ public static class CoreEndpoints
             return Results.Ok();
         }).AllowAnonymous().RequireRateLimiting(RateLimits.Webhook).WithTags("Webhooks").ExcludeFromDescription();
 
+        // Paystack's webhooks are anonymous too: rate limited, and read at most 64 KB before the signature is checked.
         app.MapPost("/api/webhooks/paystack", async (HttpRequest request, PaystackGateway paystack, BillingService billingService,
             ILogger<PaystackGateway> logger, CancellationToken ct) =>
         {
-            using var reader = new StreamReader(request.Body);
-            var body = await reader.ReadToEndAsync(ct);
+            if (await ReadWebhookBodyAsync(request, ct) is not { } body) return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
             if (!paystack.IsValidSignature(body, request.Headers["x-paystack-signature"]))
             {
                 logger.LogWarning("Rejected Paystack webhook with an invalid signature");
@@ -197,22 +190,39 @@ public static class CoreEndpoints
                     await billingService.ConfirmPaymentAsync(charge.Reference, charge.AmountMinor, charge.Currency, ct);
             }
             return Results.Ok();
-        }).WithTags("Webhooks").ExcludeFromDescription();
+        }).RequireRateLimiting(RateLimits.Webhook).WithTags("Webhooks").ExcludeFromDescription();
 
         // Each invoices business points its own Paystack webhook here; it is signed with that business's key.
         app.MapPost("/api/webhooks/paystack/invoices/{tenantId:guid}", async (Guid tenantId, HttpRequest request,
             PublicDocumentsService documents, CancellationToken ct) =>
         {
-            using var reader = new StreamReader(request.Body);
-            var body = await reader.ReadToEndAsync(ct);
+            if (await ReadWebhookBodyAsync(request, ct) is not { } body) return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
             var ok = await documents.HandleWebhookAsync(tenantId, body, request.Headers["x-paystack-signature"],
                 PaystackClient.IsValidSignature, PaystackClient.ParseChargeSuccess, ct);
             return ok ? Results.Ok() : Results.Unauthorized();
-        }).WithTags("Webhooks").ExcludeFromDescription();
+        }).RequireRateLimiting(RateLimits.Webhook).WithTags("Webhooks").ExcludeFromDescription();
     }
 
     /// <summary>The largest OPay callback body read (64 KB); bigger ones are answered 413 without asking OPay.</summary>
     public const int OpayCallbackMaxChars = 64 * 1024;
+
+    /// <summary>The largest webhook body read (64 KB, as characters); Paystack's and OPay's are a few KB.</summary>
+    public const int WebhookMaxChars = OpayCallbackMaxChars;
+
+    /// <summary>
+    /// An anonymous webhook's body, read at most <see cref="WebhookMaxChars"/> characters (a declared length over it is refused before
+    /// reading); null when it is bigger, for a 413.
+    /// </summary>
+    public static async Task<string?> ReadWebhookBodyAsync(HttpRequest request, CancellationToken ct)
+    {
+        if (request.ContentLength > WebhookMaxChars) return null;
+        using var reader = new StreamReader(request.Body);
+        var buffer = new char[WebhookMaxChars + 1];
+        var read = 0;
+        int n;
+        while (read < buffer.Length && (n = await reader.ReadAsync(buffer.AsMemory(read), ct)) > 0) read += n;
+        return read > WebhookMaxChars ? null : new string(buffer, 0, read);
+    }
 
     /// <summary><c>payload.reference</c> from an OPay callback (or a top-level <c>reference</c>); null when the body can't be read.</summary>
     public static string? OpayCallbackReference(string body)
