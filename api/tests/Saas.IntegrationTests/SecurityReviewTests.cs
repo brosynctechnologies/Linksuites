@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Saas.Domain.Core;
@@ -72,7 +73,11 @@ public sealed class SecurityReviewTests(ApiFixture api)
     public async Task Invoice_csv_export_neutralises_formula_cells()
     {
         var (owner, _) = await api.SignupInvoicesAsync("CsvSec");
-        var client = await Json(await owner.PostAsJsonAsync("/api/clients", new { name = "\t=HYPERLINK(\"http://x\")" }, Ct));
+        var client = await Json(await owner.PostAsJsonAsync("/api/clients", new { name = "Csv client" }, Ct));
+        // The API trims names, but imported or older rows can start with a tab: the old guard only knew = + - @.
+        var clientId = client.GetProperty("id").GetGuid();
+        await api.WithDbAsync(db => db.Clients.IgnoreQueryFilters().Where(c => c.Id == clientId)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.Name, "\t=HYPERLINK(\"http://x\")"), Ct));
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         await Json(await owner.PostAsJsonAsync("/api/invoices", new Saas.Application.Invoices.SaveInvoiceRequest
         {
@@ -105,7 +110,7 @@ public sealed class SecurityReviewTests(ApiFixture api)
         var http = new Microsoft.AspNetCore.Http.DefaultHttpContext();
         http.Request.Path = "/api/public/invoices/secret-token-123";
         Assert.Equal("/api/public/invoices/secret-token-123", Saas.Api.Infrastructure.RequestLogPaths.For(http)); // no route matched
-        http.SetEndpoint(new Microsoft.AspNetCore.Routing.RouteEndpoint(_ => Task.CompletedTask,
+        Microsoft.AspNetCore.Http.EndpointHttpContextExtensions.SetEndpoint(http, new Microsoft.AspNetCore.Routing.RouteEndpoint(_ => Task.CompletedTask,
             Microsoft.AspNetCore.Routing.Patterns.RoutePatternFactory.Parse("/api/public/invoices/{token}"), 0, null, null));
         Assert.Equal("/api/public/invoices/{token}", Saas.Api.Infrastructure.RequestLogPaths.For(http));
 

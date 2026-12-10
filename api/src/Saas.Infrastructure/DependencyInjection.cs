@@ -147,7 +147,12 @@ public static class DependencyInjection
             services.AddHostedService<Billing.PlanPaymentJobsHostedService>();
 
         // Invoice Generator
-        services.AddDataProtection().SetApplicationName("saas").PersistKeysToDbContext<AppDbContext>();
+        // Keys in PostgreSQL, encrypted with the certificate when one is configured (DataProtection:CertificatePath, security pass).
+        Platform.DataKeyCertificates.ProtectWithConfiguredCertificate(
+            services.AddDataProtection().SetApplicationName("saas").PersistKeysToDbContext<AppDbContext>(), config);
+        services.AddHostedService<Platform.DataKeyCertificateCheck>();
+        services.AddScoped<Platform.DataKeyRotation>();
+        services.AddScoped<Platform.PrivateMediaMove>();
         services.AddSingleton<ISecretProtector, SecretProtector>();
         services.AddHttpClient("pdf-logo");
         services.AddSingleton<IDocumentPdfRenderer, QuestPdfRenderer>();

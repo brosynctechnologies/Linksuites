@@ -170,13 +170,63 @@ public sealed class CustomDomainTests(ApiFixture api)
         var (first, _, _) = await ProStoreAsync("DomainDupOne");
         var (second, _, _) = await ProStoreAsync("DomainDupTwo");
         var domain = $"{Unique("dup")}.example.com";
-        await Json(await SetDomain(first, domain));
+        // Security pass: only a verified (or live) domain is held; a pending claim reserves nothing (see the race test below).
+        await VerifyAsync(first, domain);
 
         var r = await SetDomain(second, domain.ToUpperInvariant());
         Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
         Assert.Contains("already", await r.Content.ReadAsStringAsync(Ct));
         // Setting your own domain again is fine.
         await Json(await SetDomain(first, domain));
+    }
+
+    [Fact]
+    public async Task A_pending_claim_reserves_nothing_and_the_first_store_to_prove_the_txt_record_wins()
+    {
+        var (squatter, squatterId, _) = await ProStoreAsync("DomainSquat");
+        var (owner, ownerId, _) = await ProStoreAsync("DomainOwner");
+        var domain = $"{Unique("race")}.example.com";
+        Dns.Point(domain, ApiFixture.CustomDomainsIp);
+
+        // Someone claims the domain first and never proves it: the real owner can still claim it.
+        await Json(await SetDomain(squatter, domain));
+        var mine = await Json(await SetDomain(owner, domain));
+        Assert.Equal("PendingDns", mine.GetProperty("status").GetString());
+
+        // The owner publishes their TXT token and verifies: theirs now.
+        Prove(mine);
+        Assert.Equal("Verified", (await Json(await Check(owner))).GetProperty("status").GetString());
+
+        // The squatter's claim can never verify (wrong token), and even with the owner's token in DNS it stays pending.
+        var theirs = await Json(await Check(squatter));
+        Assert.NotEqual("Verified", theirs.GetProperty("status").GetString());
+        Assert.Equal(CustomDomainStatus.Verified, (await TenantAsync(ownerId)).CustomDomainStatus);
+        Assert.NotEqual(CustomDomainStatus.Verified, (await TenantAsync(squatterId)).CustomDomainStatus);
+
+        // A third store can't claim it any more, and the host reports reach the verified owner.
+        var (third, _, _) = await ProStoreAsync("DomainThird");
+        Assert.Equal(HttpStatusCode.BadRequest, (await SetDomain(third, domain)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Report(domain, ok: true)).StatusCode);
+        Assert.Equal(CustomDomainStatus.Live, (await TenantAsync(ownerId)).CustomDomainStatus);
+    }
+
+    [Fact]
+    public async Task Two_stores_with_the_same_token_cannot_both_verify()
+    {
+        // Belt and braces: even if both claims were provable at once, only one can hold the verified domain.
+        var (one, oneId, _) = await ProStoreAsync("DomainBothOne");
+        var (two, twoId, _) = await ProStoreAsync("DomainBothTwo");
+        var domain = $"{Unique("both")}.example.com";
+        Dns.Point(domain, ApiFixture.CustomDomainsIp);
+        var a = await Json(await SetDomain(one, domain));
+        var b = await Json(await SetDomain(two, domain));
+        Dns.Txt(TxtName(domain), a.GetProperty("verification").GetProperty("value").GetString()!,
+            b.GetProperty("verification").GetProperty("value").GetString()!);
+        await Check(one);
+        await Check(two);
+        var verified = new[] { await TenantAsync(oneId), await TenantAsync(twoId) }
+            .Count(t => t.CustomDomainStatus is CustomDomainStatus.Verified or CustomDomainStatus.Live);
+        Assert.Equal(1, verified);
     }
 
     [Fact]

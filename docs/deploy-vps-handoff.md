@@ -18,14 +18,14 @@ This document is for any Cursor session that continues the LinkSuite deploy. Rea
 | Secrets | `/opt/linksuite/.env` (root, mode 600). Template: `deploy/.env.vps.example`. Postgres password + JWT key were generated on the server; never copy them into git or chat |
 | Platform admin email | `brosynctechnologies@gmail.com` (`PLATFORM_ADMIN_EMAIL` in `.env`; `appsettings.json` ships with no admin email, and empty means no bootstrap admin) |
 | Platform admins granted | `guysky19@gmail.com` (Ayinde Micheal, owner) = **SuperAdmin**, granted 2 Nov 2026 via `docker compose -f docker-compose.vps.yml exec -T api dotnet Saas.Api.dll admin grant <email> <role>` (audited) |
-| Reading emails before Brevo | `docker compose -f docker-compose.vps.yml logs api --since 1h \| grep -A10 'EMAIL to <address>'` (codes and reset links are logged; reset links expire in 10 min) |
+| Emails in the log | No longer: since the security pass the API refuses to start in Production without SMTP or Brevo (and with `SMS_ENABLED=true` on any provider but Termii), and email and SMS bodies are only written to the log in Development. Delivery status stays in table `notifications` |
 | nginx | `/etc/nginx/sites-available/linksuite` (certbot-edited copy of `deploy/nginx/linksuite.conf`) + `/etc/nginx/sites-available/00-catch-all` (unknown hosts → 444; self-signed cert in `/etc/nginx/ssl/`) |
 | Certificate | Let's Encrypt cert name `linksuite`, all 10 hosts, auto-renew via `certbot.timer` (expires 2027-01-31 before renewal) |
 | Health Tutor nginx backup | `/root/smartplay.nginx.bak-<timestamp>` taken before LinkSuite sites were added |
 | DB | PostGIS container `linksuite-db-1`, volume `linksuite_pgdata`, `127.0.0.1:55432`, db `saas`, user `postgres` |
 | Uploads | Volume `linksuite_uploads` → `/app/uploads` in API (`Storage:Provider=Local` until R2 keys exist) |
 | Migrations | Run automatically on API start (`Database__MigrateOnStartup=true`); seeder only upserts plans (idempotent) |
-| Data protection keys | Stored in Postgres table `data_protection_keys` (survive rebuilds). Startup warning "No XML encryptor configured" is expected |
+| Data protection keys | Stored in Postgres table `data_protection_keys` (survive rebuilds). Until the certificate below is set up they are stored unencrypted, and the API logs a warning at startup; see "Data Protection certificate" |
 | Resource caps | API 2 CPU / 3 GB, DB 1 CPU / 2 GB, each web app 0.5 CPU / 512 MB |
 | Database backups | `deploy/backup-db.sh` from root's crontab at 01:30 UTC (`30 1 * * * /opt/linksuite/deploy/backup-db.sh >> /root/linksuite-backups/backup.log 2>&1`): gzipped `pg_dump` in `/root/linksuite-backups/saas-*-nightly.sql.gz`, checked complete, 14 days kept. Dumps taken by hand before a deploy (`saas-<stamp>-before-<what>.sql.gz`) are never deleted by it. They sit on the same disk: copy them off the server (R2 or a laptop) once R2 exists |
 | Errors | Admin console → Errors (Support, super admin): API crashes and web app crash pages, one row per kind with a count. A new API error emails super and support admins once (at most 10 an hour) |
@@ -146,6 +146,64 @@ From a Windows laptop, PowerShell mangles nested quotes in `ssh host "…"`. Pip
 | Optional: basic auth / IP allow-list on `admin.linksuite.brosync.ng` | Admin login page is public (protected by app login only) |
 
 To add a secret: edit `/opt/linksuite/.env`, then `cd /opt/linksuite && docker compose -f docker-compose.vps.yml up -d api`.
+
+### Data Protection certificate (security pass) — one-time setup
+
+The API encrypts businesses' Paystack keys and CareLink clinical text with ASP.NET Data Protection keys stored in `data_protection_keys`.
+Until a certificate is configured those keys sit in the table unencrypted, so a database dump alone can decrypt the data. With
+`DATA_PROTECTION_CERT_PATH` set, every key is written encrypted with the certificate; `security rotate-data-keys` then moves the existing
+data onto such a key and deletes the old plain ones. Keep a copy of the PFX and its password off the server (password manager): without
+it, the encrypted columns can't be read after a restore.
+
+```bash
+# 1. Make the certificate (10 years) on the VPS, readable only by the API container's user (uid 1654).
+sudo mkdir -p /opt/linksuite/secrets && cd /opt/linksuite/secrets
+PASS=$(openssl rand -base64 32)
+openssl req -x509 -newkey rsa:3072 -sha256 -days 3650 -nodes -subj "/CN=linksuite-data-protection" \
+  -keyout dp.key -out dp.crt
+openssl pkcs12 -export -inkey dp.key -in dp.crt -out dataprotection.pfx -passout "pass:$PASS"
+shred -u dp.key && rm dp.crt
+sudo chown 1654:1654 dataprotection.pfx && sudo chmod 400 dataprotection.pfx
+sudo chmod 700 /opt/linksuite/secrets && sudo chown 1654:1654 /opt/linksuite/secrets
+echo "$PASS"   # store it in the password manager, then:
+
+# 2. The password first (set-secret.sh prompts without echo and restarts the API; with no path set yet nothing changes), then the path
+#    (the path's value isn't secret, so the same script is fine; this restart starts writing new keys encrypted).
+bash /opt/linksuite/deploy/set-secret.sh DATA_PROTECTION_CERT_PASSWORD
+bash /opt/linksuite/deploy/set-secret.sh DATA_PROTECTION_CERT_PATH     # value: /run/linksuite-secrets/dataprotection.pfx
+docker compose -f /opt/linksuite/docker-compose.vps.yml logs api --since 2m | grep -i -E "certificate|error" || true
+cd /opt/linksuite
+
+# 3. Back up the database first, then stop the API so no running instance keeps writing with a key about to be deleted.
+bash deploy/backup-db.sh
+docker compose -f docker-compose.vps.yml stop api
+docker compose -f docker-compose.vps.yml run --rm --no-deps api security rotate-data-keys --dry-run
+docker compose -f docker-compose.vps.yml run --rm --no-deps api security rotate-data-keys
+docker compose -f docker-compose.vps.yml up -d api
+```
+
+`--dry-run` lists how many values in which columns would be re-encrypted. The real run creates a certificate-protected key, re-encrypts
+them in one transaction, and deletes the unencrypted keys; it stops without changing anything if a value can't be decrypted. Running it
+again prints "Nothing to do". Side effect: links signed with an old key (an email-confirmation or password-reset link sent before the run)
+stop working; ask for a new one. When the certificate is renewed, put the old PFX in `DataProtection__PreviousCertificatePaths__0` (same
+password) so keys written under it stay readable.
+
+### Private course media and photo originals (security pass) — one-time move
+
+New uploads already go to private storage: course videos (the upload and its HLS files, in a random folder), lesson files (served only
+through signed `/api/course-files/...` links, as downloads, with the type read from the file), and photo originals waiting for processing
+(under random names, camera metadata removed). Files uploaded before this release are still under the old public keys until moved:
+
+```bash
+cd /opt/linksuite
+docker compose -f docker-compose.vps.yml stop api
+docker compose -f docker-compose.vps.yml run --rm --no-deps api security move-private-media --dry-run
+docker compose -f docker-compose.vps.yml run --rm --no-deps api security move-private-media
+docker compose -f docker-compose.vps.yml up -d api
+```
+
+Works the same on the uploads volume and on R2. It copies each file, saves the row, then deletes the old file, so it is safe to stop and
+run again; a second run reports "Moved 0 file(s)". Video thumbnails stay public (the course page shows them).
 
 ### Custom domains for OrderLink stores (Wave 3) — one-time setup
 

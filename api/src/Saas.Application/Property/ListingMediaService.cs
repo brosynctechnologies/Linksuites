@@ -29,9 +29,9 @@ public sealed class ListingMediaService(IAppDbContext db, ITenantContext tenant,
             ListingId = listing.Id, FileName = Path.GetFileName(file.FileName), Position = count,
             OriginalKey = "",
         };
-        media.OriginalKey = $"property/{tenant.TenantId}/{listing.Id}/{media.Id:N}-original.{ext}";
-        using var content = new ConcatStream(head.AsMemory(0, read), file.Content);
-        await storage.SaveAsync(media.OriginalKey, content, ContentTypeFor(ext), ct);
+        media.OriginalKey = OriginalKey($"property/{tenant.TenantId}/{listing.Id}", ext);
+        using (var content = await CleanOriginalAsync(head.AsMemory(0, read), file.Content, MaxBytes, ct))
+            await storage.SaveAsync(media.OriginalKey, content, ContentTypeFor(ext), ct);
         db.ListingMedia.Add(media);
         await db.SaveChangesAsync(ct);
         return (await ListingStudioService.MediaDtosAsync(db, listingId, ct)).First(m => m.Id == media.Id);
@@ -63,6 +63,22 @@ public sealed class ListingMediaService(IAppDbContext db, ITenantContext tenant,
     }
 
     public static string SizeKey(ListingMedia m, int width) => $"property/{m.TenantId}/{m.ListingId}/{m.Id:N}-{width}.webp";
+
+    /// <summary>
+    /// Where an uploaded original waits for the photo processor: private (never served by /uploads; the private bucket on R2) and under a
+    /// random name, so the photo's id (which names its public sizes) says nothing about where the camera file is.
+    /// </summary>
+    public static string OriginalKey(string folder, string ext) => $"private/{folder}/{Guid.NewGuid():N}-original.{ext}";
+
+    /// <summary>The upload (its sniffed head, then the rest) in memory with its metadata (GPS, camera, time) taken out.</summary>
+    public static async Task<MemoryStream> CleanOriginalAsync(ReadOnlyMemory<byte> head, Stream rest, long maxBytes, CancellationToken ct)
+    {
+        var buffer = new MemoryStream();
+        await buffer.WriteAsync(head, ct);
+        await rest.CopyToAsync(buffer, ct);
+        if (buffer.Length > maxBytes) throw BadRequestException.Field("file", $"Photos can be up to {maxBytes / (1024 * 1024)} MB.");
+        return ImageMetadata.Strip(buffer);
+    }
 
     /// <summary>The content type for a sniffed extension, so stored originals never carry the uploader's claimed type.</summary>
     public static string ContentTypeFor(string ext) => ext switch { "jpg" => "image/jpeg", "png" => "image/png", "webp" => "image/webp", _ => "application/octet-stream" };

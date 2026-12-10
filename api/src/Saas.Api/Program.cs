@@ -124,9 +124,12 @@ builder.Services.AddHealthChecks();
 var app = builder.Build();
 
 // Break-glass: `dotnet Saas.Api.dll admin grant <email> <role>` runs the command and exits instead of serving.
-if (args is ["admin", ..])
+// Security maintenance: `security rotate-data-keys [--dry-run]`, `security move-private-media [--dry-run]` (run with the API stopped).
+if (args is ["admin", ..] or ["security", ..])
 {
-    Environment.ExitCode = await AdminCli.RunAsync(app.Services, args, Console.Out, CancellationToken.None);
+    Environment.ExitCode = args[0] == "security"
+        ? await SecurityCli.RunAsync(app.Services, args, Console.Out, CancellationToken.None)
+        : await AdminCli.RunAsync(app.Services, args, Console.Out, CancellationToken.None);
     return;
 }
 // Demo data: `dotnet Saas.Api.dll demo seed --owner <email> --product school|care|all`, `demo remove --yes`, `demo status`.

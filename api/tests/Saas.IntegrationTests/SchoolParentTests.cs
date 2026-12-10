@@ -83,7 +83,7 @@ public sealed class SchoolParentTests(ApiFixture api)
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsync($"/api/school-invites/{token}/accept", null, Ct)).StatusCode);
         // Security pass: the link alone isn't enough; an account that doesn't own the guardian's email or phone is refused.
         var (stranger, _, _) = await kit.ParentAccountAsync();
-        Assert.Equal(GuardianInviteService.OtherAccount, await ProblemAsync(await stranger.PostAsync($"/api/school-invites/{token}/accept", null, Ct), HttpStatusCode.Conflict));
+        Assert.Equal(Saas.Application.School.GuardianInviteService.OtherAccount, await ProblemAsync(await stranger.PostAsync($"/api/school-invites/{token}/accept", null, Ct), HttpStatusCode.Conflict));
         var (parent, userId, parentEmail) = await kit.ParentAccountAsync(email);
         Assert.Equal(HttpStatusCode.Forbidden, (await parent.GetAsync("/api/school/students", Ct)).StatusCode); // no staff access
         await Json(await parent.PostAsync($"/api/school-invites/{token}/accept", null, Ct));

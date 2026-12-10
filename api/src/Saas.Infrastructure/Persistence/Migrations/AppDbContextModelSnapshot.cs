@@ -7039,7 +7039,7 @@ namespace Saas.Infrastructure.Persistence.Migrations
                     b.HasIndex("CustomDomain")
                         .IsUnique()
                         .HasDatabaseName("ix_tenants_custom_domain")
-                        .HasFilter("custom_domain IS NOT NULL");
+                        .HasFilter("custom_domain IS NOT NULL AND custom_domain_status IN ('Verified', 'Live')");
 
                     b.HasIndex("DemoKey")
                         .IsUnique()

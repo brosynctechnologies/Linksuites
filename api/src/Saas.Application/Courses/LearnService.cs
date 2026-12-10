@@ -136,8 +136,8 @@ public sealed class LearnService(IAppDbContext db, CourseCore core, SalesGateway
         var lesson = await LessonAcrossTenantsAsync(lessonId, ct);
         var (_, enrollment) = await EnrolledAsync(lesson.CourseId, ct);
         var video = await db.Videos.AsNoTracking().FirstOrDefaultAsync(v => v.LessonId == lesson.Id, ct);
-        var resources = await db.LessonResources.AsNoTracking().Where(r => r.LessonId == lesson.Id).OrderBy(r => r.CreatedAt)
-            .Select(r => new PlaybackResourceDto(r.Title, r.Url, r.SizeBytes)).ToListAsync(ct);
+        var resources = (await db.LessonResources.AsNoTracking().Where(r => r.LessonId == lesson.Id).OrderBy(r => r.CreatedAt).ToListAsync(ct))
+            .Select(r => new PlaybackResourceDto(r.Title, core.ResourceUrl(r, enrollment.UserId), r.SizeBytes)).ToList();
         var progress = await db.LessonProgress.AsNoTracking().FirstOrDefaultAsync(p => p.EnrollmentId == enrollment.Id && p.LessonId == lesson.Id, ct);
         var order = await db.Lessons.AsNoTracking().Where(l => l.CourseId == lesson.CourseId)
             .Join(db.CourseSections, l => l.SectionId, s => s.Id, (l, s) => new { l.Id, SectionPos = s.Position, l.Position })

@@ -127,8 +127,14 @@ services:
       Storage__R2Bucket: ${R2_BUCKET:-}
       Storage__R2PrivateBucket: ${R2_PRIVATE_BUCKET:-}
       Storage__R2PublicBaseUrl: ${R2_PUBLIC_BASE_URL:-}
+      # Data Protection keys (Paystack keys, clinical text at rest) encrypted with this certificate: a PFX in /opt/linksuite/secrets
+      # (owned by uid 1654, the container's app user, mode 400), e.g. /run/linksuite-secrets/dataprotection.pfx. Empty: keys stored plain.
+      DataProtection__CertificatePath: ${DATA_PROTECTION_CERT_PATH:-}
+      DataProtection__CertificatePassword: ${DATA_PROTECTION_CERT_PASSWORD:-}
     ports: ["127.0.0.1:5080:8080"]
-    volumes: [uploads:/app/uploads]
+    volumes:
+      - uploads:/app/uploads
+      - /opt/linksuite/secrets:/run/linksuite-secrets:ro
     deploy:
       resources:
         limits: { cpus: "2", memory: 3G }

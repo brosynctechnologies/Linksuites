@@ -152,7 +152,7 @@ public sealed class VideoProcessor(IServiceScopeFactory scopes, IOptions<VideoOp
             }
             await File.WriteAllTextAsync(Path.Combine(output, "master.m3u8"), FfmpegCommands.Master(renditions), ct);
 
-            var prefix = $"{video.TenantId}/videos/{video.Id:N}/hls";
+            var prefix = CourseFiles.HlsPrefix(video.TenantId, video.Id); // private, random folder
             foreach (var path in Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories))
             {
                 var relative = Path.GetRelativePath(output, path).Replace('\\', '/');
@@ -165,7 +165,7 @@ public sealed class VideoProcessor(IServiceScopeFactory scopes, IOptions<VideoOp
             if (File.Exists(thumb))
             {
                 await using var stream = File.OpenRead(thumb);
-                video.ThumbnailUrl = await storage.SaveAsync($"{video.TenantId}/videos/{video.Id:N}/thumb.jpg", stream, "image/jpeg", ct);
+                video.ThumbnailUrl = await storage.SaveAsync(CourseFiles.ThumbnailKey(video.TenantId), stream, "image/jpeg", ct);
             }
 
             video.Format = "hls";
