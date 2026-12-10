@@ -539,6 +539,79 @@ namespace Saas.Infrastructure.Persistence.Migrations
                     b.ToTable("booking_businesses", (string)null);
                 });
 
+            modelBuilder.Entity("Saas.Domain.Bookings.BookingCheckout", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<long>("AmountMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("amount_minor");
+
+                    b.Property<Guid>("BookingId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("booking_id");
+
+                    b.Property<long?>("ChargedAmountMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("charged_amount_minor");
+
+                    b.Property<string>("ChargedCurrency")
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("charged_currency");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("currency");
+
+                    b.Property<DateTimeOffset?>("PaidAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("paid_at");
+
+                    b.Property<string>("Reference")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("reference");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_booking_checkouts");
+
+                    b.HasIndex("BookingId")
+                        .HasDatabaseName("ix_booking_checkouts_booking_id");
+
+                    b.HasIndex("Reference")
+                        .IsUnique()
+                        .HasDatabaseName("ix_booking_checkouts_reference");
+
+                    b.HasIndex("TenantId", "BookingId")
+                        .HasDatabaseName("ix_booking_checkouts_tenant_id_booking_id");
+
+                    b.ToTable("booking_checkouts", (string)null);
+                });
+
             modelBuilder.Entity("Saas.Domain.Bookings.BookingCustomer", b =>
                 {
                     b.Property<Guid>("Id")
@@ -18116,6 +18189,23 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_booking_businesses_tenants_tenant_id");
+                });
+
+            modelBuilder.Entity("Saas.Domain.Bookings.BookingCheckout", b =>
+                {
+                    b.HasOne("Saas.Domain.Bookings.Booking", null)
+                        .WithMany()
+                        .HasForeignKey("BookingId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_booking_checkouts_bookings_booking_id");
+
+                    b.HasOne("Saas.Domain.Core.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_booking_checkouts_tenants_tenant_id");
                 });
 
             modelBuilder.Entity("Saas.Domain.Bookings.BookingCustomer", b =>

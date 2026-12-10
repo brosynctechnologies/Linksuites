@@ -97,6 +97,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
     public DbSet<BookingCustomer> BookingCustomers => Set<BookingCustomer>();
     public DbSet<Booking> Bookings => Set<Booking>();
     public DbSet<BookingPayment> BookingPayments => Set<BookingPayment>();
+    public DbSet<BookingCheckout> BookingCheckouts => Set<BookingCheckout>();
     public DbSet<BookingStatusHistory> BookingStatusHistory => Set<BookingStatusHistory>();
     public DbSet<BookingReminder> BookingReminders => Set<BookingReminder>();
 
@@ -1600,6 +1601,16 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
             e.HasMany(x => x.Reminders).WithOne().HasForeignKey(x => x.BookingId).OnDelete(DeleteBehavior.Cascade);
         });
         b.Entity<BookingPayment>().HasIndex(x => x.ProviderRef).IsUnique().HasFilter("provider_ref IS NOT NULL");
+        b.Entity<BookingCheckout>(e =>
+        {
+            e.HasIndex(x => x.Reference).IsUnique();
+            e.HasIndex(x => new { x.TenantId, x.BookingId });
+            e.Property(x => x.Reference).HasMaxLength(64);
+            e.Property(x => x.Currency).HasMaxLength(3);
+            e.Property(x => x.ChargedCurrency).HasMaxLength(3);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.HasOne<Booking>().WithMany().HasForeignKey(x => x.BookingId).OnDelete(DeleteBehavior.Cascade);
+        });
         b.Entity<BookingReminder>().HasIndex(x => new { x.Status, x.SendAt });
     }
 

@@ -275,6 +275,9 @@ public static class EmailTemplates
                 $"\nReschedule, cancel or add it to your calendar: {P("link")}"),
             "booking.new" => ($"New booking: {P("customer")}, {P("service")}, {P("when")}",
                 $"{P("customer")} ({P("phone")}) booked {P("service")} with {P("staff")} on {P("when")}."),
+            "booking.payment_mismatch" => ($"Deposit needs checking: booking {P("code")}",
+                $"Paystack reported {P("paid")} for the deposit on booking {P("code")} ({P("service")}), but {P("expected")} was asked for, " +
+                $"so the booking was not confirmed. Check it in your Paystack dashboard, then refund the customer or record the payment yourself. Reference: {P("reference")}."),
             "booking.reminder" => ($"Reminder: {P("service")} at {P("business")}, {P("when")}",
                 $"Hi {P("customer")},\n\nThis is a reminder of your {P("service")} appointment with {P("staff")} at {P("business")} on {P("when")}.\n" +
                 (P("address").Length > 0 ? $"Address: {P("address")}\n" : "") +
