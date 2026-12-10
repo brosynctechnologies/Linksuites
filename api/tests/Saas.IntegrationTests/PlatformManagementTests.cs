@@ -159,7 +159,7 @@ public sealed class PlatformManagementTests(ApiFixture api)
     {
         var (super, _, _) = await PlatformAuthTests.PanelAdminAsync(api, PlatformRole.SuperAdmin);
         var email = $"new-mod-{Guid.NewGuid():N}@example.com";
-        await api.SignUpAsync(api.CreateClient(), "/api/auth/seeker/signup", new { fullName = "New Moderator", email, password = "password123" }, Ct);
+        await api.SignUpAsync(api.CreateClient(), "/api/auth/seeker/signup", new { fullName = "New Moderator", email, password = "orchid-lantern-73" }, Ct);
 
         var added = await Json(await super.PostAsJsonAsync("/api/platform/admins", new { email, role = "Moderator" }, Ct));
         Assert.True(await api.WithDbAsync(db => db.Notifications.AnyAsync(n => n.TemplateKey == "admin.added" && n.Recipient == email, Ct)));
@@ -167,7 +167,7 @@ public sealed class PlatformManagementTests(ApiFixture api)
         Assert.Equal(HttpStatusCode.NotFound, (await super.PostAsJsonAsync("/api/platform/admins", new { email = "nobody-here@example.com", role = "Finance" }, Ct)).StatusCode);
 
         var client = api.CreateClient();
-        var challenge = await Json(await client.PostAsJsonAsync("/api/platform/auth/login", new { email, password = "password123" }, Ct));
+        var challenge = await Json(await client.PostAsJsonAsync("/api/platform/auth/login", new { email, password = "orchid-lantern-73" }, Ct));
         var code = (await api.WithDbAsync(db => db.Notifications.Where(n => n.TemplateKey == "admin.code" && n.Recipient == email).FirstAsync(Ct))).Payload["code"];
         var token = (await Json(await client.PostAsJsonAsync("/api/platform/auth/verify", new { challengeId = challenge.GetProperty("challengeId").GetGuid(), code }, Ct)))
             .GetProperty("accessToken").GetString();

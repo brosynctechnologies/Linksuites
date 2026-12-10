@@ -100,7 +100,7 @@ public sealed class PlanBankTransferTests(ApiFixture api)
         var tutor = api.CreateClient();
         var signup = await Json(await api.SignUpAsync(tutor, "/api/auth/signup", new
         {
-            fullName = "Offline Tutor", email = $"offline-tutor-{Guid.NewGuid():N}@example.com", password = "password123", country = "NG",
+            fullName = "Offline Tutor", email = $"offline-tutor-{Guid.NewGuid():N}@example.com", password = "orchid-lantern-73", country = "NG",
             product = "courses", businessName = "Offline Academy",
         }, Ct));
         tutor.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", signup.GetProperty("accessToken").GetString());
@@ -110,7 +110,7 @@ public sealed class PlanBankTransferTests(ApiFixture api)
             .ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, CourseStatus.Published), Ct));
         var learner = api.CreateClient();
         var learnerAuth = await Json(await api.SignUpAsync(learner, "/api/auth/learner/signup",
-            new { fullName = "Offline Learner", email = $"offline-learner-{Guid.NewGuid():N}@example.com", password = "password123" }, Ct));
+            new { fullName = "Offline Learner", email = $"offline-learner-{Guid.NewGuid():N}@example.com", password = "orchid-lantern-73" }, Ct));
         learner.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", learnerAuth.GetProperty("accessToken").GetString());
 
         // A live short-let and a guest.
@@ -244,7 +244,7 @@ public sealed class PlanBankTransferTests(ApiFixture api)
         var owner = api.CreateClient();
         var signup = await Json(await api.SignUpAsync(owner, "/api/auth/signup", new
         {
-            fullName = "Transfer Owner", email = $"transfer-owner-{Guid.NewGuid():N}@example.com", password = "password123", country = "NG",
+            fullName = "Transfer Owner", email = $"transfer-owner-{Guid.NewGuid():N}@example.com", password = "orchid-lantern-73", country = "NG",
             product = "courses", businessName = "Transfer Academy",
         }, Ct));
         owner.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", signup.GetProperty("accessToken").GetString());
@@ -253,7 +253,7 @@ public sealed class PlanBankTransferTests(ApiFixture api)
         (await owner.PostAsJsonAsync("/api/team/invites", new { email = staffEmail, role = "Admin" }, Ct)).EnsureSuccessStatusCode();
         var link = (await api.WithDbAsync(db => db.Notifications.Where(n => n.TemplateKey == "team.invite" && n.Recipient == staffEmail).FirstAsync(Ct))).Payload["link"];
         var accepted = await Json(await api.CreateClient().PostAsJsonAsync($"/api/auth/invites/{link[(link.LastIndexOf('/') + 1)..]}/accept",
-            new { fullName = "Transfer Staff", password = "password123" }, Ct));
+            new { fullName = "Transfer Staff", password = "orchid-lantern-73" }, Ct));
         var staff = api.CreateClient();
         staff.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accepted.GetProperty("accessToken").GetString());
 

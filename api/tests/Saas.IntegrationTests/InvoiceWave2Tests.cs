@@ -215,7 +215,7 @@ public sealed class InvoiceWave2Tests(ApiFixture api)
         var client = failing.CreateClient();
         var response = await api.SignUpAsync(client, "/api/auth/signup", new
         {
-            fullName = "Logo Owner", email = $"logo-{Guid.NewGuid():N}@example.com", password = "password123",
+            fullName = "Logo Owner", email = $"logo-{Guid.NewGuid():N}@example.com", password = "orchid-lantern-73",
             country = "NG", product = "invoices", businessName = "Logo Studio",
         }, Ct);
         response.EnsureSuccessStatusCode();

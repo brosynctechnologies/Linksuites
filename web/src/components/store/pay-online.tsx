@@ -39,7 +39,7 @@ export function PayOnline({ order }: { order: PublicOrderDto }) {
   useEffect(() => {
     if (!reference || checked.current === reference) return;
     checked.current = reference;
-    api<PublicOrderDto>(`/api/public/orders/${encodeURIComponent(order.code)}/verify`, {
+    api<PublicOrderDto>(`/api/public/orders/${encodeURIComponent(order.token)}/verify`, {
       method: "POST",
       body: { reference },
       auth: false,
@@ -51,7 +51,7 @@ export function PayOnline({ order }: { order: PublicOrderDto }) {
       },
       (e) => setCheck({ state: "error", message: toApiError(e).message }),
     );
-  }, [reference, order.code, pathname, router]);
+  }, [reference, order.token, pathname, router]);
 
   // The WhatsApp pay link: bring the button into view and focus it.
   useEffect(() => {
@@ -71,7 +71,7 @@ export function PayOnline({ order }: { order: PublicOrderDto }) {
     setError(null);
     setBusy(true);
     try {
-      const res = await api<{ authorizationUrl: string; reference: string }>(`/api/public/orders/${encodeURIComponent(order.code)}/pay`, {
+      const res = await api<{ authorizationUrl: string; reference: string }>(`/api/public/orders/${encodeURIComponent(order.token)}/pay`, {
         method: "POST",
         body: value ? { email: value } : {},
         auth: false,

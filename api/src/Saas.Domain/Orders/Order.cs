@@ -18,6 +18,13 @@ public class Order : TenantEntity
     public long Number { get; set; }
     /// <summary>Short public code used in links, e.g. AB12CD.</summary>
     public required string Code { get; set; }
+    /// <summary>
+    /// Security pass: the unguessable part of the public order link (/o/{token}, at least 128 random bits). The short <see cref="Code"/>
+    /// is only shown; the public order page and its pay and verify routes find the order by this token alone.
+    /// </summary>
+    public string PublicToken { get; set; } = NewPublicToken();
+
+    public static string NewPublicToken() => Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
     public Guid? CustomerId { get; set; }
     public required string CustomerName { get; set; }
     public required string Phone { get; set; }

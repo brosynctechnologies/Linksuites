@@ -16,7 +16,7 @@ public static class CoreEndpoints
     {
         var auth = app.MapGroup("/api/auth").WithTags("Auth").RequireRateLimiting(RateLimits.Auth);
         // Final fix pass B: a sign-up answers { confirmationRequired, email } and emails a code; /signup/confirm (code + the same password)
-        // issues the session. A confirmed account adding a product with its password gets a session straight away.
+        // issues the session. An address that already has a confirmed account gets the same answer (no session) and an emailed notice.
         auth.MapPost("/signup", async (SignupRequest r, AuthService s, CancellationToken ct) =>
         {
             var outcome = await s.SignupAsync(r, ct);
@@ -32,9 +32,10 @@ public static class CoreEndpoints
             await s.LogoutAsync(r, ct);
             return Results.NoContent();
         });
-        auth.MapPost("/otp/request", async (OtpRequest r, AuthService s, CancellationToken ct) =>
+        // Security pass: only queued (AccountEmailQueue), so the answer takes the same time whether or not the address has an account.
+        auth.MapPost("/otp/request", (OtpRequest r, AccountEmailQueue queue) =>
         {
-            await s.RequestOtpAsync(r, ct);
+            queue.EnqueueCode(r);
             return Results.NoContent();
         }).Validate<OtpRequest>().RequireRateLimiting(RateLimits.Otp).RequireTurnstile();
         auth.MapPost("/otp/verify", (OtpVerifyRequest r, AuthService s, CancellationToken ct) => s.VerifyOtpAsync(r, ct))
@@ -249,6 +250,8 @@ public static class RateLimits
     public const string Auth = "auth";
     public const string Otp = "otp";
     public const string PublicWrite = "public-write";
+    /// <summary>Security pass: the public order page, per IP (RateLimits:PublicOrdersPerMinute, default 30).</summary>
+    public const string PublicOrder = "public-order";
     /// <summary>Payment provider webhooks: per IP but high, because one provider sends every business's webhooks from a few IPs.</summary>
     public const string Webhook = "webhook";
     public const string Preview = "preview";

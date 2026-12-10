@@ -31,6 +31,26 @@ This document is for any Cursor session that continues the LinkSuite deploy. Rea
 | Errors | Admin console → Errors (Support, super admin): API crashes and web app crash pages, one row per kind with a count. A new API error emails super and support admins once (at most 10 an hour) |
 | Legal pages | `https://linksuite.brosync.ng/privacy` and `/terms` (hub), linked from every footer and signup form. Their contact line uses `CONTACT_EMAIL` when set, else "reply to any email from LinkSuite" |
 
+### Security pass `sec-auth` (not yet deployed)
+
+- Migrations `SecAuthPendingPassword` (column `users.pending_password_hash`) and `SecOrderPublicToken` (column
+  `orders.public_token`, backfilled with a random token for every existing order, unique index) apply on API start.
+- **Order links change.** Public order pages are now `/o/<32-character token>`; the 6-character code still shows on the page and in
+  the seller's screens but `/o/<code>` and `GET /api/public/orders/<code>` answer 404. Links already sent in WhatsApp messages before
+  the deploy stop working (customers can ask the seller); new orders get token links.
+- **`INTERNAL_RENDER_KEY`** (new secret, recommended): set it once with
+  `ssh -t healthtutor-vps bash /opt/linksuite/deploy/set-secret.sh INTERNAL_RENDER_KEY` (e.g. `openssl rand -base64 48 | tr -d '\n/+='`).
+  Compose passes it to the API as `InternalRender__Key` and to every web app as `INTERNAL_RENDER_KEY` (server-side only, never
+  `NEXT_PUBLIC_`). The sites' own server renders send it in `X-Internal-Render`, which exempts them from the new per-IP limit on
+  anonymous public reads (`/api/public/*`, `/api/listings*`, `/api/catalog*`, `.../availability`, school pages; 120 a minute per IP,
+  `RateLimits__PublicReadsPerMinute`). Without it every visitor of a site shares the site container's IP bucket, so busy store or
+  school pages would start answering 429. Then rebuild/restart everything: `docker compose -f docker-compose.vps.yml up -d --build`.
+- The public order page has its own per-IP limit (`RateLimits__PublicOrdersPerMinute`, default 30; render secret exempt too).
+- `X-Forwarded-For` is now believed only from loopback and `172.16.0.0/12` (Docker bridge networks). nginx on the host reaches the API
+  through `127.0.0.1:5080`, so client IPs keep working; if a proxy ever sits elsewhere, add its network in `Program.ForwardedProxyNetworks`.
+- `SMS_DAILY_CAP` (compose `Sms__DailyCap`, default 2000): platform-paid texts (sign-in and phone-check codes) stop for the day past it,
+  with a warning in the API log; those texts now go only to Nigerian (+234) numbers.
+
 ### Web Push / installable apps (Wave 4, not yet deployed)
 
 - Migration `Wave4WebPush` (tables `web_push_subscriptions`, `web_push_messages`) applies on API start.

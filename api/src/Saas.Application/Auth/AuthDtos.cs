@@ -77,7 +77,7 @@ public sealed class LearnerSignupRequestValidator : AbstractValidator<LearnerSig
     {
         RuleFor(x => x.FullName).NotEmpty().MaximumLength(100);
         RuleFor(x => x.Email).NotEmpty().EmailAddress().MaximumLength(254);
-        RuleFor(x => x.Password).NotEmpty().MinimumLength(8).MaximumLength(100);
+        RuleFor(x => x.Password).NotEmpty().MinimumLength(10).MaximumLength(100);
     }
 }
 
@@ -125,7 +125,7 @@ public sealed class SignupRequestValidator : AbstractValidator<SignupRequest>
     {
         RuleFor(x => x.FullName).NotEmpty().MaximumLength(100);
         RuleFor(x => x.Email).NotEmpty().EmailAddress().MaximumLength(254);
-        RuleFor(x => x.Password).NotEmpty().MinimumLength(8).MaximumLength(100);
+        RuleFor(x => x.Password).NotEmpty().MinimumLength(10).MaximumLength(100);
         RuleFor(x => x.Country).Must(Countries.IsSupported).WithMessage("Choose a supported country.");
         RuleFor(x => x.ProductKey).Must(Products.All.Contains).WithName("product").WithMessage("Unknown product.");
         RuleFor(x => x.Name).NotEmpty().MaximumLength(80).WithName("businessName").WithMessage("Enter your business name.");
@@ -152,7 +152,7 @@ public sealed class AcceptInviteRequestValidator : AbstractValidator<AcceptInvit
 {
     public AcceptInviteRequestValidator()
     {
-        RuleFor(x => x.Password).NotEmpty().MinimumLength(8).MaximumLength(100);
+        RuleFor(x => x.Password).NotEmpty().MinimumLength(8).MaximumLength(100); // an existing account accepts with its own password; a new one is held to the new-password rules (10+, not common) by Identity
         RuleFor(x => x.FullName).MaximumLength(100);
     }
 }

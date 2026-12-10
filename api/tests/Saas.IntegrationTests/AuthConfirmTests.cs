@@ -77,7 +77,7 @@ public sealed class AuthConfirmTests(ApiFixture api)
     {
         var email = NewEmail("biz-confirm");
         var anon = api.CreateClient();
-        var pending = await Json(await anon.PostAsJsonAsync("/api/auth/signup", Business(email, "password123"), Ct));
+        var pending = await Json(await anon.PostAsJsonAsync("/api/auth/signup", Business(email, "orchid-lantern-73"), Ct));
         Assert.True(pending.GetProperty("confirmationRequired").GetBoolean());
         Assert.Equal(email, pending.GetProperty("email").GetString());
         Assert.False(pending.TryGetProperty("accessToken", out _));
@@ -86,24 +86,24 @@ public sealed class AuthConfirmTests(ApiFixture api)
         Assert.Equal(0, await api.WithDbAsync(db => db.RefreshTokens.CountAsync(t => db.Users.Any(u => u.Id == t.UserId && u.Email == email), Ct)));
 
         // Unusable until confirmed: password login is refused with the sentence, and so is a wrong code.
-        await ProblemAsync(await anon.PostAsJsonAsync("/api/auth/login", new { email, password = "password123", product = "invoices" }, Ct),
+        await ProblemAsync(await anon.PostAsJsonAsync("/api/auth/login", new { email, password = "orchid-lantern-73", product = "invoices" }, Ct),
             HttpStatusCode.Forbidden, ConfirmFirst, "email_unconfirmed");
         var code = await api.LatestCodeAsync(email);
         var wrong = code == "000000" ? "111111" : "000000";
-        await ProblemAsync(await anon.PostAsJsonAsync("/api/auth/signup/confirm", new { email, code = wrong, password = "password123", product = "invoices" }, Ct),
+        await ProblemAsync(await anon.PostAsJsonAsync("/api/auth/signup/confirm", new { email, code = wrong, password = "orchid-lantern-73", product = "invoices" }, Ct),
             HttpStatusCode.BadRequest, "That code is wrong or has expired. Request a new one.");
         Assert.Equal((false, (DateTimeOffset?)null), await StateAsync(email));
 
-        var session = await Json(await anon.PostAsJsonAsync("/api/auth/signup/confirm", new { email, code, password = "password123", product = "invoices" }, Ct));
+        var session = await Json(await anon.PostAsJsonAsync("/api/auth/signup/confirm", new { email, code, password = "orchid-lantern-73", product = "invoices" }, Ct));
         Assert.Equal("invoices", session.GetProperty("tenant").GetProperty("product").GetString());
         await Json(await Bearer(session).GetAsync("/api/me", Ct));
         var (confirmed, at) = await StateAsync(email);
         Assert.True(confirmed);
         Assert.NotNull(at);
         // The code is used up, and the password chosen at sign-up now signs in.
-        await ProblemAsync(await anon.PostAsJsonAsync("/api/auth/signup/confirm", new { email, code, password = "password123", product = "invoices" }, Ct),
+        await ProblemAsync(await anon.PostAsJsonAsync("/api/auth/signup/confirm", new { email, code, password = "orchid-lantern-73", product = "invoices" }, Ct),
             HttpStatusCode.BadRequest);
-        await Json(await anon.PostAsJsonAsync("/api/auth/login", new { email, password = "password123", product = "invoices" }, Ct));
+        await Json(await anon.PostAsJsonAsync("/api/auth/login", new { email, password = "orchid-lantern-73", product = "invoices" }, Ct));
     }
 
     /// <summary>The "your account is ready" welcome is sent once the email is confirmed, not at an unconfirmed sign-up.</summary>
@@ -114,16 +114,16 @@ public sealed class AuthConfirmTests(ApiFixture api)
         var anon = api.CreateClient();
         Task<int> WelcomesAsync() => api.WithDbAsync(db => db.Notifications.CountAsync(n => n.TemplateKey == "welcome" && n.Recipient == email, Ct));
 
-        await Json(await anon.PostAsJsonAsync("/api/auth/signup", Business(email, "password123"), Ct));
+        await Json(await anon.PostAsJsonAsync("/api/auth/signup", Business(email, "orchid-lantern-73"), Ct));
         Assert.Equal(0, await WelcomesAsync());
 
         var code = await api.LatestCodeAsync(email);
-        await Json(await anon.PostAsJsonAsync("/api/auth/signup/confirm", new { email, code, password = "password123", product = "invoices" }, Ct));
+        await Json(await anon.PostAsJsonAsync("/api/auth/signup/confirm", new { email, code, password = "orchid-lantern-73", product = "invoices" }, Ct));
         Assert.Equal(1, await WelcomesAsync());
 
         // A later code sign-in of the confirmed account sends no second welcome.
         var again = await RequestCodeAsync(email);
-        await Json(await anon.PostAsJsonAsync("/api/auth/signup/confirm", new { email, code = again, password = "password123", product = "invoices" }, Ct));
+        await Json(await anon.PostAsJsonAsync("/api/auth/signup/confirm", new { email, code = again, password = "orchid-lantern-73", product = "invoices" }, Ct));
         Assert.Equal(1, await WelcomesAsync());
     }
 
@@ -137,22 +137,22 @@ public sealed class AuthConfirmTests(ApiFixture api)
     {
         var email = NewEmail($"{kind}-confirm");
         var anon = api.CreateClient();
-        var pending = await Json(await anon.PostAsJsonAsync($"/api/auth/{kind}/signup", new { fullName = "Confirm Customer", email, password = "password123" }, Ct));
+        var pending = await Json(await anon.PostAsJsonAsync($"/api/auth/{kind}/signup", new { fullName = "Confirm Customer", email, password = "orchid-lantern-73" }, Ct));
         Assert.True(pending.GetProperty("confirmationRequired").GetBoolean());
         Assert.False(pending.TryGetProperty("accessToken", out _));
         Assert.Equal(1, await CodesSentAsync(email));
-        await ProblemAsync(await anon.PostAsJsonAsync($"/api/auth/{kind}/login", new { email, password = "password123" }, Ct),
+        await ProblemAsync(await anon.PostAsJsonAsync($"/api/auth/{kind}/login", new { email, password = "orchid-lantern-73" }, Ct),
             HttpStatusCode.Forbidden, ConfirmFirst, "email_unconfirmed");
         // The business sign-in says the same (one account across products).
-        await ProblemAsync(await anon.PostAsJsonAsync("/api/auth/login", new { email, password = "password123" }, Ct), HttpStatusCode.Forbidden, ConfirmFirst);
+        await ProblemAsync(await anon.PostAsJsonAsync("/api/auth/login", new { email, password = "orchid-lantern-73" }, Ct), HttpStatusCode.Forbidden, ConfirmFirst);
 
         // A short password is refused before the code is used, so the same code still confirms.
         var code = await api.LatestCodeAsync(email);
         await ProblemAsync(await anon.PostAsJsonAsync($"/api/auth/{kind}/signup/confirm", new { email, code, password = "short" }, Ct), HttpStatusCode.BadRequest);
-        var session = await Json(await anon.PostAsJsonAsync($"/api/auth/{kind}/signup/confirm", new { email, code, password = "password123" }, Ct));
+        var session = await Json(await anon.PostAsJsonAsync($"/api/auth/{kind}/signup/confirm", new { email, code, password = "orchid-lantern-73" }, Ct));
         Assert.Equal(JsonValueKind.Null, session.GetProperty("tenant").ValueKind);
         Assert.True((await StateAsync(email)).Confirmed);
-        await Json(await anon.PostAsJsonAsync($"/api/auth/{kind}/login", new { email, password = "password123" }, Ct));
+        await Json(await anon.PostAsJsonAsync($"/api/auth/{kind}/login", new { email, password = "orchid-lantern-73" }, Ct));
     }
 
     /// <summary>A customer who closed the page before entering the code comes back through the login page: the code plus the password they type.</summary>
@@ -161,11 +161,11 @@ public sealed class AuthConfirmTests(ApiFixture api)
     {
         var email = NewEmail("late-confirm");
         var anon = api.CreateClient();
-        await Json(await anon.PostAsJsonAsync("/api/auth/parent/signup", new { fullName = "Late Parent", email, password = "password123" }, Ct));
-        await ProblemAsync(await anon.PostAsJsonAsync("/api/auth/parent/login", new { email, password = "password123" }, Ct), HttpStatusCode.Forbidden, code: "email_unconfirmed");
+        await Json(await anon.PostAsJsonAsync("/api/auth/parent/signup", new { fullName = "Late Parent", email, password = "orchid-lantern-73" }, Ct));
+        await ProblemAsync(await anon.PostAsJsonAsync("/api/auth/parent/login", new { email, password = "orchid-lantern-73" }, Ct), HttpStatusCode.Forbidden, code: "email_unconfirmed");
         var code = await RequestCodeAsync(email);
-        await Json(await anon.PostAsJsonAsync("/api/auth/parent/signup/confirm", new { email, code, password = "password123" }, Ct));
-        await Json(await anon.PostAsJsonAsync("/api/auth/parent/login", new { email, password = "password123" }, Ct));
+        await Json(await anon.PostAsJsonAsync("/api/auth/parent/signup/confirm", new { email, code, password = "orchid-lantern-73" }, Ct));
+        await Json(await anon.PostAsJsonAsync("/api/auth/parent/login", new { email, password = "orchid-lantern-73" }, Ct));
     }
 
     // ---------- Confirmed passwords are kept ----------
@@ -175,16 +175,16 @@ public sealed class AuthConfirmTests(ApiFixture api)
     public async Task Confirmed_password_survives_a_later_code_sign_in()
     {
         var owner = NewEmail("kept-owner");
-        var ownerSession = await Json(await api.SignUpAsync(api.CreateClient(), "/api/auth/signup", Business(owner, "password123"), Ct));
+        var ownerSession = await Json(await api.SignUpAsync(api.CreateClient(), "/api/auth/signup", Business(owner, "orchid-lantern-73"), Ct));
         var byCode = await Json(await api.CreateClient().PostAsJsonAsync("/api/auth/otp/verify", new { email = owner, code = await RequestCodeAsync(owner), product = "invoices" }, Ct));
         Assert.Equal(ownerSession.GetProperty("tenant").GetProperty("id").GetGuid(), byCode.GetProperty("tenant").GetProperty("id").GetGuid());
-        await Json(await api.CreateClient().PostAsJsonAsync("/api/auth/login", new { email = owner, password = "password123", product = "invoices" }, Ct));
+        await Json(await api.CreateClient().PostAsJsonAsync("/api/auth/login", new { email = owner, password = "orchid-lantern-73", product = "invoices" }, Ct));
         await Json(await api.CreateClient().PostAsJsonAsync("/api/auth/refresh", new { refreshToken = ownerSession.GetProperty("refreshToken").GetString() }, Ct));
 
         var patient = NewEmail("kept-patient");
-        var patientSession = await Json(await api.SignUpAsync(api.CreateClient(), "/api/auth/patient/signup", new { fullName = "Kept Patient", email = patient, password = "password123" }, Ct));
+        var patientSession = await Json(await api.SignUpAsync(api.CreateClient(), "/api/auth/patient/signup", new { fullName = "Kept Patient", email = patient, password = "orchid-lantern-73" }, Ct));
         await Json(await api.CreateClient().PostAsJsonAsync("/api/auth/patient/otp/verify", new { email = patient, code = await RequestCodeAsync(patient) }, Ct));
-        await Json(await api.CreateClient().PostAsJsonAsync("/api/auth/patient/login", new { email = patient, password = "password123" }, Ct));
+        await Json(await api.CreateClient().PostAsJsonAsync("/api/auth/patient/login", new { email = patient, password = "orchid-lantern-73" }, Ct));
         await Json(await api.CreateClient().PostAsJsonAsync("/api/auth/refresh", new { refreshToken = patientSession.GetProperty("refreshToken").GetString() }, Ct));
     }
 
@@ -221,10 +221,10 @@ public sealed class AuthConfirmTests(ApiFixture api)
     public async Task Password_reset_finishes_an_unconfirmed_signup()
     {
         var email = NewEmail("reset-pending");
-        await Json(await api.CreateClient().PostAsJsonAsync("/api/auth/seeker/signup", new { fullName = "Pending Seeker", email, password = "password123" }, Ct));
-        await ResetAsync(email, "password456");
+        await Json(await api.CreateClient().PostAsJsonAsync("/api/auth/seeker/signup", new { fullName = "Pending Seeker", email, password = "orchid-lantern-73" }, Ct));
+        await ResetAsync(email, "violet-harbour-56");
         Assert.True((await StateAsync(email)).Confirmed);
-        await Json(await api.CreateClient().PostAsJsonAsync("/api/auth/seeker/login", new { email, password = "password456" }, Ct));
+        await Json(await api.CreateClient().PostAsJsonAsync("/api/auth/seeker/login", new { email, password = "violet-harbour-56" }, Ct));
     }
 
     // ---------- No silent hijack ----------
@@ -252,8 +252,10 @@ public sealed class AuthConfirmTests(ApiFixture api)
             if (guess != await api.LatestCodeAsync(email))
                 await ProblemAsync(await squatter.PostAsJsonAsync("/api/auth/signup/confirm", new { email, code = guess, password = "squatter-pass", product = "invoices" }, Ct),
                     HttpStatusCode.BadRequest);
-        foreach (var password in new[] { "squatter-pass", "owner-pass-1" })
-            await ProblemAsync(await squatter.PostAsJsonAsync("/api/auth/login", new { email, password }, Ct), HttpStatusCode.Forbidden, code: "email_unconfirmed");
+        // Neither password signs in. Security pass: "confirm your email first" is told only to the latest sign-up's password (it used to be
+        // told for any password, which showed the address had an unfinished sign-up); any other password gets the generic failure.
+        await ProblemAsync(await squatter.PostAsJsonAsync("/api/auth/login", new { email, password = "squatter-pass" }, Ct), HttpStatusCode.Forbidden, code: "email_unconfirmed");
+        await ProblemAsync(await squatter.PostAsJsonAsync("/api/auth/login", new { email, password = "owner-pass-1" }, Ct), HttpStatusCode.BadRequest, "Email or password is incorrect.");
 
         // The mailbox's owner enters the code: their password is the account's, the squatter's is not.
         var session = await Json(await owner.PostAsJsonAsync("/api/auth/signup/confirm",
@@ -262,10 +264,16 @@ public sealed class AuthConfirmTests(ApiFixture api)
         await Json(await owner.PostAsJsonAsync("/api/auth/login", new { email, password = "owner-pass-1" }, Ct));
         await ProblemAsync(await squatter.PostAsJsonAsync("/api/auth/login", new { email, password = "squatter-pass" }, Ct),
             HttpStatusCode.BadRequest, "Email or password is incorrect.");
-        // Confirmed now: a further sign-up needs the owner's password.
-        await ProblemAsync(await squatter.PostAsJsonAsync("/api/auth/signup", Business(email, "squatter-pass", "booking"), Ct), HttpStatusCode.BadRequest);
-        await ProblemAsync(await squatter.PostAsJsonAsync("/api/auth/parent/signup", new { fullName = "Squatter", email, password = "squatter-pass" }, Ct),
-            HttpStatusCode.BadRequest);
+        // Confirmed now: a further sign-up gets nothing. Security pass: it is answered like a new sign-up (it used to be a 400 saying the
+        // account exists), with no session and no business; the owner is emailed a notice instead.
+        foreach (var again in new[]
+        {
+            await squatter.PostAsJsonAsync("/api/auth/signup", Business(email, "squatter-pass", "bookings"), Ct),
+            await squatter.PostAsJsonAsync("/api/auth/parent/signup", new { fullName = "Squatter", email, password = "squatter-pass" }, Ct),
+        })
+            Assert.False((await Json(again)).TryGetProperty("accessToken", out _));
+        Assert.Equal(0, await api.WithDbAsync(db => db.Memberships.IgnoreQueryFilters().CountAsync(m => m.Tenant!.Product == "bookings"
+            && db.Users.Any(u => u.Id == m.UserId && u.Email == email), Ct)));
     }
 
     /// <summary>The same for customers: the second sign-up re-sends the code, and the code's holder sets the password.</summary>
@@ -294,12 +302,12 @@ public sealed class AuthConfirmTests(ApiFixture api)
     {
         var email = NewEmail("legacy");
         var userId = await api.LegacyUnconfirmedAccountAsync(email);
-        var old = await Json(await api.CreateClient().PostAsJsonAsync("/api/auth/parent/login", new { email, password = "password123" }, Ct));
+        var old = await Json(await api.CreateClient().PostAsJsonAsync("/api/auth/parent/login", new { email, password = "orchid-lantern-73" }, Ct));
         var stamp = await api.WithDbAsync(db => db.Users.Where(u => u.Id == userId).Select(u => u.SecurityStamp).FirstAsync(Ct));
 
         await Json(await api.CreateClient().PostAsJsonAsync("/api/auth/parent/otp/verify", new { email, code = await RequestCodeAsync(email) }, Ct));
         Assert.True((await StateAsync(email)).Confirmed);
-        Assert.False((await api.CreateClient().PostAsJsonAsync("/api/auth/parent/login", new { email, password = "password123" }, Ct)).IsSuccessStatusCode);
+        Assert.False((await api.CreateClient().PostAsJsonAsync("/api/auth/parent/login", new { email, password = "orchid-lantern-73" }, Ct)).IsSuccessStatusCode);
         Assert.False((await api.CreateClient().PostAsJsonAsync("/api/auth/refresh", new { refreshToken = old.GetProperty("refreshToken").GetString() }, Ct)).IsSuccessStatusCode);
         Assert.NotEqual(stamp, await api.WithDbAsync(db => db.Users.Where(u => u.Id == userId).Select(u => u.SecurityStamp).FirstAsync(Ct)));
     }

@@ -494,11 +494,11 @@ function StudentLogin({ student }: { student: StudentDto }) {
             type="text"
             autoComplete="off"
             spellCheck={false}
-            minLength={8}
+            minLength={10}
             required
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            hint="At least 8 characters. Write it down for the student."
+            hint="At least 10 characters. Write it down for the student."
             error={error?.field("password")}
           />
         </div>

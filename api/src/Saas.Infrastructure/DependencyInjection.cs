@@ -40,7 +40,7 @@ public static class DependencyInjection
         services.AddIdentityCore<AppUser>(o =>
             {
                 o.User.RequireUniqueEmail = true;
-                o.Password.RequiredLength = 8;
+                o.Password.RequiredLength = 10; // security pass: new passwords only; existing ones keep working
                 o.Password.RequireDigit = false;
                 o.Password.RequireLowercase = false;
                 o.Password.RequireUppercase = false;
@@ -48,6 +48,7 @@ public static class DependencyInjection
                 o.Lockout.MaxFailedAccessAttempts = 5;
                 o.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(10);
             })
+            .AddPasswordValidator<Auth.CommonPasswordValidator>()
             .AddEntityFrameworkStores<AppDbContext>()
             .AddDefaultTokenProviders();
         // Password reset links work for 10 minutes, once (the security stamp changes on reset). Only reset uses this provider.
@@ -60,6 +61,10 @@ public static class DependencyInjection
         services.AddScoped<ParentProfileService>();
         // Demo data (demo seed / demo remove, the admin console's Demo data page): one IDemoSeeder per product.
         services.AddScoped<Saas.Infrastructure.Demo.DemoDataService>();
+        // Security pass: the daily clean-up of sign-ups nobody confirmed (and the empty businesses they made).
+        services.AddScoped<Auth.AbandonedSignupJobs>();
+        if (config.GetValue("Jobs:SignupsEnabled", true))
+            services.AddHostedService<Auth.AbandonedSignupJobsHostedService>();
         // Every seeder in this assembly (one file per product), found by type so adding a product's seeder needs no line here.
         foreach (var seeder in typeof(Saas.Infrastructure.Demo.IDemoSeeder).Assembly.GetTypes()
                      .Where(t => t is { IsClass: true, IsAbstract: false } && typeof(Saas.Infrastructure.Demo.IDemoSeeder).IsAssignableFrom(t))
@@ -110,6 +115,9 @@ public static class DependencyInjection
         // "SMS me the code" requests are looked up and texted off the request path (a constant-time answer).
         services.AddSingleton<SmsCodeQueue>();
         services.AddHostedService(sp => sp.GetRequiredService<SmsCodeQueue>());
+        // Security pass: "email me a code" and "forgot password" too, so their answer never shows whether an account exists.
+        services.AddSingleton<AccountEmailQueue>();
+        services.AddHostedService(sp => sp.GetRequiredService<AccountEmailQueue>());
 
         services.Configure<StorageOptions>(config.GetSection(StorageOptions.Section));
         if (string.Equals(config[$"{StorageOptions.Section}:Provider"], "R2", StringComparison.OrdinalIgnoreCase))

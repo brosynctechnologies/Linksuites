@@ -85,7 +85,7 @@ public sealed class MultiBusinessTests(ApiFixture api)
         var client = api.CreateClient();
         var signup = await Json(await api.SignUpAsync(client, "/api/auth/signup", new
         {
-            fullName = "Cross Product", email, password = "password123", country = "NG",
+            fullName = "Cross Product", email, password = "orchid-lantern-73", country = "NG",
             storeName = "Cross Store", whatsappNumber = "08031234567",
         }, Ct));
 
@@ -94,7 +94,7 @@ public sealed class MultiBusinessTests(ApiFixture api)
         Assert.Equal("invoices", added.GetProperty("tenant").GetProperty("product").GetString());
 
         var login = await Json(await api.CreateClient().PostAsJsonAsync("/api/auth/login",
-            new { email, password = "password123", product = "invoices" }, Ct));
+            new { email, password = "orchid-lantern-73", product = "invoices" }, Ct));
         Assert.Equal("Cross Consulting", login.GetProperty("tenant").GetProperty("name").GetString());
         Assert.True(await api.WithDbAsync(db => db.BusinessSettings.IgnoreQueryFilters().AnyAsync(p => p.TenantId == TenantId(added), Ct)));
     }

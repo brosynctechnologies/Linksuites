@@ -238,7 +238,7 @@ public sealed class DemoPublicHidingTests(ApiFixture api)
                 var client = api.CreateClient();
                 var auth = await Json(await api.SignUpAsync(client, "/api/auth/signup", new
                 {
-                    fullName = $"{name} Owner", email = $"{name.ToLowerInvariant()}-{Guid.NewGuid():N}@example.com", password = "password123",
+                    fullName = $"{name} Owner", email = $"{name.ToLowerInvariant()}-{Guid.NewGuid():N}@example.com", password = "orchid-lantern-73",
                     country = "NG", product = "bookings", businessName = $"{name} Salon",
                 }, Ct));
                 client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth.GetProperty("accessToken").GetString());

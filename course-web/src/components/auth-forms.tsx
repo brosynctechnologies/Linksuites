@@ -241,8 +241,8 @@ export function LearnerSignupForm() {
       setError(new ApiError(400, { detail: "Enter your name and email." }));
       return;
     }
-    if (form.password.length < 8) {
-      setError(new ApiError(400, { detail: "Password must be at least 8 characters." }));
+    if (form.password.length < 10) {
+      setError(new ApiError(400, { detail: "Password must be at least 10 characters." }));
       return;
     }
     run(() =>
@@ -288,10 +288,10 @@ export function LearnerSignupForm() {
         type="password"
         autoComplete="new-password"
         required
-        minLength={8}
+        minLength={10}
         value={form.password}
         onChange={set("password")}
-        hint="At least 8 characters."
+        hint="At least 10 characters."
         error={error?.field("password")}
       />
       <ErrorBox error={error} />
@@ -464,8 +464,8 @@ export function TutorSignupForm({ defaultName, defaultEmail }: { defaultName?: s
       setError(new ApiError(400, { detail: "Enter your name, email and academy name." }));
       return;
     }
-    if (form.password.length < 8) {
-      setError(new ApiError(400, { detail: "Password must be at least 8 characters." }));
+    if (form.password.length < 10) {
+      setError(new ApiError(400, { detail: "Password must be at least 10 characters." }));
       return;
     }
     run(() =>
@@ -504,10 +504,10 @@ export function TutorSignupForm({ defaultName, defaultEmail }: { defaultName?: s
         type="password"
         autoComplete="new-password"
         required
-        minLength={8}
+        minLength={10}
         value={form.password}
         onChange={set("password")}
-        hint="At least 8 characters. Already learning on LearnLink? Use the same email and password."
+        hint="At least 10 characters. Not a common password."
         error={error?.field("password")}
       />
       <Input

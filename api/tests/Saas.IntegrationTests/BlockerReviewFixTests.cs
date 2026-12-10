@@ -84,7 +84,7 @@ public sealed class BlockerReviewFixTests(ApiFixture api)
         var email = $"school-{Guid.NewGuid():N}@example.com";
         var signup = await Json(await api.SignUpAsync(owner, "/api/auth/signup", new
         {
-            fullName = "School Owner", email, password = "password123", country = "NG", product = "courses", businessName = "Private School Academy",
+            fullName = "School Owner", email, password = "orchid-lantern-73", country = "NG", product = "courses", businessName = "Private School Academy",
         }, Ct));
         owner.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", signup.GetProperty("accessToken").GetString());
         var tenantId = signup.GetProperty("tenant").GetProperty("id").GetGuid();
@@ -94,7 +94,7 @@ public sealed class BlockerReviewFixTests(ApiFixture api)
         (await owner.PostAsJsonAsync("/api/team/invites", new { email = staffEmail, role = "Staff" }, Ct)).EnsureSuccessStatusCode();
         var link = (await api.WithDbAsync(db => db.Notifications.Where(n => n.TemplateKey == "team.invite" && n.Recipient == staffEmail).FirstAsync(Ct))).Payload["link"];
         var accepted = await Json(await api.CreateClient().PostAsJsonAsync($"/api/auth/invites/{link[(link.LastIndexOf('/') + 1)..]}/accept",
-            new { fullName = "Tutor", password = "password123" }, Ct));
+            new { fullName = "Tutor", password = "orchid-lantern-73" }, Ct));
         var staff = Bearer(accepted.GetProperty("accessToken").GetString()!);
 
         Assert.Equal(HttpStatusCode.Forbidden, (await staff.GetAsync("/api/studio/earnings", Ct)).StatusCode);

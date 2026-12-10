@@ -14,6 +14,10 @@ x-web: &web
   <<: *hardening
   restart: unless-stopped
   depends_on: [api]
+  environment:
+    # Security pass: sent (server-side only) on the sites' own page renders so the API's per-IP limit on public reads doesn't count every
+    # visitor against this container's IP. Same value as the api's InternalRender__Key; empty = no exemption.
+    INTERNAL_RENDER_KEY: ${INTERNAL_RENDER_KEY:-}
   deploy:
     resources:
       limits: { cpus: "0.5", memory: 512M }
@@ -136,6 +140,10 @@ services:
       # (owned by uid 1654, the container's app user, mode 400), e.g. /run/linksuite-secrets/dataprotection.pfx. Empty: keys stored plain.
       DataProtection__CertificatePath: ${DATA_PROTECTION_CERT_PATH:-}
       DataProtection__CertificatePassword: ${DATA_PROTECTION_CERT_PASSWORD:-}
+      # Security pass: the web containers' render secret (exempts their server renders from the per-IP public read limit); empty = none.
+      InternalRender__Key: ${INTERNAL_RENDER_KEY:-}
+      # Security pass: most platform-paid texts a day across the platform before sending stops (429 + a warning in the log).
+      Sms__DailyCap: ${SMS_DAILY_CAP:-2000}
     ports: ["127.0.0.1:5080:8080"]
     volumes:
       - uploads:/app/uploads

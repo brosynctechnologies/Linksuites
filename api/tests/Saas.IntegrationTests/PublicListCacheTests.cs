@@ -48,7 +48,7 @@ public sealed class PublicListCacheTests(ApiFixture api)
 
         (await api.SignUpAsync(api.CreateClient(), "/api/auth/signup", new
         {
-            fullName = "Cached Owner", email = $"cached-book-{Guid.NewGuid():N}@example.com", password = "password123",
+            fullName = "Cached Owner", email = $"cached-book-{Guid.NewGuid():N}@example.com", password = "orchid-lantern-73",
             country = "NG", product = "bookings", businessName = "Cached Salon",
         }, Ct)).EnsureSuccessStatusCode();
 

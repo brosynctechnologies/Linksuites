@@ -38,8 +38,8 @@ export function CartView({ store }: { store: PublicStoreDto }) {
         {lastOrder && (
           <p className="mt-6 text-sm text-muted">
             Placed an order?{" "}
-            <Link href={`/o/${lastOrder}`} className="inline-flex min-h-11 items-center font-semibold text-ink underline underline-offset-2">
-              Track order {lastOrder}
+            <Link href={`/o/${lastOrder.token}`} className="inline-flex min-h-11 items-center font-semibold text-ink underline underline-offset-2">
+              Track order {lastOrder.code}
             </Link>
           </p>
         )}

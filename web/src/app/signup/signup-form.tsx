@@ -48,8 +48,8 @@ export function SignupForm() {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (form.password.length < 8) {
-      setError(new ApiError(400, { errors: { password: ["Password must be at least 8 characters."] } }));
+    if (form.password.length < 10) {
+      setError(new ApiError(400, { errors: { password: ["Password must be at least 10 characters."] } }));
       return;
     }
     setBusy(true);
@@ -96,10 +96,10 @@ export function SignupForm() {
         type="password"
         autoComplete="new-password"
         required
-        minLength={8}
+        minLength={10}
         value={form.password}
         onChange={set("password")}
-        hint="At least 8 characters."
+        hint="At least 10 characters."
         error={fieldError(error, "password")}
       />
       <Input label="Store name" required value={form.storeName} onChange={set("storeName")} placeholder="e.g. Ada's Closet" error={fieldError(error, "storeName")} />

@@ -155,6 +155,10 @@ public static class EmailTemplates
         {
             "otp" => ($"Your {appName} login code: {P("code")}",
                 $"Hi {P("name")},\n\nYour login code is {P("code")}. It expires in 10 minutes.\n\nIf you did not ask for it, ignore this email."),
+            "account.exists" => ($"Someone tried to sign up to {appName} with your email",
+                $"Hi {P("name")},\n\nSomeone just tried to sign up to {appName} with this email address. You already have an account, so nothing was created.\n\n" +
+                $"If it was you: sign in with your usual password or an email code. To add {appName} to your account, sign in and add it from inside the app.\n\n" +
+                "If it wasn't you, ignore this email. Your account stays as it is."),
             "email.change_code" => ($"Your {appName} code to change your email: {P("code")}",
                 $"Hi {P("name")},\n\nEnter this code to make this your new email address: {P("code")}. It expires in 10 minutes.\n\n" +
                 "If you did not ask to change your email, ignore this email. Your account stays as it is."),

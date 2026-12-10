@@ -167,7 +167,7 @@ public sealed class StorefrontService(
             }).ToList(),
             History = [new OrderStatusHistory { Status = OrderStatus.New, Note = "Order placed" }],
         };
-        var orderUrl = urls.OrderUrl(order.Code);
+        var orderUrl = urls.OrderUrl(order.PublicToken);
         // The pay link rides in the WhatsApp message when the store takes online payments (Pro and a Paystack key).
         var payUrl = await payments.OnlineReadyAsync(store, ct) && !OrderPaymentService.DeliveryToBeAgreed(order) && order.TotalMinor > 0
             ? OrderPaymentService.PayUrl(orderUrl) : null;
@@ -210,20 +210,24 @@ public sealed class StorefrontService(
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
 
-        return new PlaceOrderResult(order.Code, order.Number, order.TotalMinor, order.Currency,
+        return new PlaceOrderResult(order.PublicToken, order.Code, order.Number, order.TotalMinor, order.Currency,
             WhatsAppMessage.Link(store.WhatsappNumber, order.WhatsappMessage), orderUrl, payUrl);
     }
 
-    public async Task<PublicOrderDto> GetOrderAsync(string code, CancellationToken ct)
+    /// <summary>
+    /// The public order page. Security pass: found by the order's unguessable link token only (the 6-character code was guessable and the
+    /// answer carries the customer's details through the WhatsApp link); a short code answers 404.
+    /// </summary>
+    public async Task<PublicOrderDto> GetOrderAsync(string token, CancellationToken ct)
     {
-        var normalized = code.Trim().ToUpperInvariant();
+        var key = OrderTokens.Normalize(token) ?? throw new NotFoundException("Order");
         var order = await db.Orders.IgnoreQueryFilters().AsNoTracking().Include(o => o.Items)
-            .FirstOrDefaultAsync(o => o.Code == normalized, ct) ?? throw new NotFoundException("Order");
+            .FirstOrDefaultAsync(o => o.PublicToken == key, ct) ?? throw new NotFoundException("Order");
         var store = await db.Stores.IgnoreQueryFilters().AsNoTracking().FirstAsync(s => s.Id == order.StoreId, ct);
         tenant.SetTenant(order.TenantId); // the plan check below reads the seller's subscription
         var showBranding = !await plans.HasFeatureAsync(LimitKeys.RemoveBranding, ct);
 
-        return new PublicOrderDto(order.Code, order.Number, store.Name, store.Slug, order.Status, order.PaymentStatus,
+        return new PublicOrderDto(order.PublicToken, order.Code, order.Number, store.Name, store.Slug, order.Status, order.PaymentStatus,
             order.Fulfilment,
             order.Items.Select(i => new PublicOrderItemDto(i.NameSnapshot, i.VariantSnapshot, i.Quantity, i.LineTotalMinor)).ToList(),
             order.SubtotalMinor, order.DeliveryFeeMinor, order.DiscountMinor, order.TotalMinor, order.Currency,

@@ -21,6 +21,8 @@ public sealed class PasswordService(AppDbContext db, UserManager<AppUser> users,
     AppUrls urls, ICurrentUser current, TimeProvider clock)
 {
     public const int MaxEmailsPerHour = 3;
+    /// <summary>A signed-in password check (change password, change email) on an account locked by wrong passwords.</summary>
+    public const string LockedOut = "Too many wrong passwords. Try again in a few minutes.";
     private static readonly HashSet<string> Apps = [.. Products.All, "admin"];
 
     /// <summary>
@@ -85,12 +87,20 @@ public sealed class PasswordService(AppDbContext db, UserManager<AppUser> users,
         if (string.IsNullOrEmpty(r.NewPassword)) throw BadRequestException.Field("newPassword", "Enter a new password.");
         var userId = current.UserId ?? throw new ForbiddenException();
         var user = await users.FindByIdAsync(userId.ToString()) ?? throw new ForbiddenException();
+        // Security pass: a wrong current password counts toward the lockout (Identity's ChangePasswordAsync doesn't), and a locked account
+        // is refused whatever is typed.
+        if (await users.IsLockedOutAsync(user)) throw BadRequestException.Field("currentPassword", LockedOut);
         var result = await users.ChangePasswordAsync(user, r.CurrentPassword, r.NewPassword);
         if (!result.Succeeded)
         {
-            if (result.Errors.Any(e => e.Code == "PasswordMismatch")) throw BadRequestException.Field("currentPassword", "Your current password is wrong.");
+            if (result.Errors.Any(e => e.Code == "PasswordMismatch"))
+            {
+                await users.AccessFailedAsync(user);
+                throw BadRequestException.Field("currentPassword", "Your current password is wrong.");
+            }
             throw PasswordErrors(result, "newPassword");
         }
+        await users.ResetAccessFailedCountAsync(user);
         await SignOutEverywhereAsync(user, string.IsNullOrWhiteSpace(r.RefreshToken) ? null : Codes.Sha256(r.RefreshToken), "user.password_change", ct);
     }
 

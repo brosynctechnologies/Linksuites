@@ -22,7 +22,7 @@ public sealed class BlockerAuthTests(ApiFixture api)
     private async Task<(string Email, JsonElement Auth)> SeekerAsync()
     {
         var email = $"reset-{Guid.NewGuid():N}@example.com";
-        var auth = await Json(await api.SignUpAsync(api.CreateClient(), "/api/auth/seeker/signup", new { fullName = "Forgetful Person", email, password = "password123" }, Ct));
+        var auth = await Json(await api.SignUpAsync(api.CreateClient(), "/api/auth/seeker/signup", new { fullName = "Forgetful Person", email, password = "orchid-lantern-73" }, Ct));
         return (email, auth);
     }
 
@@ -87,12 +87,12 @@ public sealed class BlockerAuthTests(ApiFixture api)
         var (email, auth) = await SeekerAsync();
         var client = api.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth.GetProperty("accessToken").GetString());
-        var other = await Json(await api.CreateClient().PostAsJsonAsync("/api/auth/seeker/login", new { email, password = "password123" }, Ct));
+        var other = await Json(await api.CreateClient().PostAsJsonAsync("/api/auth/seeker/login", new { email, password = "orchid-lantern-73" }, Ct));
 
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/auth/password/change",
             new { currentPassword = "wrong-password", newPassword = "changed-pass-1" }, Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsJsonAsync("/api/auth/password/change",
-            new { currentPassword = "password123", newPassword = "changed-pass-1", refreshToken = auth.GetProperty("refreshToken").GetString() }, Ct)).StatusCode);
+            new { currentPassword = "orchid-lantern-73", newPassword = "changed-pass-1", refreshToken = auth.GetProperty("refreshToken").GetString() }, Ct)).StatusCode);
 
         // The kept session works; the other one was ended. (Order matters: reusing a revoked token is treated as theft and
         // ends every session, by design.)

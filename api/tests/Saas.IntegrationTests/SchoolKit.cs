@@ -19,7 +19,7 @@ public sealed class SchoolKit(ApiFixture api)
         var email = $"{name.ToLowerInvariant().Replace(' ', '-')}-{Guid.NewGuid():N}@example.com";
         var response = await api.SignUpAsync(client, "/api/auth/signup", new
         {
-            fullName = $"{name} Proprietor", email, password = "password123", country = "NG", product = "school", businessName = name,
+            fullName = $"{name} Proprietor", email, password = "orchid-lantern-73", country = "NG", product = "school", businessName = name,
         }, Ct);
         response.EnsureSuccessStatusCode();
         var auth = await response.Content.ReadFromJsonAsync<JsonElement>(ApiFixture.Json, Ct);
@@ -41,7 +41,7 @@ public sealed class SchoolKit(ApiFixture api)
         (await school.Owner.PostAsJsonAsync("/api/team/invites", new { email, role = role.ToString() }, Ct)).EnsureSuccessStatusCode();
         var link = (await api.WithDbAsync(db => db.Notifications.Where(n => n.TemplateKey == "team.invite" && n.Recipient == email).FirstAsync(Ct))).Payload["link"];
         var response = await api.CreateClient().PostAsJsonAsync($"/api/auth/invites/{link[(link.LastIndexOf('/') + 1)..]}/accept",
-            new { fullName = $"{jobTitle} Staff", password = "password123" }, Ct);
+            new { fullName = $"{jobTitle} Staff", password = "orchid-lantern-73" }, Ct);
         response.EnsureSuccessStatusCode();
         var accepted = await response.Content.ReadFromJsonAsync<JsonElement>(ApiFixture.Json, Ct);
         var client = api.CreateClient();
@@ -91,7 +91,7 @@ public sealed class SchoolKit(ApiFixture api)
     {
         email ??= $"parent-{Guid.NewGuid():N}@example.com";
         var client = api.CreateClient();
-        var auth = await OkJsonAsync(await api.SignUpAsync(client, "/api/auth/parent/signup", new { fullName = "Parent Account", email, password = "password123" }, Ct));
+        var auth = await OkJsonAsync(await api.SignUpAsync(client, "/api/auth/parent/signup", new { fullName = "Parent Account", email, password = "orchid-lantern-73" }, Ct));
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth.GetProperty("accessToken").GetString());
         return (client, auth.GetProperty("user").GetProperty("id").GetGuid(), email);
     }

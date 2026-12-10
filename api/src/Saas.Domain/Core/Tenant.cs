@@ -80,6 +80,12 @@ public class AppUser : IdentityUser<Guid>
     /// belongs to no real business. Never set on an account that existed before the seeder ran.
     /// </summary>
     public bool IsDemo { get; set; }
+
+    /// <summary>
+    /// Security pass: the hash of the password typed at an unfinished sign-up (the account has no password until its code is entered). Only
+    /// used so password login tells "confirm your email first" to someone who typed that password, and the generic failure to anyone else.
+    /// </summary>
+    public string? PendingPasswordHash { get; set; }
 }
 
 [Audited]

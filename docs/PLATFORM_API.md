@@ -58,7 +58,7 @@ No token needed, except for `change`. Rate limited like sign-in.
 | Method | Path | Body | Returns |
 |---|---|---|---|
 | POST | `/api/auth/password/forgot` | `{ email, product? }` | 204 whether or not the account exists. Emails a reset link (template "password.reset") when it does. 400 on `email` "Enter your email address." when it's missing. |
-| POST | `/api/auth/password/reset` | `{ email, token, newPassword }` | 204. 400 on `email` when missing; 400 on `token` "This reset link is invalid or has expired. Ask for a new one." (also when missing); 400 on `newPassword` "Enter a new password." when missing, or when it breaks the password rules (8 characters minimum). |
+| POST | `/api/auth/password/reset` | `{ email, token, newPassword }` | 204. 400 on `email` when missing; 400 on `token` "This reset link is invalid or has expired. Ask for a new one." (also when missing); 400 on `newPassword` "Enter a new password." when missing, or when it breaks the password rules (10 characters minimum, not a common password). |
 | POST | `/api/auth/password/change` (any signed-in token) | `{ currentPassword, newPassword, refreshToken? }` | 204. 400 on `currentPassword` "Enter your current password." when missing, or "Your current password is wrong."; 400 on `newPassword` as above. |
 
 - **Link.** `{web}/reset-password#email=…&token=…`. The token is in the URL fragment, so it never reaches a server or its logs. The

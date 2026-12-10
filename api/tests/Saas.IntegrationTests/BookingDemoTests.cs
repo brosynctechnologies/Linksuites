@@ -225,7 +225,7 @@ public sealed class BookingDemoTests(ApiFixture api, ITestOutputHelper output)
         var client = api.CreateClient();
         var response = await api.SignUpAsync(client, "/api/auth/signup", new
         {
-            fullName = $"{name} Owner", email = $"{name.ToLowerInvariant()}-{Guid.NewGuid():N}@example.com", password = "password123",
+            fullName = $"{name} Owner", email = $"{name.ToLowerInvariant()}-{Guid.NewGuid():N}@example.com", password = "orchid-lantern-73",
             country = "NG", product = "bookings", businessName = $"{name} Salon",
         }, Ct);
         response.EnsureSuccessStatusCode();

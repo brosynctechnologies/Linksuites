@@ -54,7 +54,8 @@ public sealed class AuthService(
     TimeProvider clock,
     IDbErrors dbErrors,
     Saas.Application.Sms.SmsOutbox sms,
-    SmsCodeQueue smsCodes)
+    SmsCodeQueue smsCodes,
+    IKeyedHash keyedHash)
 {
     private const string OtpPurpose = "login";
     private readonly JwtOptions _jwt = jwtOptions.Value;
@@ -66,7 +67,8 @@ public sealed class AuthService(
     /// Final fix pass B (user decision I3): a password sign-up issues no session. It emails a 6-digit code at once and answers
     /// <see cref="SignupPending"/>; the account is usable only once the code is entered at <see cref="ConfirmSignupAsync"/>, which sets the
     /// password typed at sign-up. Until then the account has no password at all, so password login answers <see cref="ConfirmEmailFirst"/>.
-    /// A confirmed account adding a product with its password is signed in at once, as before.
+    /// Security pass: an address with a confirmed account gets the same answer and no session (a password is never proof at sign-up); the
+    /// account is emailed a notice to add the product from inside the app (<c>POST /api/me/businesses</c>).
     /// </summary>
     public async Task<SignupOutcome> SignupAsync(SignupRequest r, CancellationToken ct)
     {
@@ -86,12 +88,13 @@ public sealed class AuthService(
         var addBusiness = true;
         if (user is { EmailConfirmed: true })
         {
-            // One login across products: a confirmed account adds this product by proving its password.
-            if (await users.IsLockedOutAsync(user) || !await users.CheckPasswordAsync(user, r.Password))
-                throw BadRequestException.Field("email",
-                    "An account with this email already exists. Log in, or enter your existing password to add this product.");
-            if (await db.Memberships.IgnoreQueryFilters().AnyAsync(m => m.UserId == user.Id && m.Tenant!.Product == product, ct))
-                throw BadRequestException.Field("email", "You already have an account for this product. Log in instead.");
+            // Security pass: a sign-up never takes a password as proof for an existing account (that made the sign-up form a password
+            // oracle with no lockout). The answer is the one a new sign-up gets ("check your email"), after the same password rules, and the
+            // account is emailed a notice saying how to add the product from inside the app. Nothing is added, nobody is signed in.
+            await ValidateNewPasswordAsync(new AppUser { FullName = r.FullName, Email = email, UserName = email }, r.Password);
+            await tx.RollbackAsync(ct);
+            await AccountExistsNoticeAsync(user, email, product, ct);
+            return new SignupOutcome(null, new SignupPending(email));
         }
         else if (user is not null)
         {
@@ -99,9 +102,10 @@ public sealed class AuthService(
             // so the answer is the same as for a new sign-up and a new code goes to the mailbox; whoever enters it sets the password
             // (ConfirmSignupAsync), so neither the earlier sign-up nor this one gets the account without the mailbox. The business is added,
             // unless the account already has one for this product, or it is an account from before codes at sign-up (it has a password and
-            // can still sign in with it) and this is not its password.
-            var otherThanLegacyOwner = await users.HasPasswordAsync(user)
-                && (await users.IsLockedOutAsync(user) || !await users.CheckPasswordAsync(user, r.Password));
+            // can still sign in with it) and this is not its password (a wrong one counts toward the lockout, as at sign-in).
+            var legacy = await users.HasPasswordAsync(user);
+            var otherThanLegacyOwner = legacy && !await CheckPasswordCountedAsync(user, r.Password);
+            if (!legacy) await SetPendingPasswordAsync(user, r.Password);
             addBusiness = !otherThanLegacyOwner
                 && !await db.Memberships.IgnoreQueryFilters().AnyAsync(m => m.UserId == user.Id && m.Tenant!.Product == product, ct);
         }
@@ -127,9 +131,8 @@ public sealed class AuthService(
             db.Memberships.Add(new Membership { UserId = user.Id, Role = MemberRole.Owner });
             await provisioner.ProvisionAsync(t, r, user.Id, ct);
             // An unconfirmed sign-up is welcomed once its code is entered (ConfirmSignupAsync), not before.
-            if (user.EmailConfirmed) Welcome(user, t);
         }
-        if (!user.EmailConfirmed) await AddCodeAsync(user, email, product, ct);
+        await AddCodeAsync(user, email, product, ct, signup: true);
         try
         {
             await db.SaveChangesAsync(ct);
@@ -141,14 +144,54 @@ public sealed class AuthService(
             throw SlugTaken(r);
         }
 
-        if (!user.EmailConfirmed)
-        {
-            await tx.CommitAsync(ct);
-            return new SignupOutcome(null, new SignupPending(email));
-        }
-        var response = await IssueAsync(user, t!, MemberRole.Owner, ct);
         await tx.CommitAsync(ct);
-        return new SignupOutcome(response, null);
+        return new SignupOutcome(null, new SignupPending(email));
+    }
+
+    /// <summary>
+    /// Security pass: someone signed up (business or customer) with the address of a confirmed account. The account is told, by email,
+    /// that it already exists and how to add the product from inside the app; the sign-up itself answers as a new one would.
+    /// </summary>
+    private async Task AccountExistsNoticeAsync(AppUser user, string email, string? product, CancellationToken ct)
+    {
+        if (!await SignupEmailAllowedAsync(email, ct)) return;
+        var payload = new Dictionary<string, string> { ["name"] = user.FullName };
+        if (Known(product) is { } p) payload["product"] = p;
+        notifications.Email(email, AccountExistsTemplate, payload, userId: user.Id);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public const string AccountExistsTemplate = "account.exists";
+
+    /// <summary>Sign-up and confirmation emails one address may be sent in a day (sign-up codes and "you already have an account" notices).</summary>
+    public const int SignupEmailsPerDay = 6;
+
+    /// <summary>True while <paramref name="email"/> has had fewer than <see cref="SignupEmailsPerDay"/> sign-up emails in the last day.</summary>
+    private async Task<bool> SignupEmailAllowedAsync(string email, CancellationToken ct)
+    {
+        var since = clock.GetUtcNow().AddDays(-1);
+        // The payload is stored as jsonb behind a value converter, so the marker is looked for in SQL.
+        var sent = (await db.Database.SqlQuery<int>($"""
+            SELECT count(*)::int AS "Value" FROM notifications
+            WHERE recipient = {email} AND created_at > {since}
+              AND (template_key = {AccountExistsTemplate} OR (template_key = 'otp' AND jsonb_exists(payload, {SignupMarker})))
+            """).ToListAsync(ct)).Single();
+        return sent < SignupEmailsPerDay;
+    }
+
+    /// <summary>Marks a sign-up's code email (payload key), so the per-address daily cap counts sign-up emails, not code sign-ins.</summary>
+    private const string SignupMarker = "signup";
+
+    /// <summary>
+    /// Checks a password typed to prove an account, counting a wrong one toward the lockout (as sign-in does). A locked account's check
+    /// fails whatever was typed, so a lockout can't be used to test passwords.
+    /// </summary>
+    private async Task<bool> CheckPasswordCountedAsync(AppUser user, string password)
+    {
+        if (await users.IsLockedOutAsync(user)) return false;
+        if (await users.CheckPasswordAsync(user, password)) return true;
+        await users.AccessFailedAsync(user);
+        return false;
     }
 
     private void Welcome(AppUser user, Tenant t) =>
@@ -171,6 +214,7 @@ public sealed class AuthService(
     {
         var user = new AppUser { FullName = fullName.Trim(), Email = email, UserName = email };
         await ValidateNewPasswordAsync(user, password);
+        user.PendingPasswordHash = users.PasswordHasher.HashPassword(user, password);
         var created = await users.CreateAsync(user);
         if (!created.Succeeded)
         {
@@ -184,14 +228,18 @@ public sealed class AuthService(
     /// <summary>400 on <c>password</c> with the password rules' sentences, without setting anything.</summary>
     private async Task ValidateNewPasswordAsync(AppUser user, string password)
     {
+        if (await NewPasswordErrorAsync(user, password) is { } error) throw error;
+    }
+
+    private async Task<BadRequestException?> NewPasswordErrorAsync(AppUser user, string password)
+    {
         var errors = new List<string>();
         foreach (var validator in users.PasswordValidators)
         {
             var result = await validator.ValidateAsync(users, user, password);
             if (!result.Succeeded) errors.AddRange(result.Errors.Select(e => e.Description));
         }
-        if (errors.Count > 0)
-            throw new BadRequestException(errors[0], new Dictionary<string, string[]> { ["password"] = [.. errors] });
+        return errors.Count > 0 ? new BadRequestException(errors[0], new Dictionary<string, string[]> { ["password"] = [.. errors] }) : null;
     }
 
     /// <summary>True when the account has a password and it is this one.</summary>
@@ -212,6 +260,11 @@ public sealed class AuthService(
         }
         await users.SetLockoutEndDateAsync(user, null);
         await users.ResetAccessFailedCountAsync(user);
+        if (user.PendingPasswordHash is not null)
+        {
+            user.PendingPasswordHash = null;
+            await users.UpdateAsync(user);
+        }
     }
 
     /// <summary>Ends everything issued before the mailbox was proved: rotates the security stamp and revokes every refresh token.</summary>
@@ -232,8 +285,11 @@ public sealed class AuthService(
     public async Task<AuthResponse> ConfirmSignupAsync(ConfirmSignupRequest r, bool customer, CancellationToken ct)
     {
         var email = r.Email.Trim().ToLowerInvariant();
-        if (await users.FindByEmailAsync(email) is { EmailConfirmed: false } pending && !await PasswordIsAsync(pending, r.Password))
-            await ValidateNewPasswordAsync(pending, r.Password);
+        // A password that breaks the rules is let through only when it is the account's own (an account from before codes at sign-up keeps
+        // its older, shorter password); that check counts a wrong password toward the lockout, so this can't be used to test passwords.
+        if (await users.FindByEmailAsync(email) is { EmailConfirmed: false } pending && await NewPasswordErrorAsync(pending, r.Password) is { } weak
+            && !(await users.HasPasswordAsync(pending) && await CheckPasswordCountedAsync(pending, r.Password)))
+            throw weak;
         // Only an emailed code confirms a sign-up (a texted one proves the phone, not the mailbox).
         var (user, _) = await ConsumeCodeAsync(new OtpVerifyRequest(email, r.Code), ct, emailedOnly: true);
         if (!user.EmailConfirmed)
@@ -250,58 +306,97 @@ public sealed class AuthService(
     }
 
     /// <summary>
-    /// 403 <see cref="ConfirmEmailFirst"/> for a sign-up that was never confirmed (it has no password yet). Accounts from before codes at
-    /// sign-up (a password, never confirmed) keep password login (ruling, final fix pass B).
+    /// Security pass: the password typed at an unfinished sign-up is remembered (hashed) so password login can tell its typist "confirm your
+    /// email first" and anyone else the generic failure. Checked against the password rules first, as the sign-up's answer shows them.
     /// </summary>
-    private async Task EnsureSignupConfirmedAsync(AppUser user)
+    private async Task SetPendingPasswordAsync(AppUser user, string password)
     {
-        if (!user.EmailConfirmed && !await users.HasPasswordAsync(user)) throw new EmailUnconfirmedException();
+        await ValidateNewPasswordAsync(user, password);
+        user.PendingPasswordHash = users.PasswordHasher.HashPassword(user, password);
+        await users.UpdateAsync(user);
     }
 
-    public async Task<AuthResponse> LoginAsync(LoginRequest r, CancellationToken ct)
+    private static string? dummyHash;
+
+    /// <summary>
+    /// Hashes the typed password against a throwaway hash, so an unknown or locked account takes as long to answer as a wrong password does
+    /// (the password hasher is deliberately slow; skipping it would show which emails have accounts).
+    /// </summary>
+    internal static void SpendHashTime(UserManager<AppUser> users, string password)
+    {
+        var dummy = new AppUser { FullName = "", Email = "", UserName = "" };
+        dummyHash ??= users.PasswordHasher.HashPassword(dummy, Convert.ToBase64String(RandomNumberGenerator.GetBytes(18)));
+        users.PasswordHasher.VerifyHashedPassword(dummy, dummyHash, password);
+    }
+
+    /// <summary>
+    /// Security pass: the password is checked before anything about the account is told. An unknown email, a student's address, a wrong
+    /// password and a locked account all answer <see cref="InvalidLogin"/> after the same hashing work. Only someone who typed an unfinished
+    /// sign-up's own password is told 403 <see cref="ConfirmEmailFirst"/>. Accounts from before codes at sign-up (a password, never confirmed)
+    /// keep password login (ruling, final fix pass B). Wrong passwords count toward the lockout.
+    /// </summary>
+    private async Task<AppUser> CheckLoginAsync(LoginRequest r)
     {
         var user = await users.FindByEmailAsync(r.Email.Trim().ToLowerInvariant());
-        if (user is null || StudentLogins.IsStudentEmail(user.Email)) throw InvalidLogin(); // students sign in on their school's page
-        await EnsureSignupConfirmedAsync(user);
-        if (await users.IsLockedOutAsync(user))
-            throw new BadRequestException("Too many failed attempts. Try again in a few minutes or log in with an email code.");
+        // Students sign in on their school's page.
+        if (user is null || StudentLogins.IsStudentEmail(user.Email) || await users.IsLockedOutAsync(user))
+        {
+            SpendHashTime(users, r.Password);
+            throw InvalidLogin();
+        }
+        if (!await users.HasPasswordAsync(user))
+        {
+            var typedSignupPassword = user.PendingPasswordHash is { } pending
+                && users.PasswordHasher.VerifyHashedPassword(user, pending, r.Password) != PasswordVerificationResult.Failed;
+            if (!typedSignupPassword) SpendHashTime(users, r.Password);
+            if (!user.EmailConfirmed && typedSignupPassword) throw new EmailUnconfirmedException();
+            await users.AccessFailedAsync(user);
+            throw InvalidLogin();
+        }
         if (!await users.CheckPasswordAsync(user, r.Password))
         {
             await users.AccessFailedAsync(user);
             throw InvalidLogin();
         }
         await users.ResetAccessFailedCountAsync(user);
-        return await LoginUserAsync(user, r.Product, ct);
+        return user;
     }
+
+    public async Task<AuthResponse> LoginAsync(LoginRequest r, CancellationToken ct) =>
+        await LoginUserAsync(await CheckLoginAsync(r), r.Product, ct);
 
     public async Task<AuthResponse> RefreshAsync(RefreshRequest r, CancellationToken ct)
     {
         var hash = Codes.Sha256(r.RefreshToken);
-        var token = await db.RefreshTokens.FirstOrDefaultAsync(t => t.TokenHash == hash, ct) ?? throw Unauthorized();
+        var token = await db.RefreshTokens.AsNoTracking().FirstOrDefaultAsync(t => t.TokenHash == hash, ct) ?? throw Unauthorized();
         var now = clock.GetUtcNow();
-        if (token.RevokedAt is not null)
-        {
-            // A rotated token was used again: assume it was stolen and end every session for this user.
-            await db.RefreshTokens.Where(t => t.UserId == token.UserId && t.RevokedAt == null)
-                .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now), ct);
-            throw Unauthorized();
-        }
+        if (token.RevokedAt is not null) await EndAllSessionsForReuseAsync(token.UserId, now, ct);
         if (token.ExpiresAt <= now) throw Unauthorized();
 
         var user = await users.FindByIdAsync(token.UserId.ToString()) ?? throw Unauthorized();
-        if (token.TenantId == Guid.Empty)
+        Tenant? business = null;
+        MemberRole? role = null;
+        if (token.TenantId != Guid.Empty) // else a learner session
         {
-            token.RevokedAt = now;
-            return await IssueAsync(user, null, null, ct, replacing: token); // learner session
+            var membership = await db.Memberships.IgnoreQueryFilters().Include(m => m.Tenant)
+                .FirstOrDefaultAsync(m => m.UserId == user.Id && m.TenantId == token.TenantId && m.Status == MembershipStatus.Active, ct)
+                ?? throw Unauthorized();
+            if (membership.Tenant!.Status != TenantStatus.Active) throw Suspended();
+            (business, role) = (membership.Tenant, membership.Role);
         }
-        var membership = await db.Memberships.IgnoreQueryFilters().Include(m => m.Tenant)
-            .FirstOrDefaultAsync(m => m.UserId == user.Id && m.TenantId == token.TenantId && m.Status == MembershipStatus.Active, ct)
-            ?? throw Unauthorized();
-        if (membership.Tenant!.Status != TenantStatus.Active) throw Suspended();
 
-        token.RevokedAt = now;
-        var response = await IssueAsync(user, membership.Tenant!, membership.Role, ct, replacing: token);
-        return response;
+        // Security pass: the token is revoked in one conditional update, so two requests with it can't both rotate it. The one that finds it
+        // already revoked is a reuse: every session ends, as above.
+        if (await db.RefreshTokens.Where(t => t.Id == token.Id && t.RevokedAt == null).ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now), ct) == 0)
+            await EndAllSessionsForReuseAsync(token.UserId, now, ct);
+        return await IssueAsync(user, business, role, ct, replacingId: token.Id);
+    }
+
+    /// <summary>A rotated refresh token was used again: assume it was stolen, end every session for the user, and answer 401.</summary>
+    private async Task EndAllSessionsForReuseAsync(Guid userId, DateTimeOffset now, CancellationToken ct)
+    {
+        await db.RefreshTokens.Where(t => t.UserId == userId && t.RevokedAt == null).ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now), ct);
+        throw Unauthorized();
     }
 
     public async Task LogoutAsync(RefreshRequest r, CancellationToken ct)
@@ -366,15 +461,18 @@ public sealed class AuthService(
     /// Adds a 6-digit code for <paramref name="email"/> and queues the "otp" email (saved with the caller's next save). The code serves both
     /// a code sign-in and a sign-up's confirmation. False, and nothing added, when 3 codes went out in the last 10 minutes.
     /// </summary>
-    private async Task<bool> AddCodeAsync(AppUser user, string email, string? product, CancellationToken ct)
+    private async Task<bool> AddCodeAsync(AppUser user, string email, string? product, CancellationToken ct, bool signup = false)
     {
         var now = clock.GetUtcNow();
         var recent = await db.OtpCodes.CountAsync(o => o.Target == email && o.Purpose == OtpPurpose && o.CreatedAt > now.AddMinutes(-10), ct);
         if (recent >= 3) return false;
+        // A sign-up's code counts toward the address's daily cap on sign-up emails (security pass), so sign-ups can't flood a mailbox.
+        if (signup && !await SignupEmailAllowedAsync(email, ct)) return false;
 
         var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
         db.OtpCodes.Add(new OtpCode { Target = email, Purpose = OtpPurpose, CodeHash = HashOtp(email, code), ExpiresAt = now.AddMinutes(10) });
         var payload = new Dictionary<string, string> { ["name"] = user.FullName, ["code"] = code };
+        if (signup) payload[SignupMarker] = "true";
         if ((Known(product) ?? await AccountProductAsync(db, user.Id, ct)) is { } p) payload["product"] = p;
         notifications.Email(email, "otp", payload, userId: user.Id);
         return true;
@@ -452,24 +550,43 @@ public sealed class AuthService(
     {
         var email = r.Email.Trim().ToLowerInvariant();
         var now = clock.GetUtcNow();
-        var otp = await db.OtpCodes
+        var invalid = new BadRequestException("That code is wrong or has expired. Request a new one.");
+        // Security pass: after FailedCodesPerDay wrong codes in a day, code sign-in stops for the address until the day is over (the same
+        // answer as a wrong code, so the cap says nothing about whether the account exists).
+        if (await FailedCodesTodayAsync(db, email, OtpPurpose, now, ct) >= FailedCodesPerDay) throw invalid;
+        var otp = await db.OtpCodes.AsNoTracking()
             .Where(o => o.Target == email && o.Purpose == OtpPurpose && o.UsedAt == null && o.ExpiresAt > now && (!emailedOnly || o.Channel == OtpChannel.Email))
             .OrderByDescending(o => o.CreatedAt).FirstOrDefaultAsync(ct);
-        var invalid = new BadRequestException("That code is wrong or has expired. Request a new one.");
-        if (otp is null || otp.Attempts >= 5) throw invalid;
-
-        otp.Attempts++;
-        var ok = CryptographicOperations.FixedTimeEquals(
-            Encoding.UTF8.GetBytes(otp.CodeHash), Encoding.UTF8.GetBytes(HashOtp(email, r.Code.Trim())));
-        if (!ok)
-        {
-            await db.SaveChangesAsync(ct);
-            throw invalid;
-        }
-        otp.UsedAt = now;
-        await db.SaveChangesAsync(ct);
-
+        if (otp is null || otp.Attempts >= MaxCodeAttempts) throw invalid;
+        await SpendCodeAttemptAsync(db, otp, HashOtp(email, r.Code.Trim()), now, invalid, ct);
         return (await users.FindByEmailAsync(email) ?? throw invalid, otp.Channel);
+    }
+
+    public const int MaxCodeAttempts = 5;
+    /// <summary>Wrong one-time codes one address may enter in a day (rolling 24 hours) before code sign-in stops for it.</summary>
+    public const int FailedCodesPerDay = 20;
+
+    /// <summary>Wrong codes entered for <paramref name="target"/> in the last 24 hours: every counted try, less the ones that were right.</summary>
+    internal static async Task<int> FailedCodesTodayAsync(AppDbContext db, string target, string purpose, DateTimeOffset now, CancellationToken ct)
+    {
+        var since = now.AddDays(-1);
+        var codes = db.OtpCodes.Where(o => o.Target == target && o.Purpose == purpose && o.CreatedAt > since);
+        return await codes.SumAsync(o => o.Attempts, ct) - await codes.CountAsync(o => o.UsedAt != null, ct);
+    }
+
+    /// <summary>
+    /// Security pass: one try at <paramref name="otp"/>. The try is counted in one conditional update (<c>attempts &lt; max AND used_at IS
+    /// NULL</c>), so guesses sent at once can't share one read of the count, and a right code is spent in another (<c>used_at IS NULL</c>), so
+    /// two requests with it can't both go on. Throws <paramref name="invalid"/> when the try isn't counted, the code is wrong, or it was spent.
+    /// </summary>
+    internal static async Task SpendCodeAttemptAsync(AppDbContext db, OtpCode otp, string typedHash, DateTimeOffset now, Exception invalid, CancellationToken ct)
+    {
+        var counted = await db.OtpCodes.Where(o => o.Id == otp.Id && o.Attempts < MaxCodeAttempts && o.UsedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(o => o.Attempts, o => o.Attempts + 1), ct);
+        if (counted == 0) throw invalid;
+        if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(otp.CodeHash), Encoding.UTF8.GetBytes(typedHash))) throw invalid;
+        if (await db.OtpCodes.Where(o => o.Id == otp.Id && o.UsedAt == null).ExecuteUpdateAsync(s => s.SetProperty(o => o.UsedAt, now), ct) == 0)
+            throw invalid;
     }
 
     /// <summary>
@@ -730,7 +847,8 @@ public sealed class AuthService(
     /// <summary>
     /// A customer sign-up (learners, parents, patients, home-seekers). Final fix pass B: no session; a 6-digit code is emailed at once and the
     /// account is usable once it is entered at the route's <c>/signup/confirm</c> (<see cref="ConfirmSignupAsync"/>). An address whose account
-    /// was never confirmed gets the same answer and a new code (whoever enters it sets the password); a confirmed one is told to log in.
+    /// was never confirmed gets the same answer and a new code (whoever enters it sets the password). A confirmed one gets the same answer too
+    /// and the account is emailed a notice instead (security pass: the answer never says whether an account exists).
     /// </summary>
     public async Task<SignupPending> LearnerSignupAsync(LearnerSignupRequest r, string product, CancellationToken ct)
     {
@@ -738,25 +856,21 @@ public sealed class AuthService(
         if (StudentLogins.IsStudentEmail(email)) throw BadRequestException.Field("email", "Enter a valid email address.");
         var user = await users.FindByEmailAsync(email);
         if (user is { EmailConfirmed: true })
-            throw BadRequestException.Field("email", "You already have an account with this email. Log in instead.");
-        user ??= await CreateUnconfirmedAsync(r.FullName, email, r.Password);
-        if (await AddCodeAsync(user, email, product, ct)) await db.SaveChangesAsync(ct);
+        {
+            // Security pass: answered as a new sign-up ("check your email"), after the same password rules; the account gets a notice.
+            await ValidateNewPasswordAsync(new AppUser { FullName = r.FullName, Email = email, UserName = email }, r.Password);
+            await AccountExistsNoticeAsync(user, email, product, ct);
+            return new SignupPending(email);
+        }
+        if (user is null) user = await CreateUnconfirmedAsync(r.FullName, email, r.Password);
+        else if (!await users.HasPasswordAsync(user)) await SetPendingPasswordAsync(user, r.Password);
+        if (await AddCodeAsync(user, email, product, ct, signup: true)) await db.SaveChangesAsync(ct);
         return new SignupPending(email);
     }
 
     public async Task<AuthResponse> LearnerLoginAsync(LoginRequest r, CancellationToken ct)
     {
-        var user = await users.FindByEmailAsync(r.Email.Trim().ToLowerInvariant());
-        if (user is null || StudentLogins.IsStudentEmail(user.Email)) throw InvalidLogin(); // students sign in on their school's page
-        await EnsureSignupConfirmedAsync(user);
-        if (await users.IsLockedOutAsync(user))
-            throw new BadRequestException("Too many failed attempts. Try again in a few minutes.");
-        if (!await users.CheckPasswordAsync(user, r.Password))
-        {
-            await users.AccessFailedAsync(user);
-            throw InvalidLogin();
-        }
-        await users.ResetAccessFailedCountAsync(user);
+        var user = await CheckLoginAsync(r);
         return await IssueAsync(user, null, null, ct);
     }
 
@@ -771,7 +885,7 @@ public sealed class AuthService(
     private static UserDto ToDto(AppUser user, PlatformRole? role) => new(user.Id, user.FullName, user.Email!, role is not null, role?.ToString());
 
     /// <summary>Issues tokens for a business (tenant) session, or a learner session when <paramref name="t"/> is null.</summary>
-    private async Task<AuthResponse> IssueAsync(AppUser user, Tenant? t, MemberRole? role, CancellationToken ct, RefreshToken? replacing = null)
+    private async Task<AuthResponse> IssueAsync(AppUser user, Tenant? t, MemberRole? role, CancellationToken ct, Guid? replacingId = null)
     {
         var claims = new List<Claim>
         {
@@ -809,8 +923,9 @@ public sealed class AuthService(
             ExpiresAt = now.AddDays(_jwt.RefreshTokenDays),
         };
         db.RefreshTokens.Add(stored);
-        if (replacing is not null) replacing.ReplacedById = stored.Id;
         await db.SaveChangesAsync(ct);
+        if (replacingId is { } replaced)
+            await db.RefreshTokens.Where(x => x.Id == replaced).ExecuteUpdateAsync(s => s.SetProperty(x => x.ReplacedById, (Guid?)stored.Id), ct);
 
         return new AuthResponse(accessToken, refreshToken, expires, ToDto(user, platformRole),
             t is null ? null : new TenantDto(t.Id, t.Name, t.Slug, role!.Value, t.Product));
@@ -852,7 +967,8 @@ public sealed class AuthService(
         return false;
     }
 
-    private static string HashOtp(string target, string code) => Codes.Sha256($"{target}:{code}");
+    /// <summary>Security pass: a keyed hash (HMAC with the server's secret), so a copy of the database alone can't brute-force live codes.</summary>
+    private string HashOtp(string target, string code) => keyedHash.Hash("otp:" + OtpPurpose, $"{target}:{code}");
     private static BadRequestException InvalidLogin() => new("Email or password is incorrect.");
     private static UnauthorizedException Unauthorized() => new();
     public static ForbiddenException Suspended() => new("This business is suspended. Contact support.");

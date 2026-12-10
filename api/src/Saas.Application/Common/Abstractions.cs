@@ -364,7 +364,8 @@ public sealed record AppUrls(string WebBaseUrl, string ApiBaseUrl, IReadOnlyDict
         (ProductWebUrls is not null && ProductWebUrls.TryGetValue(product, out var url) ? url : WebBaseUrl).TrimEnd('/');
 
     public string StoreUrl(string slug) => $"{WebBaseUrl.TrimEnd('/')}/{slug}";
-    public string OrderUrl(string code) => $"{WebBaseUrl.TrimEnd('/')}/o/{code}";
+    /// <summary>The public order page: by the order's unguessable token (security pass), never its short code.</summary>
+    public string OrderUrl(string publicToken) => $"{WebBaseUrl.TrimEnd('/')}/o/{publicToken}";
 }
 
 /// <summary>Encrypts secrets stored in the database, such as a business's own payment key.</summary>

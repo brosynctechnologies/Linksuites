@@ -348,6 +348,8 @@ export interface PlaceOrderRequest extends QuoteRequest {
   note: string | null;
 }
 export interface PlaceOrderResponse {
+  /** The order page's unguessable link token (/o/{token}); the short code is only shown. */
+  token: string;
   code: string;
   number: number;
   totalMinor: number;
@@ -358,6 +360,8 @@ export interface PlaceOrderResponse {
   payUrl?: string | null;
 }
 export interface PublicOrderDto {
+  /** The order page's link token: the pay and verify calls use it. */
+  token: string;
   code: string;
   number: number;
   storeName: string;

@@ -155,7 +155,7 @@ function StaffInvite({ token, invite }: { token: string; invite: PublicInviteDto
     e.preventDefault();
     if (!invite.hasAccount) {
       if (!fullName.trim()) return setError("Enter your full name.");
-      if (password.length < 8) return setError("Use at least 8 characters for your password.");
+      if (password.length < 10) return setError("Use at least 10 characters for your password.");
     }
     setBusy(true);
     setError(null);
@@ -194,7 +194,7 @@ function StaffInvite({ token, invite }: { token: string; invite: PublicInviteDto
           autoComplete={invite.hasAccount ? "current-password" : "new-password"}
           required
           minLength={invite.hasAccount ? undefined : 8}
-          hint={invite.hasAccount ? undefined : "At least 8 characters."}
+          hint={invite.hasAccount ? undefined : "At least 10 characters."}
           value={password}
           onChange={(e) => setPassword(e.target.value)}
         />

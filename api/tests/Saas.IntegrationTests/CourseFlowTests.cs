@@ -118,7 +118,7 @@ public sealed class CourseFlowTests(ApiFixture api)
         var learner = await LearnerAsync("Nobody");
         Assert.Equal(HttpStatusCode.Forbidden, (await learner.GetAsync("/api/admin/course-reviews", Ct)).StatusCode);
         await LearnerAsync("Admin", ApiFixture.AdminEmail);
-        var admin = (await PlatformAuthTests.PanelLoginAsync(api, ApiFixture.AdminEmail, "password123")).Client;
+        var admin = (await PlatformAuthTests.PanelLoginAsync(api, ApiFixture.AdminEmail, "orchid-lantern-73")).Client;
         Assert.Contains((await Json(await admin.GetAsync("/api/admin/course-reviews", Ct))).EnumerateArray(), c => c.GetProperty("courseId").GetGuid() == course);
         (await admin.PostAsJsonAsync($"/api/admin/course-reviews/{course}", new { approve = true }, Ct)).EnsureSuccessStatusCode();
 
@@ -158,7 +158,7 @@ public sealed class CourseFlowTests(ApiFixture api)
         Assert.Equal(300_000, (await Json(await tutor.GetAsync("/api/studio/earnings", Ct))).GetProperty("availableMinor").GetInt64());
 
         await LearnerAsync("Admin", ApiFixture.AdminEmail);
-        var admin = (await PlatformAuthTests.PanelLoginAsync(api, ApiFixture.AdminEmail, "password123")).Client;
+        var admin = (await PlatformAuthTests.PanelLoginAsync(api, ApiFixture.AdminEmail, "orchid-lantern-73")).Client;
         var queue = await Json(await admin.GetAsync("/api/admin/payouts?status=Requested", Ct));
         Assert.Contains(queue.EnumerateArray(), p => p.GetProperty("id").GetGuid() == payout.GetProperty("id").GetGuid());
         var paid = await Json(await admin.PostAsJsonAsync($"/api/admin/payouts/{payout.GetProperty("id").GetGuid()}/paid", new { reference = "TRF-778" }, Ct));
@@ -223,7 +223,7 @@ public sealed class CourseFlowTests(ApiFixture api)
         var client = api.CreateClient();
         var response = await api.SignUpAsync(client, "/api/auth/signup", new
         {
-            fullName = $"{name} Tutor", email = $"{name.ToLowerInvariant()}-{Guid.NewGuid():N}@example.com", password = "password123",
+            fullName = $"{name} Tutor", email = $"{name.ToLowerInvariant()}-{Guid.NewGuid():N}@example.com", password = "orchid-lantern-73",
             country = "NG", product = "courses", businessName = $"{name} Academy",
         }, Ct);
         response.EnsureSuccessStatusCode();
@@ -236,9 +236,9 @@ public sealed class CourseFlowTests(ApiFixture api)
     {
         var client = api.CreateClient();
         email ??= $"{name.ToLowerInvariant()}-{Guid.NewGuid():N}@example.com";
-        var response = await api.SignUpAsync(client, "/api/auth/learner/signup", new { fullName = $"{name} Learner", email, password = "password123" }, Ct);
+        var response = await api.SignUpAsync(client, "/api/auth/learner/signup", new { fullName = $"{name} Learner", email, password = "orchid-lantern-73" }, Ct);
         if (response.StatusCode == HttpStatusCode.BadRequest) // the admin account already exists from another test
-            response = await client.PostAsJsonAsync("/api/auth/learner/login", new { email, password = "password123" }, Ct);
+            response = await client.PostAsJsonAsync("/api/auth/learner/login", new { email, password = "orchid-lantern-73" }, Ct);
         response.EnsureSuccessStatusCode();
         var auth = await Json(response);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth.GetProperty("accessToken").GetString());
