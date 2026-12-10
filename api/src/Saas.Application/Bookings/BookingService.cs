@@ -112,6 +112,10 @@ public sealed class BookingService(
     /// </summary>
     public async Task<BookingDto> RefundAsync(Guid id, RefundRequest r, CancellationToken ct)
     {
+        // One refund of a booking at a time: the booking is loaded (and what is still refundable worked out) under its lock, which is held
+        // until the refund is recorded, so two refunds sent together can't both send the same money back.
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.LockAsync(RefundLockKey(id), ct);
         var booking = await core.LoadAsync(id, true, ct);
         var charges = BookingCore.RefundableCharges(booking);
         if (charges.Count == 0)
@@ -141,12 +145,17 @@ public sealed class BookingService(
             // Paystack refused a later charge: keep the record of what already went back, then report the failure.
             booking.History.Add(core.History(booking.Status, "Refund partly sent"));
             await core.SaveBookingAsync(booking, CancellationToken.None);
+            await tx.CommitAsync(CancellationToken.None);
             throw;
         }
         booking.History.Add(core.History(booking.Status, "Refund sent"));
-        await core.SaveBookingAsync(booking, ct);
+        // Paystack has the money: the record is kept even if the caller gave up meanwhile.
+        await core.SaveBookingAsync(booking, CancellationToken.None);
+        await tx.CommitAsync(CancellationToken.None);
         return await GetAsync(id, ct);
     }
+
+    private static long RefundLockKey(Guid bookingId) => BitConverter.ToInt64(bookingId.ToByteArray(), 8) ^ 0x0B00_4EF0;
 
     public async Task<CalendarDto> CalendarAsync(DateOnly from, DateOnly to, Guid? staffId, CancellationToken ct)
     {

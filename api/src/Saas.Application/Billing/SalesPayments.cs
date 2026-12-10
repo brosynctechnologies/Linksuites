@@ -384,6 +384,16 @@ public sealed class SalesPaymentJobs(IServiceScopeFactory scopes, TimeProvider c
             }
         }
         await ReconcileRefundsAsync(now, lastAsked, started, ct);
+        try
+        {
+            // Course checkouts unpaid for a day give their coupon's use back (a payment landing later claims it again).
+            using var scope = scopes.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<CourseCore>().ReleaseAbandonedCouponsAsync(now, ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "Sales payments: giving back abandoned coupon uses failed");
+        }
         return paid;
     }
 

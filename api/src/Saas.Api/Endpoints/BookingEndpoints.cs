@@ -127,12 +127,12 @@ public static class BookingEndpoints
         app.MapPost("/api/webhooks/paystack/bookings/{tenantId:guid}", async (Guid tenantId, HttpRequest request,
             PublicBookingService s, CancellationToken ct) =>
         {
-            using var reader = new StreamReader(request.Body);
-            var body = await reader.ReadToEndAsync(ct);
+            // Anonymous: rate limited, and read at most 64 KB before the signature is checked.
+            if (await CoreEndpoints.ReadWebhookBodyAsync(request, ct) is not { } body) return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
             var ok = await s.HandleWebhookAsync(tenantId, body, request.Headers["x-paystack-signature"],
                 PaystackClient.IsValidSignature, PaystackClient.ParseChargeSuccess, ct);
             return ok ? Results.Ok() : Results.Unauthorized();
-        }).WithTags("Webhooks").ExcludeFromDescription();
+        }).RequireRateLimiting(RateLimits.Webhook).WithTags("Webhooks").ExcludeFromDescription();
     }
 
     public sealed record PaystackKey(string SecretKey);

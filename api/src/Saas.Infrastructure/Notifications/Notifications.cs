@@ -275,6 +275,9 @@ public static class EmailTemplates
                 $"\nReschedule, cancel or add it to your calendar: {P("link")}"),
             "booking.new" => ($"New booking: {P("customer")}, {P("service")}, {P("when")}",
                 $"{P("customer")} ({P("phone")}) booked {P("service")} with {P("staff")} on {P("when")}."),
+            "booking.payment_mismatch" => ($"Deposit needs checking: booking {P("code")}",
+                $"Paystack reported {P("paid")} for the deposit on booking {P("code")} ({P("service")}), but {P("expected")} was asked for, " +
+                $"so the booking was not confirmed. Check it in your Paystack dashboard, then refund the customer or record the payment yourself. Reference: {P("reference")}."),
             "booking.reminder" => ($"Reminder: {P("service")} at {P("business")}, {P("when")}",
                 $"Hi {P("customer")},\n\nThis is a reminder of your {P("service")} appointment with {P("staff")} at {P("business")} on {P("when")}.\n" +
                 (P("address").Length > 0 ? $"Address: {P("address")}\n" : "") +
@@ -368,6 +371,8 @@ public static class EmailTemplates
             "plan.payment_mismatch" => ($"Your payment for the {P("plan")} plan didn't match",
                 $"Hi {P("name")},\n\nWe received {P("paid")} for {P("business")}'s {P("plan")} plan, but the plan costs {P("expected")}, so it hasn't started. " +
                 $"Our team will contact you to refund or settle the difference. Reference: {P("reference")}.\n\nYour plan page: {P("link")}"),
+            "course.payment_mismatch" => ($"Your payment for {P("course")} didn't match",
+                $"We received {P("paid")} for {P("course")}, but the course costs {P("expected")}, so you aren't enrolled yet. Our team will contact you to refund or settle the difference. Reference: {P("reference")}.\n\n{P("link")}"),
             "boost.payment_mismatch" => ($"Your boost payment for {P("listing")} didn't match",
                 $"We received {P("paid")} for a boost on {P("listing")}, but the boost costs {P("expected")}, so it isn't on yet. Our team will contact you to refund or settle the difference. Reference: {P("reference")}.\n\n{P("link")}"),
             // Wave 4 (4d): banner ads.

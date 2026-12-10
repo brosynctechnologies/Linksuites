@@ -456,6 +456,8 @@ public sealed class PaystackPayoutTests(ApiFixture api)
         Assert.Equal(PayoutStatus.Failed, (await PayoutAsync(payoutId)).Status);
         Assert.Equal(800_000, (await LedgerAsync(tenantId)).AvailableMinor);
 
+        // The money did leave after all: Paystack's own verify says so (a success webhook alone no longer moves a failed payout).
+        Paystack.Transfers[reference].Status = "success";
         (await TransferWebhookAsync("transfer.success", reference, 500_000)).EnsureSuccessStatusCode();
         var payout = await PayoutAsync(payoutId);
         Assert.Equal(PayoutStatus.Paid, payout.Status);

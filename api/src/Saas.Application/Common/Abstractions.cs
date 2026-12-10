@@ -100,6 +100,7 @@ public interface IAppDbContext
     DbSet<BookingCustomer> BookingCustomers { get; }
     DbSet<Booking> Bookings { get; }
     DbSet<BookingPayment> BookingPayments { get; }
+    DbSet<BookingCheckout> BookingCheckouts { get; }
     DbSet<BookingStatusHistory> BookingStatusHistory { get; }
     DbSet<BookingReminder> BookingReminders { get; }
 
@@ -122,6 +123,7 @@ public interface IAppDbContext
     DbSet<Earning> Earnings { get; }
     DbSet<PaymentSplit> PaymentSplits { get; }
     DbSet<Payout> Payouts { get; }
+    DbSet<PaystackTransferEvent> PaystackTransferEvents { get; }
     DbSet<Certificate> Certificates { get; }
 
     // SchoolLink
