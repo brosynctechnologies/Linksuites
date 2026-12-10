@@ -79,11 +79,21 @@ public sealed class InvoiceFlowTests(ApiFixture api)
             fullName = "Multi", email, password = "orchid-lantern-73", storeName = "Multi Store", whatsappNumber = "08031234567", country = "NG",
         }, Ct)).EnsureSuccessStatusCode();
 
-        var wrongPassword = await api.SignUpAsync(api.CreateClient(), "/api/auth/signup",
-            new { fullName = "Multi", email, password = "not-the-password", country = "NG", product = "invoices", businessName = "Multi Inv" }, Ct);
-        Assert.Equal(HttpStatusCode.BadRequest, wrongPassword.StatusCode);
-
-        var (invoicesClient, auth) = await api.SignupInvoicesAsync("Multi", email);
+        // Security pass: signing up again with the address (right or wrong password) never adds a business to the account; it answers like
+        // a new sign-up, with no session. The second product is added from inside the app.
+        foreach (var password in new[] { "not-the-password", "orchid-lantern-73" })
+        {
+            var again = await api.CreateClient().PostAsJsonAsync("/api/auth/signup",
+                new { fullName = "Multi", email, password, country = "NG", product = "invoices", businessName = "Multi Inv" }, Ct);
+            Assert.Equal(HttpStatusCode.OK, again.StatusCode);
+            Assert.False((await Json(again)).TryGetProperty("accessToken", out _));
+        }
+        var first = await Json(await api.CreateClient().PostAsJsonAsync("/api/auth/login", new { email, password = "orchid-lantern-73", product = "whatsapp-orders" }, Ct));
+        var owner = api.CreateClient();
+        owner.DefaultRequestHeaders.Authorization = new("Bearer", first.GetProperty("accessToken").GetString());
+        var auth = await Json(await owner.PostAsJsonAsync("/api/me/businesses", new { product = "invoices", name = "Multi Inv" }, Ct));
+        var invoicesClient = api.CreateClient();
+        invoicesClient.DefaultRequestHeaders.Authorization = new("Bearer", auth.GetProperty("accessToken").GetString());
         Assert.Equal("invoices", auth.GetProperty("tenant").GetProperty("product").GetString());
 
         var ordersLogin = await Json(await api.CreateClient().PostAsJsonAsync("/api/auth/login", new { email, password = "orchid-lantern-73", product = "whatsapp-orders" }, Ct));

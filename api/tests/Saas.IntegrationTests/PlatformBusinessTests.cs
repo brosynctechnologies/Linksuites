@@ -118,10 +118,8 @@ public sealed class PlatformBusinessTests(ApiFixture api)
     {
         var agency = await kit.AgencyAsync("Busy Owner Realty", verified: true);
         var id = await kit.LiveListingAsync(agency.Client, await kit.ListingBodyAsync());
-        await api.SignUpAsync(api.CreateClient(), "/api/auth/signup", new
-        {
-            fullName = "Busy Owner", email = agency.Email, password = "orchid-lantern-73", country = "NG", product = "courses", businessName = "Busy Owner Academy",
-        }, Ct);
+        // A second product, added from inside the app (security pass: signing up again no longer adds a business to an existing account).
+        Assert.Equal(HttpStatusCode.OK, (await agency.Client.PostAsJsonAsync("/api/me/businesses", new { product = "courses", name = "Busy Owner Academy" }, Ct)).StatusCode);
         var userId = await api.WithDbAsync(db => db.Users.Where(u => u.Email == agency.Email).Select(u => u.Id).SingleAsync(Ct));
         await api.WithDbAsync(db => db.Users.Where(u => u.Id == userId)
             .ExecuteUpdateAsync(s => s.SetProperty(u => u.LockoutEnd, DateTimeOffset.UtcNow.AddMinutes(10)), Ct));
