@@ -121,6 +121,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
     public DbSet<Earning> Earnings => Set<Earning>();
     public DbSet<PaymentSplit> PaymentSplits => Set<PaymentSplit>();
     public DbSet<Payout> Payouts => Set<Payout>();
+    public DbSet<PaystackTransferEvent> PaystackTransferEvents => Set<PaystackTransferEvent>();
     public DbSet<Certificate> Certificates => Set<Certificate>();
     public DbSet<SchoolProfile> SchoolProfiles => Set<SchoolProfile>();
     public DbSet<StaffProfile> StaffProfiles => Set<StaffProfile>();
@@ -1554,6 +1555,15 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
             e.HasIndex(x => x.Reference).IsUnique();
             e.Property(x => x.Reference).HasMaxLength(100);
             e.Property(x => x.SubaccountCode).HasMaxLength(100);
+        });
+        b.Entity<PaystackTransferEvent>(e =>
+        {
+            e.HasIndex(x => x.Key).IsUnique();
+            e.HasIndex(x => x.Reference);
+            e.Property(x => x.Key).HasMaxLength(250);
+            e.Property(x => x.Event).HasMaxLength(30);
+            e.Property(x => x.Reference).HasMaxLength(100);
+            e.Property(x => x.TransferCode).HasMaxLength(100);
         });
         b.Entity<Certificate>(e =>
         {

@@ -327,8 +327,16 @@ public sealed class PayoutAdminService(IAppDbContext db, ITenantContext tenant, 
     /// </summary>
     public async Task ApplyTransferEventAsync(TransferEvent e, CancellationToken ct)
     {
+        // An event already applied (Paystack retrying, or a signed body replayed) is ignored.
+        var key = $"{e.Event}|{e.Reference}|{e.TransferCode}";
+        if (key.Length > 250) key = key[..250];
+        if (await db.PaystackTransferEvents.AnyAsync(x => x.Key == key, ct))
+        {
+            logger.LogInformation("Paystack {Event} for {Reference}: already applied; ignored", e.Event, e.Reference);
+            return;
+        }
         var payout = await db.Payouts.IgnoreQueryFilters().AsNoTracking().Where(p => p.TransferReference == e.Reference)
-            .Select(p => new { p.Id, p.AmountMinor }).FirstOrDefaultAsync(ct);
+            .Select(p => new { p.Id, p.AmountMinor, p.Status }).FirstOrDefaultAsync(ct);
         if (payout is null)
         {
             logger.LogInformation("Paystack {Event} for {Reference}: no payout has that transfer reference", e.Event, e.Reference);
@@ -348,7 +356,32 @@ public sealed class PayoutAdminService(IAppDbContext db, ITenantContext tenant, 
             logger.LogWarning("Paystack {Event} for {Reference}: amount {Amount}, expected {Expected}; ignored", e.Event, e.Reference, e.AmountMinor, payout.AmountMinor);
             return;
         }
-        await ApplyAsync(payout.Id, e.Reference, new TransferOutcome(TransferStatuses.StateOf(e.Status), e.Status, e.TransferCode, null), ct);
+        var outcome = new TransferOutcome(TransferStatuses.StateOf(e.Status), e.Status, e.TransferCode, null);
+        // A webhook alone only moves a transfer in flight (Processing), or reverses a paid one. A success for a payout already failed or
+        // rejected is believed only when Paystack's own verify says the transfer succeeded: a replayed signed body can't pay it.
+        if (outcome.State == TransferState.Success && payout.Status != PayoutStatus.Processing)
+        {
+            var check = await provider.VerifyTransferAsync(e.Reference, ct);
+            if (check.State != TransferState.Success)
+            {
+                logger.LogWarning("Paystack transfer.success for {Reference} (payout {PayoutId}, {Status}) not confirmed by verify ({State}); ignored",
+                    e.Reference, payout.Id, payout.Status, check.State);
+                return;
+            }
+            outcome = check;
+        }
+        await ApplyAsync(payout.Id, e.Reference, outcome, ct);
+        var applied = new PaystackTransferEvent { Key = key, Event = e.Event, Reference = e.Reference, TransferCode = e.TransferCode };
+        db.PaystackTransferEvents.Add(applied);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException)
+        {
+            // The same event, delivered twice at once, was recorded by the other delivery (the key is unique).
+            db.ChangeTracker.Clear();
+        }
     }
 
     /// <summary>

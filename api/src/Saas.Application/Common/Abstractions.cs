@@ -123,6 +123,7 @@ public interface IAppDbContext
     DbSet<Earning> Earnings { get; }
     DbSet<PaymentSplit> PaymentSplits { get; }
     DbSet<Payout> Payouts { get; }
+    DbSet<PaystackTransferEvent> PaystackTransferEvents { get; }
     DbSet<Certificate> Certificates { get; }
 
     // SchoolLink

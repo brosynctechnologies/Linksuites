@@ -65,6 +65,41 @@ public sealed class SecMoneyTests(ApiFixture api)
         Assert.Equal("Processing", sent.GetProperty("status").GetString());
     }
 
+    // 7. Transfer webhooks
+
+    [Fact]
+    public async Task A_replayed_transfer_success_never_turns_a_rejected_payout_into_paid()
+    {
+        var (_, tenantId, payoutId) = await RequestedPayoutAsync("Replayed", 500_000);
+        var admin = ApiFixture.On(Host, await AdminAsync());
+        var reference = (await Json(await admin.PostAsync($"/api/admin/payouts/{payoutId}/send", null, Ct))).GetProperty("transferReference").GetString()!;
+        Paystack.Transfers[reference].Status = "failed";
+        (await TransferWebhookAsync("transfer.failed", reference, 500_000)).EnsureSuccessStatusCode();
+        (await admin.PostAsJsonAsync($"/api/admin/payouts/{payoutId}/reject", new { note = "Bank closed" }, Ct)).EnsureSuccessStatusCode();
+
+        // An old signed success for the same transfer arrives again (Paystack itself says the transfer failed).
+        (await TransferWebhookAsync("transfer.success", reference, 500_000)).EnsureSuccessStatusCode();
+
+        Assert.Equal(PayoutStatus.Rejected, (await PayoutAsync(payoutId)).Status);
+        Assert.Equal(800_000, (await LedgerAsync(tenantId)).AvailableMinor);
+    }
+
+    [Fact]
+    public async Task A_transfer_event_delivered_twice_is_recorded_once()
+    {
+        var (_, _, payoutId) = await RequestedPayoutAsync("Duplicate", 500_000);
+        var admin = ApiFixture.On(Host, await AdminAsync());
+        var reference = (await Json(await admin.PostAsync($"/api/admin/payouts/{payoutId}/send", null, Ct))).GetProperty("transferReference").GetString()!;
+
+        (await TransferWebhookAsync("transfer.success", reference, 500_000, "TRF_dup")).EnsureSuccessStatusCode();
+        (await TransferWebhookAsync("transfer.success", reference, 500_000, "TRF_dup")).EnsureSuccessStatusCode();
+
+        Assert.Equal(PayoutStatus.Paid, (await PayoutAsync(payoutId)).Status);
+        var recorded = await api.WithDbAsync(db => db.Database
+            .SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM paystack_transfer_events WHERE reference = {reference}").SingleAsync(Ct));
+        Assert.Equal(1, recorded);
+    }
+
     // Helpers
 
     private Task SeedEarningAsync(Guid tenantId, long amount) => api.WithDbAsync(async db =>

@@ -10718,6 +10718,56 @@ namespace Saas.Infrastructure.Persistence.Migrations
                     b.ToTable("payouts", (string)null);
                 });
 
+            modelBuilder.Entity("Saas.Domain.Payouts.PaystackTransferEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Event")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("event");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)")
+                        .HasColumnName("key");
+
+                    b.Property<string>("Reference")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("reference");
+
+                    b.Property<string>("TransferCode")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("transfer_code");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_paystack_transfer_events");
+
+                    b.HasIndex("Key")
+                        .IsUnique()
+                        .HasDatabaseName("ix_paystack_transfer_events_key");
+
+                    b.HasIndex("Reference")
+                        .HasDatabaseName("ix_paystack_transfer_events_reference");
+
+                    b.ToTable("paystack_transfer_events", (string)null);
+                });
+
             modelBuilder.Entity("Saas.Domain.Property.AgencyProfile", b =>
                 {
                     b.Property<Guid>("Id")

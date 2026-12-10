@@ -95,3 +95,15 @@ public class PaymentSplit : Entity
     /// <summary>The platform fee Paystack keeps (transaction_charge).</summary>
     public long FeeMinor { get; set; }
 }
+
+/// <summary>
+/// A Paystack transfer webhook already applied (event, transfer reference and transfer code), so a repeated delivery or a replayed
+/// signed body is ignored. Platform-wide: transfers are sent from the platform's Paystack account.
+/// </summary>
+public class PaystackTransferEvent : Entity
+{
+    public required string Key { get; set; }
+    public required string Event { get; set; }
+    public required string Reference { get; set; }
+    public string? TransferCode { get; set; }
+}
