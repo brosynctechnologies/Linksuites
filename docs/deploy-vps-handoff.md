@@ -110,6 +110,68 @@ This document is for any Cursor session that continues the LinkSuite deploy. Rea
   as the doctor from Appointments ("Join video") and as the patient from the portal; both should land in the same call.
 - Outbound: HTTPS to `api.daily.co` from the API; browsers reach the `*.daily.co` call (daily-js is bundled into care-web, pinned in package-lock; no CDN).
 
+### Bot protection: Cloudflare Turnstile (not yet deployed)
+
+- Migration `BotProtectionSettings` applies on API start (table `platform_bot_protection_settings`, one row once saved). Nothing
+  changes until a super admin switches it on; no `.env` value and no compose change (the secret lives only in the database, encrypted
+  with the data-protection keys).
+- Create the widget: Cloudflare dashboard → **Turnstile** → **Add widget** → name "LinkSuite" → hostname `linksuite.brosync.ng`
+  (covers every product subdomain) → widget mode **Managed** → Create. Copy the **Site Key** and the **Secret Key**.
+- Admin console → **Bot protection** (super admin) → paste both keys → switch on → Save. The web apps pick it up within 5 minutes
+  (`GET /api/public/bot-protection` is cached that long by browsers).
+- Protected: business and customer sign-up, email code requests, forgot-password, logins after one failed attempt, bookings and booking
+  reviews, OrderLink orders (not from a store's own custom domain), property enquiries and reports, SchoolLink demo requests
+  (full list in PLATFORM_API.md, "Bot protection").
+- Outbound: HTTPS to `challenges.cloudflare.com` (API, 3-second timeout) and the browsers load `https://challenges.cloudflare.com/turnstile/v0/api.js`.
+  If Cloudflare can't be reached the API lets the request through and logs `Turnstile siteverify could not be reached`
+  (`docker compose -f docker-compose.vps.yml logs api | grep Turnstile`).
+- Check: sign up on a product app in a private window (the widget is invisible unless Cloudflare wants a click); then
+  `curl -s -o /dev/null -w '%{http_code}\n' -X POST https://api.linksuite.brosync.ng/api/auth/otp/request -H 'Content-Type: application/json' -d '{"email":"x@example.com"}'`
+  answers 400 (no token). To switch it off again: Bot protection → off → Save.
+
+### Least-privilege database user (not yet deployed)
+
+Until now the API connects as `postgres` (superuser). After this deploy it serves requests as `linksuite_app` (rows only: no
+CREATE/ALTER/DROP/TRUNCATE, not superuser, no BYPASSRLS) once `DB_APP_PASSWORD` is in `.env`; migrations and the startup seeding run
+over `ConnectionStrings__Migrations` (postgres), which the compose file sets from `POSTGRES_PASSWORD`. Without `DB_APP_PASSWORD` the API
+keeps connecting as postgres and logs a warning at startup ("The API connects to the database as 'postgres' because DB_APP_PASSWORD is not
+set"), so deploying the code before the server step breaks nothing.
+
+Server steps (once, after the code is deployed), from `/opt/linksuite`:
+
+```bash
+cd /opt/linksuite
+# 1. Back up first.
+bash deploy/backup-db.sh
+# 2. Generate the password (44 characters, no ';' or quotes) and create the role with it. Order matters: the role must exist before
+#    the API is told to use it.
+DB_APP_PASSWORD="$(openssl rand -base64 33)"
+docker compose -f docker-compose.vps.yml exec -T db \
+  psql -U postgres -d saas -v ON_ERROR_STOP=1 -v app_password="$DB_APP_PASSWORD" -f - < deploy/db-least-privilege.sql
+# 3. Store it in .env through set-secret.sh (it reads stdin when piped) and restart the API with it.
+printf '%s\n' "$DB_APP_PASSWORD" | bash deploy/set-secret.sh DB_APP_PASSWORD
+unset DB_APP_PASSWORD
+# 4. (Only needed if the compose file on the server predates this change) ConnectionStrings__Migrations must point at postgres:
+grep -n 'ConnectionStrings__Migrations' docker-compose.vps.yml
+```
+
+Verify:
+
+```bash
+docker compose -f docker-compose.vps.yml logs api --since 5m | grep -iE "DB_APP_PASSWORD|error|fail" || echo "no warnings"
+docker compose -f docker-compose.vps.yml exec -T db psql -U postgres -d saas -c \
+  "SELECT usename, count(*) FROM pg_stat_activity WHERE datname = 'saas' GROUP BY usename;"   # linksuite_app holds the API's connections
+docker compose -f docker-compose.vps.yml exec -T db psql -U postgres -d saas -c \
+  "SELECT rolsuper, rolbypassrls, rolcreatedb, rolcreaterole FROM pg_roles WHERE rolname = 'linksuite_app';"   # all f
+curl -s https://api.linksuite.brosync.ng/health   # Healthy
+```
+
+Then sign in on one app and save something. Re-running the SQL is safe (it also resets the password: run step 2 and 3 together to
+rotate it). Tables added by later migrations get the same grants automatically (`ALTER DEFAULT PRIVILEGES FOR ROLE postgres`).
+Roll back: `sed -i '/^DB_APP_PASSWORD=/d' .env && docker compose -f docker-compose.vps.yml up -d api` (back to postgres).
+The break-glass and demo commands (`dotnet Saas.Api.dll admin ...`, `demo ...`) run inside the api container and use the same limited
+role; they only change rows. `deploy/backup-db.sh` keeps using postgres.
+
 ### Verified at go-live (2 Nov 2026)
 
 - 11 containers up; all 10 `https://…linksuite.brosync.ng/` return 200 (API root 302 → `/docs`); `https://api.linksuite.brosync.ng/health` = Healthy; HTTP → HTTPS 301.

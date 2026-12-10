@@ -26,6 +26,8 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
 builder.Services.AddScoped<Saas.Application.Platform.IFeatureActor, HttpFeatureActor>();
 builder.Services.AddScoped<Saas.Application.Platform.IRouteFeatures, HttpRouteFeatures>();
+// Cloudflare Turnstile (admin console, Bot protection): the siteverify client, allowed hosts and recent failed logins.
+builder.Services.AddTurnstile();
 
 builder.Services.ConfigureHttpJsonOptions(o =>
 {
@@ -141,10 +143,13 @@ app.UseSerilogRequestLogging(); // outside the exception handler so it logs the 
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 
+var connections = app.Services.GetRequiredService<DatabaseConnections>();
+if (connections.Warning is { } dbWarning) app.Logger.LogWarning("{Warning}", dbWarning);
 if (app.Configuration.GetValue("Database:MigrateOnStartup", false))
 {
-    using var scope = app.Services.CreateScope();
-    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    // Migrations and seeding need DDL: a context of their own over the admin connection (ConnectionStrings:Migrations). Requests then
+    // use the limited role.
+    await using var db = DatabaseConnections.CreateContext(connections.Migrations);
     await db.Database.MigrateAsync();
     await DataSeeder.SeedAsync(db);
 }
@@ -178,6 +183,8 @@ app.UseMiddleware<TenantStatusMiddleware>();
 app.UseAuthorization();
 // Feature switches (admin console "Features"): after authorization, so a route the caller may not use at all is refused first.
 app.UseMiddleware<FeatureGateMiddleware>();
+// Bot check: lets a protected route read a turnstileToken body field after binding.
+app.UseMiddleware<TurnstileBodyBuffering>();
 // Short server-side caches for public lists (sitemap slugs); after the rate limiter, so a cached answer still counts.
 app.UseOutputCache();
 
@@ -202,6 +209,7 @@ app.MapStudentEndpoints();
 app.MapPlatformEndpoints();
 app.MapSmsEndpoints();
 app.MapGrowthEndpoints();
+app.MapBotProtectionEndpoints();
 
 app.Run();
 

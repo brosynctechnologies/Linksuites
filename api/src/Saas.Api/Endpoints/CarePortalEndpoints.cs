@@ -17,11 +17,13 @@ public static class CarePortalEndpoints
         // Portal accounts are the shared customer accounts (the ones parents and learners use): password or emailed code. The code itself is
         // requested with POST /api/auth/otp/request (rate limited as otp).
         var patientAuth = app.MapGroup("/api/auth/patient").WithTags("Auth").RequireRateLimiting(RateLimits.Auth);
-        patientAuth.MapPost("/signup", (LearnerSignupRequest r, AuthService s, CancellationToken ct) => s.LearnerSignupAsync(r, Saas.Application.Billing.Products.Care, ct)).Validate<LearnerSignupRequest>();
+        patientAuth.MapPost("/signup", (LearnerSignupRequest r, AuthService s, CancellationToken ct) => s.LearnerSignupAsync(r, Saas.Application.Billing.Products.Care, ct)).Validate<LearnerSignupRequest>()
+            .RequireTurnstile();
         // Final fix pass B: the sign-up answers { confirmationRequired } and emails a code; this route (code + password) issues the session.
         patientAuth.MapPost("/signup/confirm", (ConfirmSignupRequest r, AuthService s, CancellationToken ct) => s.ConfirmSignupAsync(r, customer: true, ct))
             .Validate<ConfirmSignupRequest>().RequireRateLimiting(RateLimits.Otp);
-        patientAuth.MapPost("/login", (LoginRequest r, AuthService s, CancellationToken ct) => s.LearnerLoginAsync(r, ct)).Validate<LoginRequest>();
+        patientAuth.MapPost("/login", (LoginRequest r, AuthService s, CancellationToken ct) => s.LearnerLoginAsync(r, ct)).Validate<LoginRequest>()
+            .RequireTurnstile(TurnstileMode.AfterFailedLogin);
         patientAuth.MapPost("/otp/verify", (OtpVerifyRequest r, AuthService s, CancellationToken ct) => s.CustomerVerifyOtpAsync(r, ct))
             .Validate<OtpVerifyRequest>().RequireRateLimiting(RateLimits.Otp);
 

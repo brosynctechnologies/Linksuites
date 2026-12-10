@@ -727,6 +727,37 @@ What a demo business is left out of (all server-side):
   outbox status (not counted as failed on Health or the overview).
 - Errors are still recorded and alerted: a crash on demo data is a real bug.
 
+### Bot protection (SuperAdmin; Cloudflare Turnstile)
+
+A Cloudflare Turnstile check on the public forms, off until a super admin saves both keys and switches it on. The secret key is entered
+here only (never in code or env), stored encrypted with the platform's data-protection key, and never returned by any API.
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| GET | `/api/platform/settings/bot-protection` | | `{ enabled, siteKey, secretConfigured, updatedAt, updatedByName }` |
+| PUT | `/api/platform/settings/bot-protection` | `{ enabled, siteKey, secretKey }` | the same shape. `secretKey` null or empty keeps the stored secret. 400 on `siteKey` / `secretKey` when switching on without one (or a key with spaces, or over 200 characters). Audited as `bot_protection.update` (before/after: `enabled`, `siteKey`, `secretConfigured`, `secretReplaced`; never the secret). A save takes effect at once on the saving server, within 30 seconds elsewhere. |
+| GET | `/api/public/bot-protection` (no token) | | `{ enabled, siteKey }` (`siteKey` null while off); `Cache-Control: public, max-age=300`. The web apps render the widget only when `enabled`. |
+
+**Protected routes.** While on, these read the token from header `X-Turnstile-Token` (or a `turnstileToken` field in the JSON body) and
+verify it with `https://challenges.cloudflare.com/turnstile/v0/siteverify` (secret, response, remoteip = the client IP). The token must
+pass and its `hostname` must be one of LinkSuite's hosts (`App:PublicHosts`, each covering its subdomains; default: the hosts of the
+web app URLs). Otherwise **400** `{ code: "bot_check_failed", detail: "Please complete the check and try again." }`; the client resets
+the widget and the person tries again. A token is single-use; nothing is cached.
+- Always: `POST /api/auth/signup`, `/api/auth/{learner,parent,patient,seeker}/signup`, `/api/auth/otp/request`,
+  `/api/auth/password/forgot`, `/api/public/book/{slug}/bookings`, `/api/public/bookings/{token}/review`,
+  `/api/listings/{id}/report`, `/api/listings/{id}/enquiries`, `/api/projects/{id}/enquiries`, `/api/school-demo-requests`.
+- OrderLink orders, `POST /api/public/stores/{slug}/orders`: always, except when the request's `Origin` is that store's own live custom
+  domain (a widget registered for LinkSuite's hosts can't run there); the public-write rate limit still applies.
+- Logins, `POST /api/auth/login`, `/api/auth/{learner,parent,patient,seeker}/login`, `/api/school/{slug}/student-login`: only after a
+  failed attempt (wrong password, unknown account, locked out) for the same email (student: school + admission number) or from the
+  same IP in the last 15 minutes (kept in memory per server). A failed login's 400 then carries `botCheckRequired: true`, and the
+  login form renders the widget.
+- **Fail open.** When siteverify can't be reached (3-second timeout, network error, 5xx), the request is allowed and the API logs a
+  warning ("Turnstile siteverify could not be reached"), so an outage at Cloudflare never locks anyone out.
+
+**Setting it up.** Cloudflare dashboard → Turnstile → Add widget → hostname `linksuite.brosync.ng` (covers the subdomains) → widget
+mode Managed → create; copy the Site Key and the Secret Key → admin console → Bot protection → paste both → switch on → Save.
+
 ### Admins (SuperAdmin)
 | Method | Path | Body | Returns |
 |---|---|---|---|

@@ -15,7 +15,7 @@ public static class SchoolEndpoints
 
         // "Book a demo" on the public site: emailed to the platform's super admins.
         app.MapPost("/api/school-demo-requests", async (SchoolDemoRequest r, SchoolDemoService s, CancellationToken ct) => { await s.RequestAsync(r, ct); return Results.Accepted(); })
-            .Validate<SchoolDemoRequest>().AllowAnonymous().RequireRateLimiting(RateLimits.PublicWrite).WithTags("School");
+            .Validate<SchoolDemoRequest>().AllowAnonymous().RequireRateLimiting(RateLimits.PublicWrite).WithTags("School").RequireTurnstile();
 
         school.MapGet("/setup", (SchoolSetupService s, CancellationToken ct) => s.GetAsync(ct));
 
@@ -126,7 +126,7 @@ public static class SchoolEndpoints
         // Student logins: leadership sets or resets the password (JSS/SSS only). The student signs in on the school's public page.
         school.MapPost("/students/{id:guid}/login", (Guid id, SetStudentPasswordRequest r, StudentLoginService s, CancellationToken ct) => s.SetPasswordAsync(id, r, ct)).RequireAuthorization(admin);
         app.MapPost("/api/school/{slug}/student-login", (string slug, StudentLoginRequest r, StudentLoginService s, CancellationToken ct) => s.LoginAsync(slug, r, ct))
-            .AllowAnonymous().RequireRateLimiting(RateLimits.Auth).WithTags("Auth");
+            .AllowAnonymous().RequireRateLimiting(RateLimits.Auth).WithTags("Auth").RequireTurnstile(TurnstileMode.AfterFailedLogin);
         app.MapGet("/api/school/{slug}/public", (string slug, SchoolPublicService s, CancellationToken ct) => s.GetAsync(slug, ct))
             .AllowAnonymous().RequireRateLimiting(RateLimits.Preview).WithTags("School");
 

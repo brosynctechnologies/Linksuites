@@ -103,7 +103,7 @@ public static class BookingEndpoints
         book.MapGet("/availability", (string slug, Guid serviceId, Guid? staffId, DateOnly date, string? excludeToken, PublicBookingService s, CancellationToken ct) =>
             s.AvailabilityAsync(slug, serviceId, staffId, date, ct, excludeToken));
         book.MapPost("/bookings", (string slug, PublicBookRequest r, PublicBookingService s, CancellationToken ct) => s.BookAsync(slug, r, ct))
-            .Validate<PublicBookRequest>().RequireRateLimiting(RateLimits.PublicWrite);
+            .Validate<PublicBookRequest>().RequireRateLimiting(RateLimits.PublicWrite).RequireTurnstile();
 
         var manage = app.MapGroup("/api/public/bookings/{token}").WithTags("Bookings: public");
         manage.MapGet("/", (string token, PublicBookingService s, CancellationToken ct) => s.GetAsync(token, ct));
@@ -116,7 +116,7 @@ public static class BookingEndpoints
         manage.MapPost("/reschedule", (string token, PublicRescheduleRequest r, PublicBookingService s, CancellationToken ct) =>
             s.RescheduleAsync(token, r, ct)).RequireRateLimiting(RateLimits.PublicWrite);
         manage.MapPost("/review", (string token, ReviewRequest r, PublicBookingService s, CancellationToken ct) => s.ReviewAsync(token, r, ct))
-            .Validate<ReviewRequest>().RequireRateLimiting(RateLimits.PublicWrite);
+            .Validate<ReviewRequest>().RequireRateLimiting(RateLimits.PublicWrite).RequireTurnstile();
         manage.MapGet("/ics", async (string token, PublicBookingService s, CancellationToken ct) =>
             Results.Text(await s.IcsAsync(token, ct), "text/calendar; charset=utf-8"));
 

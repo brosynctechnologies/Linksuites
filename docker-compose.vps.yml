@@ -50,7 +50,12 @@ services:
       db: { condition: service_healthy }
     environment:
       ASPNETCORE_ENVIRONMENT: Production
+      # Least privilege: with DB_APP_PASSWORD set (deploy/db-least-privilege.sql), requests run as DB_APP_USER and only migrations and
+      # startup seeding use postgres (ConnectionStrings__Migrations). Without it the API stays on postgres and logs a warning.
       ConnectionStrings__Default: Host=db;Port=5432;Database=saas;Username=postgres;Password=${POSTGRES_PASSWORD}
+      ConnectionStrings__Migrations: Host=db;Port=5432;Database=saas;Username=postgres;Password=${POSTGRES_PASSWORD}
+      DB_APP_USER: ${DB_APP_USER:-linksuite_app}
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD:-}
       Database__MigrateOnStartup: "true"
       Jwt__SigningKey: ${JWT_SIGNING_KEY:?set JWT_SIGNING_KEY in .env}
       App__WebBaseUrl: ${ORDERS_URL}

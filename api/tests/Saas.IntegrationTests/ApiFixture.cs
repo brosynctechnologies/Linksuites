@@ -128,8 +128,17 @@ public sealed class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
             // Paystack transfers, recipients and subaccounts are faked at the HTTP level too.
             services.AddHttpClient<Saas.Infrastructure.Payments.PaystackTransfersClient>()
                 .ConfigurePrimaryHttpMessageHandler(() => PaystackTransfers).SetHandlerLifetime(Timeout.InfiniteTimeSpan);
+            // Cloudflare Turnstile's siteverify, faked at the HTTP level (the bot check is off unless a test switches it on).
+            services.AddHttpClient<Saas.Api.Infrastructure.TurnstileClient>()
+                .ConfigurePrimaryHttpMessageHandler(() => Turnstile).SetHandlerLifetime(Timeout.InfiniteTimeSpan);
         });
     }
+
+    /// <summary>The test database as postgres (the admin connection).</summary>
+    public string ConnectionString => _db.GetConnectionString();
+
+    /// <summary>Stands in for Cloudflare Turnstile's siteverify, shared by every host of this fixture.</summary>
+    public FakeTurnstile Turnstile { get; } = new();
 
     /// <summary>Stands in for Daily's rooms and meeting tokens, shared by every host of this fixture.</summary>
     public FakeDaily Daily { get; } = new();
