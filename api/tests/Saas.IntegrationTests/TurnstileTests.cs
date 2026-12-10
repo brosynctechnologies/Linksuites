@@ -6,6 +6,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -212,7 +213,9 @@ public sealed class TurnstileTests(ApiFixture api)
     public async Task When_cloudflare_cannot_be_reached_the_request_is_allowed_and_a_warning_is_logged()
     {
         var logs = new CapturingLoggerProvider();
-        var host = api.WithWebHostBuilder(b => b.ConfigureLogging(l => l.AddProvider(logs)));
+        // The API logs through Serilog, so the filter's logger is replaced to see the warning.
+        var host = api.WithWebHostBuilder(b => b.ConfigureTestServices(s => s.AddSingleton<ILogger<Saas.Api.Infrastructure.TurnstileFilter>>(
+            new Logger<Saas.Api.Infrastructure.TurnstileFilter>(new LoggerFactory([logs])))));
         await WithProtectionAsync(async () =>
         {
             api.Turnstile.Down = true;
@@ -327,9 +330,9 @@ public sealed class TurnstileTests(ApiFixture api)
             var row = await api.WithDbAsync(db => db.PlatformBotProtectionSettings.AsNoTracking().SingleAsync(Ct));
             Assert.NotNull(row.SecretKeyProtected);
             Assert.DoesNotContain(Secret, row.SecretKeyProtected);
-            var audits = await api.WithDbAsync(db => db.AuditLogs.Where(a => a.Action == "bot_protection.update").Select(a => a.BeforeJson + a.AfterJson).ToListAsync(Ct));
+            var audits = await api.WithDbAsync(db => db.AuditLogs.Where(a => a.Action == "bot_protection.update").Select(a => new { a.BeforeJson, a.AfterJson }).ToListAsync(Ct));
             Assert.NotEmpty(audits);
-            Assert.All(audits, a => Assert.DoesNotContain(Secret, a));
+            Assert.All(audits, a => Assert.DoesNotContain(Secret, a.BeforeJson + a.AfterJson));
         });
     }
 

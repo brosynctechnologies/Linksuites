@@ -28,9 +28,9 @@ public enum TurnstileMode
 /// <summary>Endpoint metadata: this route runs the bot check (<see cref="TurnstileExtensions.RequireTurnstile"/>).</summary>
 public sealed record TurnstileMetadata(TurnstileMode Mode);
 
-public sealed class BotCheckFailedException() : AppException(Message, 400, "bot_check_failed")
+public sealed class BotCheckFailedException() : AppException(Text, 400, "bot_check_failed")
 {
-    public new const string Message = "Please complete the check and try again.";
+    public const string Text = "Please complete the check and try again.";
 }
 
 public sealed record TurnstileResult(bool Success, string? Hostname, bool Unreachable, string? Problem);
