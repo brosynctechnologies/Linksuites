@@ -137,7 +137,8 @@ if (args is ["demo", ..])
 }
 
 app.UseForwardedHeaders();
-app.UseSerilogRequestLogging(); // outside the exception handler so it logs the final status code
+// Outside the exception handler so it logs the final status code; logs the route pattern, not the raw path (tokens in URLs).
+app.UseSerilogRequestLogging(RequestLogPaths.Configure);
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 
@@ -174,10 +175,18 @@ app.UseMiddleware<FeatureGateMiddleware>();
 // Short server-side caches for public lists (sitemap slugs); after the rate limiter, so a cached answer still counts.
 app.UseOutputCache();
 
-app.MapOpenApi();
-app.MapScalarApiReference("/docs");
+// The API description and its reader are for development: production doesn't publish a map of every route.
+if (app.Environment.IsDevelopment())
+{
+    app.MapOpenApi();
+    app.MapScalarApiReference("/docs");
+    app.MapGet("/", () => Results.Redirect("/docs")).ExcludeFromDescription();
+}
+else
+{
+    app.MapGet("/", () => Results.Json(new { service = "LinkSuite API" })).ExcludeFromDescription();
+}
 app.MapHealthChecks("/health");
-app.MapGet("/", () => Results.Redirect("/docs")).ExcludeFromDescription();
 
 app.MapCoreEndpoints();
 app.MapGroupEndpoints();

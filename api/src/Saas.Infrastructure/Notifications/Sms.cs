@@ -91,13 +91,15 @@ public sealed class TermiiSmsSender(HttpClient http, SmsOptions options, ILogger
 }
 
 /// <summary>Development and tests: writes the text to the log instead of sending it (sign-in codes show in the console).</summary>
-public sealed class LogSmsSender(ILogger<LogSmsSender> logger) : ISmsSender
+/// <summary>Development sender: texts are written to the log. Outside Development the text itself (often a sign-in code) is never logged.</summary>
+public sealed class LogSmsSender(ILogger<LogSmsSender> logger, IHostEnvironment env) : ISmsSender
 {
     public string Name => "Log";
 
     public Task<SmsSendResult> SendAsync(string to, string text, CancellationToken ct)
     {
-        logger.LogInformation("SMS to {To}: {Text}", to, text);
+        if (env.IsDevelopment()) logger.LogInformation("SMS to {To}: {Text}", to, text);
+        else logger.LogWarning("SMS to {To} not sent: SMS goes only to the log here ({Length} characters, not logged).", to, text.Length);
         return Task.FromResult(new SmsSendResult($"log-{Guid.NewGuid():N}"));
     }
 

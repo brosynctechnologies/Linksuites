@@ -1,6 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Saas.Domain.Core;
 
 namespace Saas.IntegrationTests;
@@ -78,6 +81,92 @@ public sealed class SecurityReviewTests(ApiFixture api)
         }, Ct));
         var csv = await (await owner.GetAsync("/api/invoices/export.csv", Ct)).Content.ReadAsStringAsync(Ct);
         Assert.Contains("\"'\t=HYPERLINK", csv);
+    }
+
+    [Fact]
+    public async Task Api_docs_are_not_published_outside_development()
+    {
+        var client = api.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/openapi/v1.json", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/docs", Ct)).StatusCode);
+        var root = await client.GetAsync("/", Ct);
+        Assert.Equal(HttpStatusCode.OK, root.StatusCode);
+        Assert.Equal("LinkSuite API", (await root.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("service").GetString());
+
+        using var development = api.WithWebHostBuilder(b => { b.UseEnvironment("Development"); b.UseSetting("Database:MigrateOnStartup", "false"); });
+        var dev = development.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        Assert.Equal(HttpStatusCode.OK, (await dev.GetAsync("/openapi/v1.json", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Redirect, (await dev.GetAsync("/", Ct)).StatusCode);
+    }
+
+    [Fact]
+    public void The_request_log_records_the_route_pattern_not_the_token_in_the_path()
+    {
+        var http = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        http.Request.Path = "/api/public/invoices/secret-token-123";
+        Assert.Equal("/api/public/invoices/secret-token-123", Saas.Api.Infrastructure.RequestLogPaths.For(http)); // no route matched
+        http.SetEndpoint(new Microsoft.AspNetCore.Routing.RouteEndpoint(_ => Task.CompletedTask,
+            Microsoft.AspNetCore.Routing.Patterns.RoutePatternFactory.Parse("/api/public/invoices/{token}"), 0, null, null));
+        Assert.Equal("/api/public/invoices/{token}", Saas.Api.Infrastructure.RequestLogPaths.For(http));
+
+        var options = new Serilog.AspNetCore.RequestLoggingOptions();
+        Saas.Api.Infrastructure.RequestLogPaths.Configure(options);
+        var properties = options.GetMessageTemplateProperties(http, "/api/public/invoices/secret-token-123", 12.5, 200).ToList();
+        Assert.DoesNotContain(properties, p => p.Value.ToString().Contains("secret-token-123"));
+        Assert.Contains(properties, p => p.Name == "RequestPath" && p.Value.ToString().Contains("{token}"));
+    }
+
+    [Fact]
+    public void Production_refuses_to_start_without_a_real_email_sender_or_with_sms_only_logged()
+    {
+        Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> Production(params (string Key, string Value)[] settings) =>
+            api.WithWebHostBuilder(b =>
+            {
+                b.UseEnvironment("Production");
+                b.UseSetting("Database:MigrateOnStartup", "false");
+                foreach (var (key, value) in settings) b.UseSetting(key, value);
+            });
+
+        using (var noEmail = Production())
+            Assert.Contains("No email provider is configured in Production", Assert.ThrowsAny<Exception>(() => noEmail.Server).ToString());
+        using (var loggedSms = Production(("Email:SmtpHost", "smtp.invalid"), ("Sms:Enabled", "true"), ("Sms:Provider", "Log")))
+            Assert.Contains("texts would only be written to the log", Assert.ThrowsAny<Exception>(() => loggedSms.Server).ToString());
+        using (var configured = Production(("Email:SmtpHost", "smtp.invalid")))
+        {
+            _ = configured.Server;
+            using var scope = configured.Services.CreateScope();
+            Assert.IsNotType<Saas.Infrastructure.Notifications.LogEmailSender>(scope.ServiceProvider.GetRequiredService<Saas.Infrastructure.Notifications.IEmailSender>());
+        }
+    }
+
+    [Fact]
+    public async Task Log_senders_never_write_message_bodies_outside_development()
+    {
+        var logger = new ListLogger();
+        var testing = new Microsoft.Extensions.Hosting.Internal.HostingEnvironment { EnvironmentName = "Testing" };
+        await new Saas.Infrastructure.Notifications.LogEmailSender(new Microsoft.Extensions.Logging.Logger<Saas.Infrastructure.Notifications.LogEmailSender>(logger), testing)
+            .SendAsync(new("a@example.com", "Your code", "<p>code 482913</p>", "code 482913"), Ct);
+        await new Saas.Infrastructure.Notifications.LogSmsSender(new Microsoft.Extensions.Logging.Logger<Saas.Infrastructure.Notifications.LogSmsSender>(logger), testing)
+            .SendAsync("+2348031234567", "Your LinkSuite code is 771204", Ct);
+        Assert.Equal(2, logger.Lines.Count);
+        Assert.DoesNotContain(logger.Lines, l => l.Contains("482913") || l.Contains("771204"));
+
+        var development = new Microsoft.Extensions.Hosting.Internal.HostingEnvironment { EnvironmentName = "Development" };
+        await new Saas.Infrastructure.Notifications.LogSmsSender(new Microsoft.Extensions.Logging.Logger<Saas.Infrastructure.Notifications.LogSmsSender>(logger), development)
+            .SendAsync("+2348031234567", "Your LinkSuite code is 771204", Ct);
+        Assert.Contains(logger.Lines, l => l.Contains("771204")); // development still shows codes in the console
+    }
+
+    private sealed class ListLogger : Microsoft.Extensions.Logging.ILoggerFactory, Microsoft.Extensions.Logging.ILogger
+    {
+        public List<string> Lines { get; } = [];
+        public Microsoft.Extensions.Logging.ILogger CreateLogger(string categoryName) => this;
+        public void AddProvider(Microsoft.Extensions.Logging.ILoggerProvider provider) { }
+        public void Dispose() { }
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter) => Lines.Add(formatter(state, exception));
     }
 
     [Fact]

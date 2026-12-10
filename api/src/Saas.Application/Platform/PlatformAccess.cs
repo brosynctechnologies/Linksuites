@@ -53,14 +53,19 @@ public sealed class PlatformViewer(ICurrentUser user, PlatformAccess access)
     private PlatformRole? role;
     private bool loaded;
 
-    public async Task<bool> SeesContactDetailsAsync(CancellationToken ct)
+    public async Task<bool> SeesContactDetailsAsync(CancellationToken ct) => await RoleAsync(ct) is PlatformRole.SuperAdmin or PlatformRole.Support;
+
+    /// <summary>Revenue, fees and payout totals: Finance and Super admin only. Other roles see counts.</summary>
+    public async Task<bool> SeesMoneyAsync(CancellationToken ct) => await RoleAsync(ct) is PlatformRole.SuperAdmin or PlatformRole.Finance;
+
+    private async Task<PlatformRole?> RoleAsync(CancellationToken ct)
     {
         if (!loaded)
         {
             role = user.UserId is { } id ? await access.ActiveRoleAsync(id, ct) : null;
             loaded = true;
         }
-        return role is PlatformRole.SuperAdmin or PlatformRole.Support;
+        return role;
     }
 
     /// <summary><c>ada@example.com</c> becomes <c>a…@example.com</c>; anything else keeps only its last two characters.</summary>

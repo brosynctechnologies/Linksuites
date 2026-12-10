@@ -81,7 +81,10 @@ public sealed class SchoolParentTests(ApiFixture api)
 
         // Accepting needs a signed-in parent account.
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsync($"/api/school-invites/{token}/accept", null, Ct)).StatusCode);
-        var (parent, userId, parentEmail) = await kit.ParentAccountAsync();
+        // Security pass: the link alone isn't enough; an account that doesn't own the guardian's email or phone is refused.
+        var (stranger, _, _) = await kit.ParentAccountAsync();
+        Assert.Equal(GuardianInviteService.OtherAccount, await ProblemAsync(await stranger.PostAsync($"/api/school-invites/{token}/accept", null, Ct), HttpStatusCode.Conflict));
+        var (parent, userId, parentEmail) = await kit.ParentAccountAsync(email);
         Assert.Equal(HttpStatusCode.Forbidden, (await parent.GetAsync("/api/school/students", Ct)).StatusCode); // no staff access
         await Json(await parent.PostAsync($"/api/school-invites/{token}/accept", null, Ct));
         Assert.Equal(userId, await api.WithDbAsync(db => db.Guardians.IgnoreQueryFilters().Where(g => g.Id == guardianId).Select(g => g.UserId).SingleAsync(Ct)));
@@ -138,7 +141,7 @@ public sealed class SchoolParentTests(ApiFixture api)
         Assert.False(await api.WithDbAsync(db => db.Notifications.AnyAsync(n => n.TemplateKey == "school.guardian_invite" && n.TenantId == school.TenantId, Ct)));
 
         // Single use: the same parent again, or anyone else, is refused.
-        var (parent, userId, _) = await kit.ParentAccountAsync();
+        var (parent, userId, _) = await kit.AccountForGuardianAsync(guardianId); // owns the guardian's phone
         await Json(await parent.PostAsync($"/api/school-invites/{token}/accept", null, Ct));
         Assert.Equal("This invitation was already used.", await ProblemAsync(await parent.PostAsync($"/api/school-invites/{token}/accept", null, Ct), HttpStatusCode.Conflict));
         var (other, _, _) = await kit.ParentAccountAsync();
@@ -157,7 +160,7 @@ public sealed class SchoolParentTests(ApiFixture api)
         var expiring = await kit.InviteAsync(school, secondGuardian);
         await api.WithDbAsync(db => db.GuardianInvites.IgnoreQueryFilters().Where(i => i.GuardianId == secondGuardian)
             .ExecuteUpdateAsync(s => s.SetProperty(i => i.ExpiresAt, DateTimeOffset.UtcNow.AddSeconds(-1)), Ct));
-        var (late, _, _) = await kit.ParentAccountAsync();
+        var (late, _, _) = await kit.AccountForGuardianAsync(secondGuardian);
         Assert.Contains("expired", await ProblemAsync(await late.PostAsync($"/api/school-invites/{expiring}/accept", null, Ct), HttpStatusCode.Conflict));
         Assert.Contains("expired", await ProblemAsync(await api.CreateClient().GetAsync($"/api/school-invites/{expiring}", Ct), HttpStatusCode.Conflict));
 

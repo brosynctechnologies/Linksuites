@@ -246,14 +246,23 @@ public static class Csv
 
 public sealed record ProductFiguresDto(string Product, int Businesses, int NewThisMonth, int Paying, int Suspended);
 public sealed record FeesDto(long CourseFeesMinor, long ShortLetCommissionMinor, long BoostsMinor, long TotalMinor);
-public sealed record QueuesDto(int Listings, int Courses, int Verifications, int Reports, int Reviews, int Payouts, long PayoutsMinor);
+/// <summary>Queue counts for everyone; <see cref="PayoutsMinor"/> (money) is null for roles other than Finance and Super admin.</summary>
+public sealed record QueuesDto(int Listings, int Courses, int Verifications, int Reports, int Reviews, int Payouts, long? PayoutsMinor);
 public sealed record MrrDto(string Currency, long MonthlyMinor);
-public sealed record OverviewDto(IReadOnlyList<ProductFiguresDto> Products, long MrrMinor, IReadOnlyList<MrrDto> MrrByCurrency, FeesDto Fees, QueuesDto Queues, int FailedEmails24h,
-    IReadOnlyList<JobRunDto> Jobs);
+/// <summary>The money figures (MRR, fees, payout total) are null for roles other than Finance and Super admin.</summary>
+public sealed record OverviewDto(IReadOnlyList<ProductFiguresDto> Products, long? MrrMinor, IReadOnlyList<MrrDto>? MrrByCurrency, FeesDto? Fees, QueuesDto Queues,
+    int FailedEmails24h, IReadOnlyList<JobRunDto> Jobs);
 
-public sealed class PlatformOverviewService(IAppDbContext db, TimeProvider clock)
+public sealed class PlatformOverviewService(IAppDbContext db, TimeProvider clock, PlatformViewer viewer)
 {
     public async Task<OverviewDto> GetAsync(CancellationToken ct)
+    {
+        var overview = await FiguresAsync(ct);
+        return await viewer.SeesMoneyAsync(ct) ? overview
+            : overview with { MrrMinor = null, MrrByCurrency = null, Fees = null, Queues = overview.Queues with { PayoutsMinor = null } };
+    }
+
+    private async Task<OverviewDto> FiguresAsync(CancellationToken ct)
     {
         var now = clock.GetUtcNow();
         var monthStart = new DateTimeOffset(now.Year, now.Month, 1, 0, 0, 0, TimeSpan.Zero);

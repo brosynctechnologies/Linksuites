@@ -146,6 +146,7 @@ public sealed class GuardianInviteService(
             await db.LockAsync(BitConverter.ToInt64(invite.GuardianId.ToByteArray(), 8), ct);
             var guardian = await db.Guardians.FirstOrDefaultAsync(g => g.Id == invite.GuardianId, ct) ?? throw new NotFoundException("Invitation");
             if (guardian.UserId is { } linked && linked != userId) throw new ConflictException(AlreadyUsed, "invite_used");
+            await EnsureAccountMatchesAsync(guardian, userId, ct);
 
             // The conditional claim makes the link single use even when two accepts arrive together.
             var now = clock.GetUtcNow();
@@ -164,5 +165,28 @@ public sealed class GuardianInviteService(
             await tx.CommitAsync(ct);
         }
         return await parents.ChildrenAsync(ct);
+    }
+
+    public const string OtherAccount =
+        "This invitation is for the email address or phone number the school has for you. Sign in with that account (with a confirmed email or a verified phone number), or ask the school to update your details.";
+    public const string NoContact = "The school has no email address or phone number for you yet. Ask them to add one, then send the invitation again.";
+
+    /// <summary>
+    /// Security pass: a link alone isn't enough (it can be forwarded or read off a shared phone). The accepting account must own the contact
+    /// the school holds: its confirmed email matches the guardian's email, or its verified phone matches the guardian's phone. Mirrors
+    /// PatientInviteService's emailed invites.
+    /// </summary>
+    private async Task EnsureAccountMatchesAsync(Guardian guardian, Guid userId, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(guardian.Email) && string.IsNullOrWhiteSpace(guardian.Phone)) throw new ConflictException(NoContact, "guardian_no_contact");
+        var account = await db.Users.AsNoTracking().Where(u => u.Id == userId)
+            .Select(u => new { u.Email, u.EmailConfirmed, u.PhoneNumber, u.PhoneNumberConfirmed }).FirstOrDefaultAsync(ct);
+        if (account is null) throw new ConflictException(OtherAccount, "invite_other_account");
+        var emailMatches = account.EmailConfirmed && !string.IsNullOrWhiteSpace(guardian.Email)
+            && string.Equals(account.Email?.Trim(), guardian.Email.Trim(), StringComparison.OrdinalIgnoreCase);
+        var phoneMatches = account.PhoneNumberConfirmed && !string.IsNullOrWhiteSpace(guardian.Phone)
+            && StudentService.TryNormalisePhone(account.PhoneNumber, out var phone) && phone is not null
+            && StudentService.TryNormalisePhone(guardian.Phone, out var guardianPhone) && phone == guardianPhone;
+        if (!emailMatches && !phoneMatches) throw new ConflictException(OtherAccount, "invite_other_account");
     }
 }

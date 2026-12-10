@@ -118,7 +118,8 @@ services:
       Opay__SecretKey: ${OPAY_SECRET_KEY:-}
       Opay__BaseUrl: ${OPAY_BASE_URL:-}
       Opay__AllowSandboxInProduction: ${OPAY_ALLOW_SANDBOX_IN_PRODUCTION:-false}
-      Platform__AdminEmails__0: ${PLATFORM_ADMIN_EMAIL:?set PLATFORM_ADMIN_EMAIL in .env}
+      # The bootstrap Super admin (proves the mailbox with an emailed code). Empty: no bootstrap admin.
+      Platform__AdminEmails__0: ${PLATFORM_ADMIN_EMAIL:-}
       Storage__Provider: ${STORAGE_PROVIDER:-Local}
       Storage__R2AccountId: ${R2_ACCOUNT_ID:-}
       Storage__R2AccessKeyId: ${R2_ACCESS_KEY_ID:-}

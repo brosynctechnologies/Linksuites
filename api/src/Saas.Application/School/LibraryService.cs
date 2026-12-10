@@ -60,10 +60,11 @@ public sealed class LibraryService(
         var books = db.LibraryBooks.AsNoTracking();
         if (!string.IsNullOrWhiteSpace(q))
         {
-            var term = $"%{q.Trim().ToLower()}%";
-            books = books.Where(b => EF.Functions.Like(b.Title.ToLower(), term) || (b.Author != null && EF.Functions.Like(b.Author.ToLower(), term))
-                || (b.Isbn != null && EF.Functions.Like(b.Isbn.ToLower(), term))
-                || db.LibraryCopies.Any(c => c.BookId == b.Id && c.AccessionNo != null && EF.Functions.Like(c.AccessionNo.ToLower(), term)));
+            var term = LikePattern.Contains(q.Trim().ToLower());
+            const string esc = LikePattern.Escape;
+            books = books.Where(b => EF.Functions.Like(b.Title.ToLower(), term, esc) || (b.Author != null && EF.Functions.Like(b.Author.ToLower(), term, esc))
+                || (b.Isbn != null && EF.Functions.Like(b.Isbn.ToLower(), term, esc))
+                || db.LibraryCopies.Any(c => c.BookId == b.Id && c.AccessionNo != null && EF.Functions.Like(c.AccessionNo.ToLower(), term, esc)));
         }
         return await books.OrderBy(b => b.Title).Take(500).Select(b => new LibraryBookDto(b.Id, b.Title, b.Author, b.Isbn, b.Category,
             db.LibraryCopies.Count(c => c.BookId == b.Id && !c.Withdrawn),
@@ -191,10 +192,11 @@ public sealed class LibraryService(
         await RequireLibrarianAsync(ct);
         var text = (q ?? "").Trim().ToLower();
         if (text.Length < 2) return [];
-        var like = $"%{text}%";
+        var like = LikePattern.Contains(text);
+        const string esc = LikePattern.Escape;
         var students = await (from s in db.Students.AsNoTracking()
                               where s.Status == StudentStatus.Active
-                              && (EF.Functions.Like((s.FirstName + " " + s.LastName).ToLower(), like) || EF.Functions.Like(s.AdmissionNo.ToLower(), like))
+                              && (EF.Functions.Like((s.FirstName + " " + s.LastName).ToLower(), like, esc) || EF.Functions.Like(s.AdmissionNo.ToLower(), like, esc))
                               let className = db.Enrolments.Where(e => e.StudentId == s.Id && db.AcademicSessions.Any(x => x.Id == e.SessionId && x.IsCurrent))
                                   .Join(db.SchoolClasses, e => e.ClassId, c => c.Id, (e, c) => c.Name).FirstOrDefault()
                               orderby s.LastName, s.FirstName
@@ -203,7 +205,7 @@ public sealed class LibraryService(
                            join m in db.Memberships on p.MembershipId equals m.Id
                            join u in db.Users on m.UserId equals u.Id
                            where m.Status == MembershipStatus.Active
-                           && (EF.Functions.Like(u.FullName.ToLower(), like) || (p.StaffNo != null && EF.Functions.Like(p.StaffNo.ToLower(), like)))
+                           && (EF.Functions.Like(u.FullName.ToLower(), like, esc) || (p.StaffNo != null && EF.Functions.Like(p.StaffNo.ToLower(), like, esc)))
                            orderby u.FullName
                            select new { p.Id, u.FullName, p.JobTitle }).Take(20).ToListAsync(ct);
         return students.Select(s => new LibraryBorrowerDto(LibraryBorrowerKind.Student, s.Id, ParentAccess.FullName(s.FirstName, s.MiddleName, s.LastName),

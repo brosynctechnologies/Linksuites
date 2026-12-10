@@ -171,7 +171,12 @@ public static partial class CourseEndpoints
         // Platform admin.
         var admin = app.MapGroup("/api/admin").WithTags("Courses: admin").RequireAuthorization(Policies.PlatformSession, Policies.PlatformAdmin)
             .RequireRateLimiting(RateLimits.Admin);
-        admin.MapGet("/overview", (CourseAdminService s, CancellationToken ct) => s.OverviewAsync(ct));
+        // Sales and fee totals are for Finance and Super admin; other roles get the counts.
+        admin.MapGet("/overview", async (CourseAdminService s, Saas.Application.Platform.PlatformViewer viewer, CancellationToken ct) =>
+        {
+            var overview = await s.OverviewAsync(ct);
+            return await viewer.SeesMoneyAsync(ct) ? overview : overview with { SalesThisMonthMinor = null, PlatformFeesThisMonthMinor = null };
+        });
         admin.MapGet("/course-reviews", (CourseAdminService s, CancellationToken ct) => s.ReviewQueueAsync(ct)).RequireAuthorization(Policies.PlatformModerator);
         admin.MapPost("/course-reviews/{id:guid}", async (Guid id, ReviewDecision r, CourseAdminService s, CancellationToken ct) =>
         {

@@ -146,12 +146,43 @@ public sealed class SchoolKit(ApiFixture api)
         return await api.CreateClient().SendAsync(request, Ct);
     }
 
-    /// <summary>Invites the guardian, signs up a new parent account and accepts the invite: the parent's signed-in client.</summary>
+    /// <summary>
+    /// Invites the guardian, signs in the parent account that owns the guardian's contact (see <see cref="AccountForGuardianAsync"/>) and
+    /// accepts the invite: the parent's signed-in client.
+    /// </summary>
     public async Task<(HttpClient Parent, Guid UserId)> ParentAsync(School school, Guid guardianId)
     {
         var token = await InviteAsync(school, guardianId);
-        var (parent, userId, _) = await ParentAccountAsync();
+        var (parent, userId, _) = await AccountForGuardianAsync(guardianId);
         await OkJsonAsync(await parent.PostAsync($"/api/school-invites/{token}/accept", null, Ct));
         return (parent, userId);
     }
+
+    /// <summary>
+    /// Security pass: only the account that owns the guardian's contact may accept their invite. With an email on the guardian record, the
+    /// parent account for that (confirmed) email, signed up or signed in; with only a phone, a new account whose phone is verified as that
+    /// number (as the profile's SMS code would).
+    /// </summary>
+    public async Task<(HttpClient Parent, Guid UserId, string Email)> AccountForGuardianAsync(Guid guardianId)
+    {
+        var guardian = await api.WithDbAsync(db => db.Guardians.IgnoreQueryFilters().Where(g => g.Id == guardianId)
+            .Select(g => new { g.Email, g.Phone }).SingleAsync(Ct));
+        if (guardian.Email is { } email)
+        {
+            var existing = await api.WithDbAsync(db => db.Users.AnyAsync(u => u.NormalizedEmail == email.ToUpperInvariant(), Ct));
+            if (!existing) return await ParentAccountAsync(email);
+            var client = api.CreateClient();
+            var auth = await OkJsonAsync(await client.PostAsJsonAsync("/api/auth/parent/login", new { email, password = "password123" }, Ct));
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth.GetProperty("accessToken").GetString());
+            return (client, auth.GetProperty("user").GetProperty("id").GetGuid(), email);
+        }
+        var account = await ParentAccountAsync();
+        await VerifyPhoneAsync(account.UserId, guardian.Phone!);
+        return account;
+    }
+
+    /// <summary>Gives the account a verified phone number, as the parent profile's SMS code does.</summary>
+    public Task VerifyPhoneAsync(Guid userId, string phone) =>
+        api.WithDbAsync(db => db.Users.Where(u => u.Id == userId)
+            .ExecuteUpdateAsync(s => s.SetProperty(u => u.PhoneNumber, phone).SetProperty(u => u.PhoneNumberConfirmed, true), Ct));
 }

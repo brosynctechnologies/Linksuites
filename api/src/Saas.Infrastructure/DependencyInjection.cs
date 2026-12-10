@@ -72,7 +72,9 @@ public static class DependencyInjection
         else if (!string.IsNullOrWhiteSpace(config[$"{EmailOptions.Section}:BrevoApiKey"]))
             services.AddHttpClient<IEmailSender, BrevoEmailSender>();
         else
-            services.AddScoped<IEmailSender, LogEmailSender>();
+            services.AddScoped<IEmailSender, LogEmailSender>(); // Development and tests only: Production refuses to start with it
+        // Production with no real email sender (or SMS on but only logged) refuses to start.
+        services.AddHostedService<ProductionSendersCheck>();
         if (config.GetValue("Notifications:DispatcherEnabled", true))
             services.AddHostedService<NotificationDispatcher>();
 

@@ -197,8 +197,10 @@ public sealed class SchoolRecheckFixTests(ApiFixture api)
         await SetTermAroundTodayAsync(f.School);
         var ada = await kit.StudentAsync(f.School, f.ClassId, "Ada");
         var bola = await kit.StudentAsync(f.School, f.ClassId, "Bola");
-        var mumForAda = await kit.GuardianAsync(f.School, ada, "Ngozi Obi", null, $"mum-{Guid.NewGuid():N}@example.com");
-        var mumForBola = await kit.GuardianAsync(f.School, bola, "Ngozi Obi", null, $"mum-{Guid.NewGuid():N}@example.com");
+        // Security pass: one parent accepts both records, so both carry that parent's email (only its owner may accept).
+        var mumEmail = $"mum-{Guid.NewGuid():N}@example.com";
+        var mumForAda = await kit.GuardianAsync(f.School, ada, "Ngozi Obi", null, mumEmail);
+        var mumForBola = await kit.GuardianAsync(f.School, bola, "Ngozi Obi", null, mumEmail);
         var (parent, parentId) = await kit.ParentAsync(f.School, mumForAda);
         await Json(await parent.PostAsync($"/api/school-invites/{await kit.InviteAsync(f.School, mumForBola)}/accept", null, Ct));
 
