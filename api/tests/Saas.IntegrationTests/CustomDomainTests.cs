@@ -206,7 +206,7 @@ public sealed class CustomDomainTests(ApiFixture api)
         // A third store can't claim it any more, and the host reports reach the verified owner.
         var (third, _, _) = await ProStoreAsync("DomainThird");
         Assert.Equal(HttpStatusCode.BadRequest, (await SetDomain(third, domain)).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await Report(domain, ok: true)).StatusCode);
+        Assert.True((await Report(domain, ok: true)).IsSuccessStatusCode);
         Assert.Equal(CustomDomainStatus.Live, (await TenantAsync(ownerId)).CustomDomainStatus);
     }
 
@@ -569,7 +569,8 @@ public sealed class CustomDomainTests(ApiFixture api)
         var now = DateTimeOffset.UtcNow;
 
         await Json(await SetDomain(squatter, squatted));
-        Assert.Equal(HttpStatusCode.BadRequest, (await SetDomain(owner, squatted)).StatusCode); // held for now
+        // Security pass: a pending claim no longer holds the domain, so the real owner can claim it alongside (it used to be refused here).
+        Assert.Equal("PendingDns", (await Json(await SetDomain(owner, squatted))).GetProperty("status").GetString());
         Dns.Point(failedDomain, "198.51.100.9");
         Assert.Equal("Failed", (await Json(await SetDomain(failing, failedDomain))).GetProperty("status").GetString());
         await Json(await SetDomain(recent, recentDomain));

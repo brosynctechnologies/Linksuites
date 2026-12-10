@@ -61,7 +61,8 @@ public sealed class SecurityReviewTests(ApiFixture api)
         await Json(await school.Owner.PostAsJsonAsync("/api/school/library/books", new { title = "Things Fall Apart", copies = 1 }, Ct));
         await Json(await school.Owner.PostAsJsonAsync("/api/school/library/books", new { title = "100% Jollof", copies = 1 }, Ct));
         int Count(JsonElement e) => e.GetArrayLength();
-        Assert.Equal(0, Count(await Json(await school.Owner.GetAsync("/api/school/library/books?q=%25", Ct))));
+        // "%" finds only the title that really contains a percent sign (as a wildcard it listed every book).
+        Assert.Equal(1, Count(await Json(await school.Owner.GetAsync("/api/school/library/books?q=%25", Ct))));
         Assert.Equal(0, Count(await Json(await school.Owner.GetAsync("/api/school/library/books?q=_", Ct))));
         Assert.Equal(0, Count(await Json(await school.Owner.GetAsync("/api/school/library/books?q=Things_Fall", Ct))));
         Assert.Equal(1, Count(await Json(await school.Owner.GetAsync("/api/school/library/books?q=100%25", Ct))));

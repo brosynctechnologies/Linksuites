@@ -1,6 +1,7 @@
 using System.Data.Common;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using System.Text.Json;
 using System.Xml.Linq;
 using Microsoft.AspNetCore.DataProtection;
@@ -72,10 +73,10 @@ public sealed record DataKeyRotationReport(
     int UnencryptedKeys, bool NewKeyCreated, int Values, int Rows, int Unreadable, int KeysRemoved, IReadOnlyList<string> Columns);
 
 /// <summary>
-/// Moves everything off the Data Protection keys that were stored before the certificate was configured: makes sure the current key is
-/// one written under the certificate (creating one when it isn't), re-encrypts every stored value made with an unencrypted key (any
-/// text column, and text-list jsonb columns, holding "CfDJ8…" payloads) under the current key in one transaction, then deletes the
-/// unencrypted key rows. Safe to run again: with no unencrypted keys left it changes nothing. Run it with the API stopped, so no running
+/// Moves everything off the Data Protection keys that were stored before the certificate was configured: checks every stored value made
+/// with an unencrypted key (any text column, and text-list jsonb columns, holding "CfDJ8…" payloads) can be read, makes sure there is a
+/// current key written under the certificate (creating one when there isn't), revokes the unencrypted keys so it becomes the default,
+/// then re-encrypts those values under it and deletes the unencrypted key rows in one transaction. Safe to run again: with no unencrypted keys left it changes nothing. Run it with the API stopped, so no running
 /// instance keeps encrypting with a key that is about to be removed.
 /// </summary>
 public sealed class DataKeyRotation(
@@ -98,72 +99,78 @@ public sealed class DataKeyRotation(
         var plainIds = plainRows.Select(r => KeyIdOf(r.Xml!)).OfType<Guid>().ToHashSet();
         if (plainRows.Count == 0) return new(0, false, 0, 0, 0, 0, []);
 
-        var newKey = false;
-        if (!dryRun)
-        {
-            var now = clock.GetUtcNow();
-            var usable = keys.GetAllKeys().Any(k => !plainIds.Contains(k.KeyId) && !k.IsRevoked && k.ActivationDate <= now && k.ExpirationDate > now.AddDays(2));
-            if (!usable)
-            {
-                keys.CreateNewKey(now, now.AddDays(90));
-                newKey = true;
-            }
-        }
-
         var protector = provider.CreateProtector(Purpose);
-        int values = 0, changedRows = 0, unreadable = 0;
-        var columns = new List<string>();
-        await using var tx = dryRun ? null : await db.Database.BeginTransactionAsync(ct);
+        var persisted = (IPersistedDataProtector)protector;
         var connection = db.Database.GetDbConnection();
         if (connection.State != System.Data.ConnectionState.Open) await db.Database.OpenConnectionAsync(ct);
-        var transaction = tx?.GetDbTransaction();
 
+        // Pass 1: find every value made with a plain key and check it can be read, before anything changes.
+        var found = new List<(TextColumn Column, string[] Key, string Value)>();
         foreach (var column in TextColumns())
         {
-            var found = new List<(string[] Key, string Value)>();
-            await using (var select = connection.CreateCommand())
-            {
-                select.Transaction = transaction;
-                select.CommandText = $"SELECT {string.Join(", ", column.KeyColumns.Select(k => $"{Quote(k)}::text"))}, {Quote(column.Column)}::text " +
-                    $"FROM {column.Table} WHERE {Quote(column.Column)}::text LIKE '%{Marker}%'";
-                await using var reader = await select.ExecuteReaderAsync(ct);
-                while (await reader.ReadAsync(ct))
-                    found.Add((column.KeyColumns.Select((_, i) => reader.GetString(i)).ToArray(), reader.GetString(column.KeyColumns.Count)));
-            }
-            var touched = 0;
-            foreach (var (key, value) in found)
-            {
-                var (rewritten, count, bad) = column.Json ? RewriteList(value, plainIds, protector) : RewriteOne(value, plainIds, protector);
-                unreadable += bad;
-                if (count == 0 || rewritten == value) continue;
-                values += count;
-                touched++;
-                if (dryRun) continue;
-                await using var update = connection.CreateCommand();
-                update.Transaction = transaction;
-                var where = string.Join(" AND ", column.KeyColumns.Select((k, i) => $"{Quote(k)}::text = @k{i}"));
-                update.CommandText = $"UPDATE {column.Table} SET {Quote(column.Column)} = @v{(column.Json ? "::jsonb" : "")} WHERE {where}";
-                Add(update, "v", rewritten);
-                for (var i = 0; i < key.Length; i++) Add(update, $"k{i}", key[i]);
-                await update.ExecuteNonQueryAsync(ct);
-            }
-            if (touched == 0) continue;
-            changedRows += touched;
-            columns.Add($"{column.Table}.{column.Column}: {touched}");
+            await using var select = connection.CreateCommand();
+            select.CommandText = $"SELECT {string.Join(", ", column.KeyColumns.Select(k => $"{Quote(k)}::text"))}, {Quote(column.Column)}::text " +
+                $"FROM {column.Table} WHERE {Quote(column.Column)}::text LIKE '%{Marker}%'";
+            await using var reader = await select.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+                found.Add((column, column.KeyColumns.Select((_, i) => reader.GetString(i)).ToArray(), reader.GetString(column.KeyColumns.Count)));
         }
-
-        var removed = 0;
-        if (!dryRun)
+        int values = 0, unreadable = 0;
+        var touched = new List<(TextColumn Column, string[] Key, string Value)>();
+        foreach (var row in found)
         {
-            if (unreadable > 0)
-                throw new InvalidOperationException($"{unreadable} stored value(s) made with an unencrypted key could not be decrypted; nothing was changed. " +
-                    "Check the data, then run the command again.");
-            var ids = plainRows.Select(r => r.Id).ToList();
-            removed = await db.DataProtectionKeys.Where(k => ids.Contains(k.Id)).ExecuteDeleteAsync(ct);
-            await tx!.CommitAsync(ct);
+            var (_, count, bad) = Rewrite(row.Column.Json, row.Value, plainIds, v => { persisted.DangerousUnprotect(Bytes(v), true, out _, out _); return v; });
+            unreadable += bad;
+            values += count;
+            if (count > 0) touched.Add(row);
         }
-        return new(plainRows.Count, newKey, values, changedRows, unreadable, dryRun ? 0 : removed, columns);
+        var columns = touched.GroupBy(r => $"{r.Column.Table}.{r.Column.Column}").Select(g => $"{g.Key}: {g.Count()}").ToList();
+        if (dryRun) return new(plainRows.Count, false, values, touched.Count, unreadable, 0, columns);
+        if (unreadable > 0)
+            throw new InvalidOperationException($"{unreadable} stored value(s) made with an unencrypted key could not be decrypted; nothing was changed. " +
+                "Check the data, then run the command again.");
+
+        // A current key written under the certificate, and the plain keys revoked so it becomes the default (a revoked key still decrypts
+        // below, through DangerousUnprotect; if a later step fails, running the command again finishes the move).
+        var now = clock.GetUtcNow();
+        var newKey = false;
+        var all = keys.GetAllKeys();
+        if (!all.Any(k => !plainIds.Contains(k.KeyId) && !k.IsRevoked && k.ActivationDate <= now && k.ExpirationDate > now.AddDays(2)))
+        {
+            keys.CreateNewKey(now, now.AddDays(90));
+            newKey = true;
+        }
+        foreach (var k in all.Where(k => plainIds.Contains(k.KeyId) && !k.IsRevoked))
+            keys.RevokeKey(k.KeyId, "Moved under the Data Protection certificate (security rotate-data-keys).");
+
+        // Pass 2: re-encrypt under the new default key and delete the plain keys, in one transaction.
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var transaction = tx.GetDbTransaction();
+        foreach (var (column, key, value) in touched)
+        {
+            var (rewritten, _, _) = Rewrite(column.Json, value, plainIds, v =>
+            {
+                var plain = Encoding.UTF8.GetString(persisted.DangerousUnprotect(Bytes(v), true, out _, out _));
+                var again = protector.Protect(plain);
+                if (PayloadKeyId(again) is { } id && plainIds.Contains(id))
+                    throw new InvalidOperationException("The default key is still an unencrypted one; nothing was changed. Run the command again.");
+                return again;
+            });
+            await using var update = connection.CreateCommand();
+            update.Transaction = transaction;
+            var where = string.Join(" AND ", column.KeyColumns.Select((k, i) => $"{Quote(k)}::text = @k{i}"));
+            update.CommandText = $"UPDATE {column.Table} SET {Quote(column.Column)} = @v{(column.Json ? "::jsonb" : "")} WHERE {where}";
+            Add(update, "v", rewritten);
+            for (var i = 0; i < key.Length; i++) Add(update, $"k{i}", key[i]);
+            await update.ExecuteNonQueryAsync(ct);
+        }
+        var ids = plainRows.Select(r => r.Id).ToList();
+        var removed = await db.DataProtectionKeys.Where(k => ids.Contains(k.Id)).ExecuteDeleteAsync(ct);
+        await tx.CommitAsync(ct);
+        return new(plainRows.Count, newKey, values, touched.Count, 0, removed, columns);
     }
+
+    private static byte[] Bytes(string payload) => WebEncoders.Base64UrlDecode(payload);
 
     private sealed record TextColumn(string Table, string Column, IReadOnlyList<string> KeyColumns, bool Json);
 
@@ -192,20 +199,24 @@ public sealed class DataKeyRotation(
         return list;
     }
 
-    private static (string Value, int Count, int Unreadable) RewriteOne(string value, HashSet<Guid> plainIds, IDataProtector protector)
+    private static (string Value, int Count, int Unreadable) Rewrite(bool json, string value, HashSet<Guid> plainIds, Func<string, string> transform) =>
+        json ? RewriteList(value, plainIds, transform) : RewriteOne(value, plainIds, transform);
+
+    /// <summary>Applies <paramref name="transform"/> to a payload made with one of the plain keys; anything else is left alone.</summary>
+    private static (string Value, int Count, int Unreadable) RewriteOne(string value, HashSet<Guid> plainIds, Func<string, string> transform)
     {
         if (!value.StartsWith(Marker, StringComparison.Ordinal) || PayloadKeyId(value) is not { } id || !plainIds.Contains(id)) return (value, 0, 0);
         try
         {
-            return (protector.Protect(protector.Unprotect(value)), 1, 0);
+            return (transform(value), 1, 0);
         }
-        catch (CryptographicException)
+        catch (Exception ex) when (ex is CryptographicException or FormatException)
         {
             return (value, 0, 1);
         }
     }
 
-    private static (string Value, int Count, int Unreadable) RewriteList(string json, HashSet<Guid> plainIds, IDataProtector protector)
+    private static (string Value, int Count, int Unreadable) RewriteList(string json, HashSet<Guid> plainIds, Func<string, string> transform)
     {
         List<string>? items;
         try { items = JsonSerializer.Deserialize<List<string>>(json); }
@@ -214,7 +225,7 @@ public sealed class DataKeyRotation(
         int count = 0, bad = 0;
         for (var i = 0; i < items.Count; i++)
         {
-            var (v, c, u) = RewriteOne(items[i], plainIds, protector);
+            var (v, c, u) = RewriteOne(items[i], plainIds, transform);
             items[i] = v;
             count += c;
             bad += u;
