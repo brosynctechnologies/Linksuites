@@ -66,10 +66,10 @@ public sealed class SecAuthTests(ApiFixture api)
         await Json(await api.SignUpAsync(api.CreateClient(), "/api/auth/signup", Business(email, Password), Ct));
         var codesBefore = await SentAsync(email, "otp");
 
-        var fresh = await (await api.CreateClient().PostAsJsonAsync("/api/auth/signup", Business(NewEmail("sec-fresh"), Password, "booking"), Ct)).Content.ReadAsStringAsync(Ct);
+        var fresh = await (await api.CreateClient().PostAsJsonAsync("/api/auth/signup", Business(NewEmail("sec-fresh"), Password, "bookings"), Ct)).Content.ReadAsStringAsync(Ct);
         foreach (var password in new[] { Password, "wrong-password-1" })
         {
-            var response = await api.CreateClient().PostAsJsonAsync("/api/auth/signup", Business(email, password, "booking"), Ct);
+            var response = await api.CreateClient().PostAsJsonAsync("/api/auth/signup", Business(email, password, "bookings"), Ct);
             var answer = await Json(response);
             Assert.True(answer.GetProperty("confirmationRequired").GetBoolean());
             Assert.Equal(email, answer.GetProperty("email").GetString());
@@ -78,12 +78,12 @@ public sealed class SecAuthTests(ApiFixture api)
             Assert.Equal(JsonSerializer.Deserialize<JsonElement>(fresh).EnumerateObject().Select(p => p.Name).Order(),
                 answer.EnumerateObject().Select(p => p.Name).Order());
         }
-        Assert.Equal(0, await TenantsOwnedAsync(email, "booking"));
+        Assert.Equal(0, await TenantsOwnedAsync(email, "bookings"));
         Assert.Equal(codesBefore, await SentAsync(email, "otp"));
         Assert.Equal(2, await SentAsync(email, "account.exists"));
         Assert.Equal(0, await FailedCountAsync(email));
         var notice = await api.WithDbAsync(db => db.Notifications.Where(n => n.TemplateKey == "account.exists" && n.Recipient == email).FirstAsync(Ct));
-        Assert.Equal("booking", notice.Payload["product"]);
+        Assert.Equal("bookings", notice.Payload["product"]);
 
         // The same product again says nothing different either.
         await Json(await api.CreateClient().PostAsJsonAsync("/api/auth/signup", Business(email, Password), Ct));
@@ -160,6 +160,8 @@ public sealed class SecAuthTests(ApiFixture api)
         var answers = await Task.WhenAll(Enumerable.Range(0, 10).Select(_ =>
             api.CreateClient().PostAsJsonAsync("/api/auth/otp/verify", new { email, code, product = "invoices" }, Ct)));
         Assert.Equal(1, answers.Count(a => a.IsSuccessStatusCode));
+        // The others are refused cleanly as a spent code (no server error from two requests going on with one code).
+        Assert.All(answers.Where(a => !a.IsSuccessStatusCode), a => Assert.Equal(HttpStatusCode.BadRequest, a.StatusCode));
     }
 
     /// <summary>The admin console's code: guesses at once each count, and the code is spent once.</summary>
@@ -187,6 +189,7 @@ public sealed class SecAuthTests(ApiFixture api)
         var answers = await Task.WhenAll(Enumerable.Range(0, 10).Select(_ =>
             api.CreateClient().PostAsJsonAsync("/api/platform/auth/verify", new { challengeId = second, code = secondCode }, Ct)));
         Assert.Equal(1, answers.Count(a => a.IsSuccessStatusCode));
+        Assert.All(answers.Where(a => !a.IsSuccessStatusCode), a => Assert.Equal(HttpStatusCode.BadRequest, a.StatusCode));
     }
 
     /// <summary>
@@ -258,5 +261,55 @@ public sealed class SecAuthTests(ApiFixture api)
         Assert.NotEqual(Saas.Application.Common.Codes.Sha256($"{email}:{code}"), stored);
         // And the code still signs in.
         await Json(await api.CreateClient().PostAsJsonAsync("/api/auth/otp/verify", new { email, code, product = "invoices" }, Ct));
+    }
+
+    // ---------- 6. Sign-in answers don't reveal which emails have accounts ----------
+
+    private const string Generic = "Email or password is incorrect.";
+
+    /// <summary>
+    /// An unknown email, a wrong password and a locked account (even with the right password) all get the same answer, on the business and
+    /// the customer sign-in.
+    /// </summary>
+    [Theory]
+    [InlineData("/api/auth/login")]
+    [InlineData("/api/auth/parent/login")]
+    public async Task Unknown_wrong_and_locked_look_the_same(string path)
+    {
+        var email = await ConfirmedOwnerAsync("sec-enum");
+        await ProblemAsync(await api.CreateClient().PostAsJsonAsync(path, new { email = NewEmail("sec-nobody"), password = Password }, Ct), HttpStatusCode.BadRequest, Generic);
+        for (var i = 0; i < 5; i++)
+            await ProblemAsync(await api.CreateClient().PostAsJsonAsync(path, new { email, password = $"wrong-pass-{i}x" }, Ct), HttpStatusCode.BadRequest, Generic);
+        // Locked now: the right password gets the same answer as a wrong one.
+        await ProblemAsync(await api.CreateClient().PostAsJsonAsync(path, new { email, password = Password }, Ct), HttpStatusCode.BadRequest, Generic);
+    }
+
+    /// <summary>An unfinished sign-up says "confirm your email first" only to someone who typed the sign-up's password; anyone else gets the generic answer.</summary>
+    [Fact]
+    public async Task Email_unconfirmed_is_told_only_after_the_right_password()
+    {
+        var email = NewEmail("sec-unconfirmed");
+        await Json(await api.CreateClient().PostAsJsonAsync("/api/auth/signup", Business(email, Password), Ct));
+        await ProblemAsync(await api.CreateClient().PostAsJsonAsync("/api/auth/login", new { email, password = "someone-guessing-1" }, Ct),
+            HttpStatusCode.BadRequest, Generic);
+        await ProblemAsync(await api.CreateClient().PostAsJsonAsync("/api/auth/patient/login", new { email, password = "someone-guessing-1" }, Ct),
+            HttpStatusCode.BadRequest, Generic);
+        await ProblemAsync(await api.CreateClient().PostAsJsonAsync("/api/auth/login", new { email, password = Password }, Ct),
+            HttpStatusCode.Forbidden, code: "email_unconfirmed");
+    }
+
+    /// <summary>A code request and a forgotten-password request answer at once and the same way for any address; the email still goes to a real account.</summary>
+    [Fact]
+    public async Task Code_and_reset_requests_are_handled_off_the_request()
+    {
+        var email = await ConfirmedOwnerAsync("sec-queue");
+        foreach (var who in new[] { email, NewEmail("sec-nobody") })
+        {
+            Assert.Equal(HttpStatusCode.NoContent, (await api.CreateClient().PostAsJsonAsync("/api/auth/otp/request", new { email = who }, Ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, (await api.CreateClient().PostAsJsonAsync("/api/auth/password/forgot", new { email = who }, Ct)).StatusCode);
+        }
+        await api.DrainAccountEmailsAsync();
+        Assert.Equal(1, await SentAsync(email, "password.reset"));
+        Assert.True(await SentAsync(email, "otp") >= 2); // the sign-up's code and this one
     }
 }

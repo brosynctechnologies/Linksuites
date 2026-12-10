@@ -244,8 +244,18 @@ public sealed class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
 
     public async Task<T> WithDbAsync<T>(Func<AppDbContext, Task<T>> action)
     {
+        // Code and reset requests are handled off the request (security pass): what they write is waited for before the database is read.
+        await DrainAccountEmailsAsync();
         using var scope = Services.CreateScope();
         return await action(scope.ServiceProvider.GetRequiredService<AppDbContext>());
+    }
+
+    /// <summary>Waits until every queued "email me a code" and "forgot password" request has been handled (they run off the request).</summary>
+    public async Task DrainAccountEmailsAsync()
+    {
+        var queue = Services.GetRequiredService<Saas.Infrastructure.Auth.AccountEmailQueue>();
+        for (var i = 0; i < 400 && !queue.Idle; i++) await Task.Delay(25);
+        if (!queue.Idle) throw new TimeoutException("The account email queue didn't drain.");
     }
 
     /// <summary>The 6-digit code most recently emailed to <paramref name="email"/> (sign-up confirmation or code sign-in).</summary>

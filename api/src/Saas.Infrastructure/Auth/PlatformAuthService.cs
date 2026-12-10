@@ -42,7 +42,11 @@ public sealed class PlatformAuthService(AppDbContext db, UserManager<AppUser> us
         var now = clock.GetUtcNow();
         // The console keeps its own failure count (not Identity's lockout), so bad customer sign-ins against an admin's email
         // can't lock them out of the console, and bad console attempts don't lock their customer account.
-        if (user is null || user.ConsoleLockoutEnd > now) throw Invalid();
+        if (user is null || user.ConsoleLockoutEnd > now)
+        {
+            AuthService.SpendHashTime(users, r.Password); // as long as a wrong password takes, so the timing shows nothing either
+            throw Invalid();
+        }
         if (!await users.CheckPasswordAsync(user, r.Password))
         {
             // Security pass: counted in one update (attempts at once can't share a read of the count), and the lock set in another once

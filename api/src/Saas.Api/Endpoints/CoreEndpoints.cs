@@ -31,9 +31,10 @@ public static class CoreEndpoints
             await s.LogoutAsync(r, ct);
             return Results.NoContent();
         });
-        auth.MapPost("/otp/request", async (OtpRequest r, AuthService s, CancellationToken ct) =>
+        // Security pass: only queued (AccountEmailQueue), so the answer takes the same time whether or not the address has an account.
+        auth.MapPost("/otp/request", (OtpRequest r, AccountEmailQueue queue) =>
         {
-            await s.RequestOtpAsync(r, ct);
+            queue.EnqueueCode(r);
             return Results.NoContent();
         }).Validate<OtpRequest>().RequireRateLimiting(RateLimits.Otp);
         auth.MapPost("/otp/verify", (OtpVerifyRequest r, AuthService s, CancellationToken ct) => s.VerifyOtpAsync(r, ct))

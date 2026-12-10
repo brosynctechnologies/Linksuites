@@ -103,7 +103,9 @@ public sealed class AuthService(
             // (ConfirmSignupAsync), so neither the earlier sign-up nor this one gets the account without the mailbox. The business is added,
             // unless the account already has one for this product, or it is an account from before codes at sign-up (it has a password and
             // can still sign in with it) and this is not its password (a wrong one counts toward the lockout, as at sign-in).
-            var otherThanLegacyOwner = await users.HasPasswordAsync(user) && !await CheckPasswordCountedAsync(user, r.Password);
+            var legacy = await users.HasPasswordAsync(user);
+            var otherThanLegacyOwner = legacy && !await CheckPasswordCountedAsync(user, r.Password);
+            if (!legacy) await SetPendingPasswordAsync(user, r.Password);
             addBusiness = !otherThanLegacyOwner
                 && !await db.Memberships.IgnoreQueryFilters().AnyAsync(m => m.UserId == user.Id && m.Tenant!.Product == product, ct);
         }
@@ -212,6 +214,7 @@ public sealed class AuthService(
     {
         var user = new AppUser { FullName = fullName.Trim(), Email = email, UserName = email };
         await ValidateNewPasswordAsync(user, password);
+        user.PendingPasswordHash = users.PasswordHasher.HashPassword(user, password);
         var created = await users.CreateAsync(user);
         if (!created.Succeeded)
         {
@@ -257,6 +260,11 @@ public sealed class AuthService(
         }
         await users.SetLockoutEndDateAsync(user, null);
         await users.ResetAccessFailedCountAsync(user);
+        if (user.PendingPasswordHash is not null)
+        {
+            user.PendingPasswordHash = null;
+            await users.UpdateAsync(user);
+        }
     }
 
     /// <summary>Ends everything issued before the mailbox was proved: rotates the security stamp and revokes every refresh token.</summary>
@@ -298,29 +306,64 @@ public sealed class AuthService(
     }
 
     /// <summary>
-    /// 403 <see cref="ConfirmEmailFirst"/> for a sign-up that was never confirmed (it has no password yet). Accounts from before codes at
-    /// sign-up (a password, never confirmed) keep password login (ruling, final fix pass B).
+    /// Security pass: the password typed at an unfinished sign-up is remembered (hashed) so password login can tell its typist "confirm your
+    /// email first" and anyone else the generic failure. Checked against the password rules first, as the sign-up's answer shows them.
     /// </summary>
-    private async Task EnsureSignupConfirmedAsync(AppUser user)
+    private async Task SetPendingPasswordAsync(AppUser user, string password)
     {
-        if (!user.EmailConfirmed && !await users.HasPasswordAsync(user)) throw new EmailUnconfirmedException();
+        await ValidateNewPasswordAsync(user, password);
+        user.PendingPasswordHash = users.PasswordHasher.HashPassword(user, password);
+        await users.UpdateAsync(user);
     }
 
-    public async Task<AuthResponse> LoginAsync(LoginRequest r, CancellationToken ct)
+    private static string? dummyHash;
+
+    /// <summary>
+    /// Hashes the typed password against a throwaway hash, so an unknown or locked account takes as long to answer as a wrong password does
+    /// (the password hasher is deliberately slow; skipping it would show which emails have accounts).
+    /// </summary>
+    internal static void SpendHashTime(UserManager<AppUser> users, string password)
+    {
+        var dummy = new AppUser { FullName = "", Email = "", UserName = "" };
+        dummyHash ??= users.PasswordHasher.HashPassword(dummy, Convert.ToBase64String(RandomNumberGenerator.GetBytes(18)));
+        users.PasswordHasher.VerifyHashedPassword(dummy, dummyHash, password);
+    }
+
+    /// <summary>
+    /// Security pass: the password is checked before anything about the account is told. An unknown email, a student's address, a wrong
+    /// password and a locked account all answer <see cref="InvalidLogin"/> after the same hashing work. Only someone who typed an unfinished
+    /// sign-up's own password is told 403 <see cref="ConfirmEmailFirst"/>. Accounts from before codes at sign-up (a password, never confirmed)
+    /// keep password login (ruling, final fix pass B). Wrong passwords count toward the lockout.
+    /// </summary>
+    private async Task<AppUser> CheckLoginAsync(LoginRequest r)
     {
         var user = await users.FindByEmailAsync(r.Email.Trim().ToLowerInvariant());
-        if (user is null || StudentLogins.IsStudentEmail(user.Email)) throw InvalidLogin(); // students sign in on their school's page
-        await EnsureSignupConfirmedAsync(user);
-        if (await users.IsLockedOutAsync(user))
-            throw new BadRequestException("Too many failed attempts. Try again in a few minutes or log in with an email code.");
+        // Students sign in on their school's page.
+        if (user is null || StudentLogins.IsStudentEmail(user.Email) || await users.IsLockedOutAsync(user))
+        {
+            SpendHashTime(users, r.Password);
+            throw InvalidLogin();
+        }
+        if (!await users.HasPasswordAsync(user))
+        {
+            var typedSignupPassword = user.PendingPasswordHash is { } pending
+                && users.PasswordHasher.VerifyHashedPassword(user, pending, r.Password) != PasswordVerificationResult.Failed;
+            if (!typedSignupPassword) SpendHashTime(users, r.Password);
+            if (!user.EmailConfirmed && typedSignupPassword) throw new EmailUnconfirmedException();
+            await users.AccessFailedAsync(user);
+            throw InvalidLogin();
+        }
         if (!await users.CheckPasswordAsync(user, r.Password))
         {
             await users.AccessFailedAsync(user);
             throw InvalidLogin();
         }
         await users.ResetAccessFailedCountAsync(user);
-        return await LoginUserAsync(user, r.Product, ct);
+        return user;
     }
+
+    public async Task<AuthResponse> LoginAsync(LoginRequest r, CancellationToken ct) =>
+        await LoginUserAsync(await CheckLoginAsync(r), r.Product, ct);
 
     public async Task<AuthResponse> RefreshAsync(RefreshRequest r, CancellationToken ct)
     {
@@ -819,24 +862,15 @@ public sealed class AuthService(
             await AccountExistsNoticeAsync(user, email, product, ct);
             return new SignupPending(email);
         }
-        user ??= await CreateUnconfirmedAsync(r.FullName, email, r.Password);
+        if (user is null) user = await CreateUnconfirmedAsync(r.FullName, email, r.Password);
+        else if (!await users.HasPasswordAsync(user)) await SetPendingPasswordAsync(user, r.Password);
         if (await AddCodeAsync(user, email, product, ct, signup: true)) await db.SaveChangesAsync(ct);
         return new SignupPending(email);
     }
 
     public async Task<AuthResponse> LearnerLoginAsync(LoginRequest r, CancellationToken ct)
     {
-        var user = await users.FindByEmailAsync(r.Email.Trim().ToLowerInvariant());
-        if (user is null || StudentLogins.IsStudentEmail(user.Email)) throw InvalidLogin(); // students sign in on their school's page
-        await EnsureSignupConfirmedAsync(user);
-        if (await users.IsLockedOutAsync(user))
-            throw new BadRequestException("Too many failed attempts. Try again in a few minutes.");
-        if (!await users.CheckPasswordAsync(user, r.Password))
-        {
-            await users.AccessFailedAsync(user);
-            throw InvalidLogin();
-        }
-        await users.ResetAccessFailedCountAsync(user);
+        var user = await CheckLoginAsync(r);
         return await IssueAsync(user, null, null, ct);
     }
 

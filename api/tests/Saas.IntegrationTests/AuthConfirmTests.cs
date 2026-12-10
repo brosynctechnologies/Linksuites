@@ -252,8 +252,10 @@ public sealed class AuthConfirmTests(ApiFixture api)
             if (guess != await api.LatestCodeAsync(email))
                 await ProblemAsync(await squatter.PostAsJsonAsync("/api/auth/signup/confirm", new { email, code = guess, password = "squatter-pass", product = "invoices" }, Ct),
                     HttpStatusCode.BadRequest);
-        foreach (var password in new[] { "squatter-pass", "owner-pass-1" })
-            await ProblemAsync(await squatter.PostAsJsonAsync("/api/auth/login", new { email, password }, Ct), HttpStatusCode.Forbidden, code: "email_unconfirmed");
+        // Neither password signs in. Security pass: "confirm your email first" is told only to the latest sign-up's password (it used to be
+        // told for any password, which showed the address had an unfinished sign-up); any other password gets the generic failure.
+        await ProblemAsync(await squatter.PostAsJsonAsync("/api/auth/login", new { email, password = "squatter-pass" }, Ct), HttpStatusCode.Forbidden, code: "email_unconfirmed");
+        await ProblemAsync(await squatter.PostAsJsonAsync("/api/auth/login", new { email, password = "owner-pass-1" }, Ct), HttpStatusCode.BadRequest, "Email or password is incorrect.");
 
         // The mailbox's owner enters the code: their password is the account's, the squatter's is not.
         var session = await Json(await owner.PostAsJsonAsync("/api/auth/signup/confirm",
@@ -262,10 +264,16 @@ public sealed class AuthConfirmTests(ApiFixture api)
         await Json(await owner.PostAsJsonAsync("/api/auth/login", new { email, password = "owner-pass-1" }, Ct));
         await ProblemAsync(await squatter.PostAsJsonAsync("/api/auth/login", new { email, password = "squatter-pass" }, Ct),
             HttpStatusCode.BadRequest, "Email or password is incorrect.");
-        // Confirmed now: a further sign-up needs the owner's password.
-        await ProblemAsync(await squatter.PostAsJsonAsync("/api/auth/signup", Business(email, "squatter-pass", "booking"), Ct), HttpStatusCode.BadRequest);
-        await ProblemAsync(await squatter.PostAsJsonAsync("/api/auth/parent/signup", new { fullName = "Squatter", email, password = "squatter-pass" }, Ct),
-            HttpStatusCode.BadRequest);
+        // Confirmed now: a further sign-up gets nothing. Security pass: it is answered like a new sign-up (it used to be a 400 saying the
+        // account exists), with no session and no business; the owner is emailed a notice instead.
+        foreach (var again in new[]
+        {
+            await squatter.PostAsJsonAsync("/api/auth/signup", Business(email, "squatter-pass", "bookings"), Ct),
+            await squatter.PostAsJsonAsync("/api/auth/parent/signup", new { fullName = "Squatter", email, password = "squatter-pass" }, Ct),
+        })
+            Assert.False((await Json(again)).TryGetProperty("accessToken", out _));
+        Assert.Equal(0, await api.WithDbAsync(db => db.Memberships.IgnoreQueryFilters().CountAsync(m => m.Tenant!.Product == "bookings"
+            && db.Users.Any(u => u.Id == m.UserId && u.Email == email), Ct)));
     }
 
     /// <summary>The same for customers: the second sign-up re-sends the code, and the code's holder sets the password.</summary>

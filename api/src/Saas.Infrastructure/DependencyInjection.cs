@@ -106,6 +106,9 @@ public static class DependencyInjection
         // "SMS me the code" requests are looked up and texted off the request path (a constant-time answer).
         services.AddSingleton<SmsCodeQueue>();
         services.AddHostedService(sp => sp.GetRequiredService<SmsCodeQueue>());
+        // Security pass: "email me a code" and "forgot password" too, so their answer never shows whether an account exists.
+        services.AddSingleton<AccountEmailQueue>();
+        services.AddHostedService(sp => sp.GetRequiredService<AccountEmailQueue>());
 
         services.Configure<StorageOptions>(config.GetSection(StorageOptions.Section));
         if (string.Equals(config[$"{StorageOptions.Section}:Provider"], "R2", StringComparison.OrdinalIgnoreCase))
