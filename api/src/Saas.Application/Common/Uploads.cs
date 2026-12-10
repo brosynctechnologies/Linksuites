@@ -27,8 +27,10 @@ public static class ImageUploads
             [0x52, 0x49, 0x46, 0x46, _, _, _, _, 0x57, 0x45, 0x42, 0x50] => (".webp", "image/webp"),
             _ => throw BadRequestException.Field("file", "Upload a JPEG, PNG or WebP image."),
         };
-        buffer.Position = 0;
-        return (buffer, ext, mime);
+        // Stored as uploaded otherwise, so the camera's metadata (GPS position, device, time) goes first; the orientation stays.
+        var clean = ImageMetadata.Strip(buffer);
+        clean.Position = 0;
+        return (clean, ext, mime);
     }
 
     /// <summary>The largest side, in pixels, of a logo, signature or stamp: decoding is bounded however the file is compressed.</summary>

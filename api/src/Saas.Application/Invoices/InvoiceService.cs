@@ -382,10 +382,11 @@ public sealed class InvoiceService(
             ExchangeRateService.ToBase(i.BalanceMinor, i.ExchangeRate), await ws.ShowBrandingAsync(ct));
     }
 
-    private static string Csv(string value) =>
-        value.IndexOfAny([',', '"', '\n', '\r']) >= 0 || value.StartsWith('=') || value.StartsWith('+') || value.StartsWith('-') || value.StartsWith('@')
-            ? $"\"{(value.StartsWith('=') || value.StartsWith('+') || value.StartsWith('-') || value.StartsWith('@') ? "'" : "")}{value.Replace("\"", "\"\"")}\""
-            : value;
+    /// <summary>
+    /// The shared CSV cell (the same formula guard as Platform.Csv.Cell: = + - @, tab or CR first gets an apostrophe), quoted only when
+    /// needed so the export's plain columns keep their existing shape.
+    /// </summary>
+    private static string Csv(string value) => Saas.Application.Invoices.Csv.Cell(value);
 
     private static string Major(long minor) => (minor / 100m).ToString("0.00", CultureInfo.InvariantCulture);
 }

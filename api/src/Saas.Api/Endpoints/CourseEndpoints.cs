@@ -172,7 +172,12 @@ public static partial class CourseEndpoints
         // Platform admin.
         var admin = app.MapGroup("/api/admin").WithTags("Courses: admin").RequireAuthorization(Policies.PlatformSession, Policies.PlatformAdmin)
             .RequireRateLimiting(RateLimits.Admin);
-        admin.MapGet("/overview", (CourseAdminService s, CancellationToken ct) => s.OverviewAsync(ct));
+        // Sales and fee totals are for Finance and Super admin; other roles get the counts.
+        admin.MapGet("/overview", async (CourseAdminService s, Saas.Application.Platform.PlatformViewer viewer, CancellationToken ct) =>
+        {
+            var overview = await s.OverviewAsync(ct);
+            return await viewer.SeesMoneyAsync(ct) ? overview : overview with { SalesThisMonthMinor = null, PlatformFeesThisMonthMinor = null };
+        });
         admin.MapGet("/course-reviews", (CourseAdminService s, CancellationToken ct) => s.ReviewQueueAsync(ct)).RequireAuthorization(Policies.PlatformModerator);
         admin.MapPost("/course-reviews/{id:guid}", async (Guid id, ReviewDecision r, CourseAdminService s, CancellationToken ct) =>
         {
@@ -206,9 +211,26 @@ public static partial class CourseEndpoints
             if (v?.PlaybackKey is null) return Results.NotFound();
             var key = v.Format == "hls" ? $"{v.PlaybackKey}/{file}" : file == "video.mp4" ? v.PlaybackKey : null;
             if (key is null) return Results.NotFound();
-            if (storage.TemporaryUrl(key, TimeSpan.FromMinutes(10)) is { } direct) return Results.Redirect(direct);
+            // Playlists are always streamed from here, so their relative segment URLs stay under this signed path (a redirect to
+            // cloud storage would resolve them against the storage URL, where the private files can't be fetched without a signature).
+            if (!key.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase) && storage.TemporaryUrl(key, TimeSpan.FromMinutes(10)) is { } direct)
+                return Results.Redirect(direct);
             var stream = await storage.OpenReadAsync(key, ct);
             return stream is null ? Results.NotFound() : Results.Stream(stream, ContentType(key), enableRangeProcessing: true);
+        }).ExcludeFromDescription();
+
+        // Signed lesson files (security pass): private storage, always downloaded as an attachment with the type sniffed at upload.
+        app.MapGet("/api/course-files/{resource:guid}/{viewer:guid}/{expires:long}/{signature}/{name}", async (Guid resource, Guid viewer,
+            long expires, string signature, MediaSigner signer, AppDbContext db, IFileStorage storage, HttpContext http, CancellationToken ct) =>
+        {
+            if (!signer.IsValidResource(resource, viewer, expires, signature)) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            var file = await db.LessonResources.IgnoreQueryFilters().AsNoTracking().FirstOrDefaultAsync(r => r.Id == resource, ct);
+            if (file is null) return Results.NotFound();
+            http.Response.Headers.XContentTypeOptions = "nosniff";
+            http.Response.Headers.ContentSecurityPolicy = "default-src 'none'; sandbox";
+            var stream = await storage.OpenReadAsync(file.StorageKey, ct);
+            return stream is null ? Results.NotFound()
+                : Results.File(stream, CourseFiles.ResourceContentType(file.StorageKey), file.FileName, enableRangeProcessing: true);
         }).ExcludeFromDescription();
     }
 

@@ -317,7 +317,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
         b.Entity<Tenant>(e =>
         {
             e.HasIndex(t => t.Slug).IsUnique();
-            e.HasIndex(t => t.CustomDomain).IsUnique().HasFilter("custom_domain IS NOT NULL");
+            // One holder per verified (or live) domain; pending claims don't reserve it, so the first store to prove the TXT record wins.
+            e.HasIndex(t => t.CustomDomain).IsUnique().HasFilter("custom_domain IS NOT NULL AND custom_domain_status IN ('Verified', 'Live')");
             e.Property(t => t.CustomDomain).HasMaxLength(253);
             e.Property(t => t.CustomDomainError).HasMaxLength(500);
             e.Property(t => t.CustomDomainToken).HasMaxLength(64);

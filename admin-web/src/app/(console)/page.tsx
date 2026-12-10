@@ -45,7 +45,7 @@ function Overview() {
     { label: "Verifications", n: q.verifications, href: "/moderation/verifications", ok: can(role, "moderation") },
     { label: "Reports", n: q.reports, href: "/moderation/reports", ok: can(role, "moderation") },
     { label: "Reviews", n: q.reviews, href: "/moderation/reviews", ok: can(role, "moderation") },
-    { label: "Payouts", n: q.payouts, href: "/money/payouts", ok: can(role, "money"), extra: q.payouts ? money(q.payoutsMinor) : undefined },
+    { label: "Payouts", n: q.payouts, href: "/money/payouts", ok: can(role, "money"), extra: q.payouts && q.payoutsMinor != null ? money(q.payoutsMinor) : undefined },
   ];
 
   return (
@@ -95,15 +95,18 @@ function Overview() {
           </TableScroll>
         </Panel>
 
-        <Panel title="Revenue">
-          <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
-            <MrrFigure data={data} />
-            <Figure label="Course fees" value={money(data.fees.courseFeesMinor)} />
-            <Figure label="Short-let commission" value={money(data.fees.shortLetCommissionMinor)} />
-            <Figure label="Boosts" value={money(data.fees.boostsMinor)} />
-            <Figure label="Fees this month" value={money(data.fees.totalMinor)} strong />
-          </dl>
-        </Panel>
+        {/* Revenue is for Finance and Super admin; the API leaves the money figures out for other roles. */}
+        {data.fees && (
+          <Panel title="Revenue">
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+              <MrrFigure data={data} />
+              <Figure label="Course fees" value={money(data.fees.courseFeesMinor)} />
+              <Figure label="Short-let commission" value={money(data.fees.shortLetCommissionMinor)} />
+              <Figure label="Boosts" value={money(data.fees.boostsMinor)} />
+              <Figure label="Fees this month" value={money(data.fees.totalMinor)} strong />
+            </dl>
+          </Panel>
+        )}
 
         <Panel title="Queues" flush>
           <ul className="grid grid-cols-2 sm:grid-cols-3">
@@ -167,7 +170,7 @@ function Overview() {
 
 /** MRR in each currency businesses pay in, NGN first. Each figure is what businesses actually paid, not list price. */
 function MrrFigure({ data }: { data: OverviewDto }) {
-  const rows = (data.mrrByCurrency?.length ? data.mrrByCurrency : [{ currency: "NGN", monthlyMinor: data.mrrMinor }])
+  const rows = (data.mrrByCurrency?.length ? data.mrrByCurrency : [{ currency: "NGN", monthlyMinor: data.mrrMinor ?? 0 }])
     .slice()
     .sort((a, b) => (a.currency === "NGN" ? -1 : b.currency === "NGN" ? 1 : a.currency.localeCompare(b.currency)));
   const [first, ...rest] = rows;

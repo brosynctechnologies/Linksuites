@@ -344,14 +344,9 @@ public sealed class GuideAdminService(IAppDbContext db, PlatformAudit audit, Loc
         var read = await file.Content.ReadAtLeastAsync(head, head.Length, throwOnEndOfStream: false, ct);
         var ext = ListingMediaService.Sniff(head.AsSpan(0, read)) ?? throw BadRequestException.Field("file", "Upload a JPEG, PNG or WebP image.");
         var image = new ArticleImage { FileName = Path.GetFileName(file.FileName), OriginalKey = "", UploadedBy = user.UserId };
-        image.OriginalKey = $"guides/{image.Id:N}-original.{ext}";
-        using (var content = new MemoryStream())
-        {
-            content.Write(head, 0, read);
-            await file.Content.CopyToAsync(content, ct);
-            content.Position = 0;
+        image.OriginalKey = ListingMediaService.OriginalKey("guides", ext);
+        using (var content = await ListingMediaService.CleanOriginalAsync(head.AsMemory(0, read), file.Content, MaxImageBytes, ct))
             await storage.SaveAsync(image.OriginalKey, content, ListingMediaService.ContentTypeFor(ext), ct);
-        }
         db.ArticleImages.Add(image);
         audit.Log("article.image_upload", nameof(ArticleImage), image.Id.ToString(), after: new { image.FileName });
         await db.SaveChangesAsync(ct);

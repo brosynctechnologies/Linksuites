@@ -68,8 +68,10 @@ public sealed class LocalFileStorage(IOptions<StorageOptions> options, AppUrls u
 
     private string SafePath(string key)
     {
-        var path = Path.GetFullPath(Path.Combine(Root, key));
-        if (!path.StartsWith(Root, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("Invalid storage key.");
+        // Compared with a trailing separator, so ".../uploads-evil" (a sibling that shares the prefix) is outside ".../uploads".
+        var root = Path.TrimEndingDirectorySeparator(Root) + Path.DirectorySeparatorChar;
+        var path = Path.GetFullPath(Path.Combine(root, key));
+        if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("Invalid storage key.");
         return path;
     }
 }

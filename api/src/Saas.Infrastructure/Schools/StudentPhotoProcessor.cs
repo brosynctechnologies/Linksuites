@@ -12,7 +12,8 @@ public sealed class StudentPhotoProcessor : IStudentPhotoProcessor
         SKBitmap? bitmap;
         try
         {
-            bitmap = PhotoProcessor.DecodeUpright(image);
+            // A small output: a lower pixel cap, and decoded at a reduced scale where the format allows.
+            bitmap = PhotoProcessor.DecodeUpright(image, PhotoProcessor.SmallTargetMaxPixels, Math.Max(maxWidth, maxHeight));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

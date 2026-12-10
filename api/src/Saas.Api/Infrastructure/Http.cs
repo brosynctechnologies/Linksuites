@@ -59,6 +59,10 @@ public sealed class AppExceptionHandler(IProblemDetailsService problems, Saas.Ap
                     Extensions = { ["errors"] = ToErrors(v), ["code"] = "validation" },
                 };
                 break;
+            case TenantMismatchException:
+                // Signed in to one business and asking for another's record: refused like any other access check.
+                problem = new ProblemDetails { Status = 403, Title = Title(403), Detail = "You do not have access to this.", Extensions = { ["code"] = "forbidden" } };
+                break;
             case BadHttpRequestException bad:
                 problem = new ProblemDetails { Status = bad.StatusCode, Title = "Bad request", Detail = "The request body could not be read." };
                 break;

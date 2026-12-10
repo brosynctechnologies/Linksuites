@@ -246,12 +246,13 @@ public sealed class HostelService(
         await RequireHouseMasterAsync(ct);
         var termId = await db.Terms.Where(t => t.IsCurrent).Select(t => (Guid?)t.Id).FirstOrDefaultAsync(ct);
         if (termId is null) return [];
-        var text = $"%{(q ?? "").Trim().ToLower()}%";
+        var text = LikePattern.Contains((q ?? "").Trim().ToLower());
         var rows = await (from a in db.BedAllocations.AsNoTracking()
                           where a.TermId == termId
                           join s in db.Students on a.StudentId equals s.Id
                           where s.Status == StudentStatus.Active
-                                && (EF.Functions.Like((s.FirstName + " " + s.LastName).ToLower(), text) || EF.Functions.Like(s.AdmissionNo.ToLower(), text))
+                                && (EF.Functions.Like((s.FirstName + " " + s.LastName).ToLower(), text, LikePattern.Escape)
+                                    || EF.Functions.Like(s.AdmissionNo.ToLower(), text, LikePattern.Escape))
                           join b in db.HostelBeds on a.BedId equals b.Id
                           join r in db.HostelRooms on b.RoomId equals r.Id
                           join h in db.Hostels on r.HostelId equals h.Id

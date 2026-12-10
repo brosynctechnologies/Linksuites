@@ -126,9 +126,12 @@ builder.Services.AddHealthChecks();
 var app = builder.Build();
 
 // Break-glass: `dotnet Saas.Api.dll admin grant <email> <role>` runs the command and exits instead of serving.
-if (args is ["admin", ..])
+// Security maintenance: `security rotate-data-keys [--dry-run]`, `security move-private-media [--dry-run]` (run with the API stopped).
+if (args is ["admin", ..] or ["security", ..])
 {
-    Environment.ExitCode = await AdminCli.RunAsync(app.Services, args, Console.Out, CancellationToken.None);
+    Environment.ExitCode = args[0] == "security"
+        ? await SecurityCli.RunAsync(app.Services, args, Console.Out, CancellationToken.None)
+        : await AdminCli.RunAsync(app.Services, args, Console.Out, CancellationToken.None);
     return;
 }
 // Demo data: `dotnet Saas.Api.dll demo seed --owner <email> --product school|care|all`, `demo remove --yes`, `demo status`.
@@ -139,7 +142,8 @@ if (args is ["demo", ..])
 }
 
 app.UseForwardedHeaders();
-app.UseSerilogRequestLogging(); // outside the exception handler so it logs the final status code
+// Outside the exception handler so it logs the final status code; logs the route pattern, not the raw path (tokens in URLs).
+app.UseSerilogRequestLogging(RequestLogPaths.Configure);
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 
@@ -159,17 +163,10 @@ if (!string.Equals(storage.Provider, "R2", StringComparison.OrdinalIgnoreCase))
 {
     var uploads = Path.Combine(app.Environment.ContentRootPath, storage.LocalPath);
     Directory.CreateDirectory(uploads);
-    // Verification documents live under uploads/private and are only read through the admin API.
-    app.Use(async (context, next) =>
-    {
-        if (context.Request.Path.StartsWithSegments("/uploads/private", StringComparison.OrdinalIgnoreCase))
-        {
-            context.Response.StatusCode = StatusCodes.Status404NotFound;
-            return;
-        }
-        await next();
-    });
-    app.UseStaticFiles(new StaticFileOptions { FileProvider = new PhysicalFileProvider(uploads), RequestPath = "/uploads" });
+    // Private files (verification documents, results, pupils' files, course media) live under uploads/private and are only read through
+    // the API's signed links: the file provider refuses that folder outright, and odd path spellings are refused before it.
+    app.UseMiddleware<UploadsPathGuardMiddleware>();
+    app.UseStaticFiles(new StaticFileOptions { FileProvider = new PublicUploadsFileProvider(uploads), RequestPath = "/uploads" });
 }
 
 app.UseCors();
@@ -188,10 +185,18 @@ app.UseMiddleware<TurnstileBodyBuffering>();
 // Short server-side caches for public lists (sitemap slugs); after the rate limiter, so a cached answer still counts.
 app.UseOutputCache();
 
-app.MapOpenApi();
-app.MapScalarApiReference("/docs");
+// The API description and its reader are for development: production doesn't publish a map of every route.
+if (app.Environment.IsDevelopment())
+{
+    app.MapOpenApi();
+    app.MapScalarApiReference("/docs");
+    app.MapGet("/", () => Results.Redirect("/docs")).ExcludeFromDescription();
+}
+else
+{
+    app.MapGet("/", () => Results.Json(new { service = "LinkSuite API" })).ExcludeFromDescription();
+}
 app.MapHealthChecks("/health");
-app.MapGet("/", () => Results.Redirect("/docs")).ExcludeFromDescription();
 
 app.MapCoreEndpoints();
 app.MapGroupEndpoints();

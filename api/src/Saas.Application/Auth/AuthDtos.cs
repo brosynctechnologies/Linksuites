@@ -61,9 +61,14 @@ public sealed class ConfirmSignupRequestValidator : AbstractValidator<ConfirmSig
 /// <summary>Emails of the people who run the platform (course reviews, payouts). From configuration.</summary>
 public sealed class PlatformOptions
 {
+    /// <summary>
+    /// Bootstrap admin addresses (production: PLATFORM_ADMIN_EMAIL). Empty, or blank entries, means no bootstrap admin: existing admins
+    /// add others from the console, or <c>dotnet Saas.Api.dll admin grant</c> on the server.
+    /// </summary>
     public List<string> AdminEmails { get; set; } = [];
     public bool IsAdmin(string? email) =>
-        email is not null && AdminEmails.Any(a => string.Equals(a.Trim(), email, StringComparison.OrdinalIgnoreCase));
+        !string.IsNullOrWhiteSpace(email)
+        && AdminEmails.Any(a => !string.IsNullOrWhiteSpace(a) && string.Equals(a.Trim(), email.Trim(), StringComparison.OrdinalIgnoreCase));
 }
 
 public sealed class LearnerSignupRequestValidator : AbstractValidator<LearnerSignupRequest>

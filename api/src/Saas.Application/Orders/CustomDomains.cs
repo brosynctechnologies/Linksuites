@@ -225,7 +225,9 @@ public sealed class CustomDomainService(
         if (Forbidden().Any(x => CustomDomainRules.Overlaps(domain, x)))
             throw BadRequestException.Field("domain", "That domain can't be used for a store. Enter a domain your business owns, such as shop.yourbusiness.com.");
         var t = await CurrentAsync(ct);
-        if (await db.Tenants.AnyAsync(x => x.CustomDomain == domain && x.Id != t.Id, ct)) throw Taken();
+        // Only a verified (or live) domain is held: a pending claim reserves nothing, so nobody can block the real owner by claiming
+        // their domain first. Whoever proves the TXT record first gets it (CheckAsync), and the unique index allows one verified holder.
+        if (await HeldByAnotherAsync(domain, t.Id, ct)) throw Taken();
 
         if (t.CustomDomain != domain)
         {
@@ -280,10 +282,22 @@ public sealed class CustomDomainService(
         var t = await CurrentAsync(ct);
         if (t.CustomDomain is null) throw BadRequestException.Field("domain", "Add your domain first.");
         await CheckAsync(t, ct);
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (dbErrors.IsUniqueViolation(ex))
+        {
+            throw Taken(); // another store verified it between the check and this save
+        }
         cache.Invalidate();
         return ToDto(t, included: true);
     }
+
+    /// <summary>True when another business holds <paramref name="domain"/> verified or live.</summary>
+    private Task<bool> HeldByAnotherAsync(string domain, Guid tenantId, CancellationToken ct) =>
+        db.Tenants.AnyAsync(x => x.CustomDomain == domain && x.Id != tenantId
+            && (x.CustomDomainStatus == CustomDomainStatus.Verified || x.CustomDomainStatus == CustomDomainStatus.Live), ct);
 
     private async Task EnsureIncludedAsync(CancellationToken ct)
     {
@@ -366,6 +380,12 @@ public sealed class CustomDomainService(
         }
         if (!up)
         {
+            if (await HeldByAnotherAsync(domain, t.Id, ct))
+            {
+                Pending(t, now, $"{domain} is already used by another store that verified it first. If the domain is yours, remove it there " +
+                    "(or change its TXT record to the value below), then check again.");
+                return;
+            }
             t.CustomDomainStatus = CustomDomainStatus.Verified;
             t.CustomDomainVerifiedAt = now;
         }
@@ -491,7 +511,10 @@ public sealed class CustomDomainService(
     public async Task ReportAsync(HostDomainReport r, CancellationToken ct)
     {
         var domain = CustomDomainRules.Normalize(r.Domain) ?? throw new NotFoundException("Domain");
-        var t = await db.Tenants.FirstOrDefaultAsync(x => x.CustomDomain == domain, ct) ?? throw new NotFoundException("Domain");
+        // Several stores may have the domain pending; the host acts for the one that verified it.
+        var t = await db.Tenants.Where(x => x.CustomDomain == domain)
+            .OrderByDescending(x => x.CustomDomainStatus == CustomDomainStatus.Live || x.CustomDomainStatus == CustomDomainStatus.Verified)
+            .ThenBy(x => x.CustomDomainPendingSince).FirstOrDefaultAsync(ct) ?? throw new NotFoundException("Domain");
         var now = clock.GetUtcNow();
         if (r.Ok)
         {
@@ -529,12 +552,17 @@ public sealed class CustomDomainService(
         {
             await CheckAsync(t, ct);
             checkedCount++;
+            // Saved one at a time: the first of two stores proving the same domain wins, and the other's check is simply retried next run.
+            try
+            {
+                await db.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateException ex) when (dbErrors.IsUniqueViolation(ex))
+            {
+                await db.Entry(t).ReloadAsync(ct);
+            }
         }
-        if (checkedCount > 0)
-        {
-            await db.SaveChangesAsync(ct);
-            cache.Invalidate();
-        }
+        if (checkedCount > 0) cache.Invalidate();
         await ReleaseStaleAsync(now, ct);
         return checkedCount;
     }

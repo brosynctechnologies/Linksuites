@@ -40,15 +40,46 @@ public sealed class EmailOptions
     public string SmtpSecurity { get; set; } = "Auto";
 }
 
-/// <summary>Development sender: logs the email instead of sending it, so OTP codes show in the console.</summary>
-public sealed class LogEmailSender(ILogger<LogEmailSender> logger) : IEmailSender
+/// <summary>
+/// Development sender: logs the email instead of sending it, so OTP codes show in the console. Only in Development is the body (with its
+/// codes and links) written; anywhere else the log says an email went nowhere, without what it said. Production refuses to start with this
+/// sender (<see cref="ProductionSendersCheck"/>).
+/// </summary>
+public sealed class LogEmailSender(ILogger<LogEmailSender> logger, IHostEnvironment env) : IEmailSender
 {
     public Task SendAsync(EmailMessage m, CancellationToken ct)
     {
-        logger.LogInformation("EMAIL to {To} from {From} (reply-to {ReplyTo}): {Subject}\n{Text}",
-            m.To, m.FromName ?? "(default)", m.ReplyTo ?? "(default)", m.Subject, m.Text);
+        if (env.IsDevelopment())
+            logger.LogInformation("EMAIL to {To} from {From} (reply-to {ReplyTo}): {Subject}\n{Text}",
+                m.To, m.FromName ?? "(default)", m.ReplyTo ?? "(default)", m.Subject, m.Text);
+        else
+            logger.LogWarning("EMAIL to {To} not sent: no email provider is configured (Email:SmtpHost or Email:BrevoApiKey). Body not logged.", m.To);
         return Task.CompletedTask;
     }
+}
+
+/// <summary>
+/// Production must really deliver email (sign-in codes, invites, receipts) and texts: without an email provider, or with SMS switched on but
+/// only written to the log, the API refuses to start instead of silently dropping (or logging) codes.
+/// </summary>
+public sealed class ProductionSendersCheck(IHostEnvironment env, IServiceProvider services, Saas.Application.Sms.SmsOptions sms) : IHostedService
+{
+    public Task StartAsync(CancellationToken cancellationToken)
+    {
+        if (!env.IsProduction()) return Task.CompletedTask;
+        using (var scope = services.CreateScope())
+        {
+            if (scope.ServiceProvider.GetRequiredService<IEmailSender>() is LogEmailSender)
+                throw new InvalidOperationException(
+                    "No email provider is configured in Production: set Email:SmtpHost (SMTP_HOST) or Email:BrevoApiKey (BREVO_API_KEY). The API won't start with email going only to the log.");
+        }
+        if (sms.Enabled && !string.Equals(sms.Provider, Saas.Application.Sms.SmsOptions.Termii, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException(
+                "Sms:Enabled is true with Sms:Provider \"Log\" in Production: texts would only be written to the log. Set SMS_PROVIDER=Termii or SMS_ENABLED=false.");
+        return Task.CompletedTask;
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }
 
 /// <summary>Brevo transactional email (free tier is about 300 emails a day).</summary>

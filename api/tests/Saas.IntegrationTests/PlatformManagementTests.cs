@@ -110,8 +110,9 @@ public sealed class PlatformManagementTests(ApiFixture api)
     public async Task Overview_counts_businesses_fees_and_queues()
     {
         await kit.AgencyAsync("Counted Realty");
-        var (support, _, _) = await PlatformAuthTests.PanelAdminAsync(api, PlatformRole.Support);
-        var overview = await Json(await support.GetAsync("/api/platform/overview", Ct));
+        // Security pass: money figures are for Finance and Super admin (SecurityReviewTests checks Support gets them as null).
+        var (finance, _, _) = await PlatformAuthTests.PanelAdminAsync(api, PlatformRole.Finance);
+        var overview = await Json(await finance.GetAsync("/api/platform/overview", Ct));
         var property = overview.GetProperty("products").EnumerateArray().Single(p => p.GetProperty("product").GetString() == "property");
         Assert.True(property.GetProperty("businesses").GetInt32() >= 1);
         Assert.True(overview.TryGetProperty("mrrMinor", out _));

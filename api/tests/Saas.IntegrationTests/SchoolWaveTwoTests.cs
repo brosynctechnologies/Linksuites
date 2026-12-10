@@ -142,11 +142,15 @@ public sealed class SchoolWaveTwoTests(ApiFixture api)
         var classId = await kit.ClassAsync(school);
         var ada = await kit.StudentAsync(school, classId, "Ada");
         var bola = await kit.StudentAsync(school, classId, "Bola");
-        var guardianId = await kit.GuardianAsync(school, bola, "Bola Parent", null, $"alumni-{Guid.NewGuid():N}@example.com");
+        var phone = $"+23480{Random.Shared.Next(10_000_000, 99_999_999)}";
+        var guardianId = await kit.GuardianAsync(school, bola, "Bola Parent", phone, $"alumni-{Guid.NewGuid():N}@example.com");
         var token = await kit.InviteAsync(school, guardianId);
         var former = await kit.StudentLoginAsync(school, ada);
         await api.WithDbAsync(db => db.Students.IgnoreQueryFilters().Where(s => s.Id == ada)
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, StudentStatus.Graduated), Ct));
+        // Security pass: the account must own the guardian's contact; the former pupil's account has verified the guardian's phone.
+        var formerUserId = await api.WithDbAsync(db => db.Students.IgnoreQueryFilters().Where(s => s.Id == ada).Select(s => s.UserId!.Value).SingleAsync(Ct));
+        await kit.VerifyPhoneAsync(formerUserId, phone);
 
         (await former.PostAsync($"/api/school-invites/{token}/accept", null, Ct)).EnsureSuccessStatusCode();
         Assert.NotNull(await api.WithDbAsync(db => db.Guardians.IgnoreQueryFilters().Where(g => g.Id == guardianId).Select(g => g.UserId).SingleAsync(Ct)));

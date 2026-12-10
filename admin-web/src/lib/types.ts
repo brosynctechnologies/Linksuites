@@ -108,11 +108,11 @@ export interface JobRunDto {
 
 export interface OverviewDto {
   products: { product: string; businesses: number; newThisMonth: number; paying: number; suspended: number }[];
-  /** The NGN figure. From the price each business paid, not list price. */
-  mrrMinor: number;
-  mrrByCurrency: { currency: string; monthlyMinor: number }[];
-  fees: { courseFeesMinor: number; shortLetCommissionMinor: number; boostsMinor: number; totalMinor: number };
-  queues: { listings: number; courses: number; verifications: number; reports: number; reviews: number; payouts: number; payoutsMinor: number };
+  /** The NGN figure. From the price each business paid, not list price. Money figures are null for roles other than Finance and Super admin. */
+  mrrMinor: number | null;
+  mrrByCurrency: { currency: string; monthlyMinor: number }[] | null;
+  fees: { courseFeesMinor: number; shortLetCommissionMinor: number; boostsMinor: number; totalMinor: number } | null;
+  queues: { listings: number; courses: number; verifications: number; reports: number; reviews: number; payouts: number; payoutsMinor: number | null };
   failedEmails24h: number;
   jobs: JobRunDto[];
 }

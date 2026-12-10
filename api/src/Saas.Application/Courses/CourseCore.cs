@@ -34,9 +34,29 @@ public sealed class MediaSigner(MediaOptions options, AppUrls urls, TimeProvider
         expires >= clock.GetUtcNow().ToUnixTimeSeconds()
         && CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(Sign(videoId, viewerId, expires)), Encoding.ASCII.GetBytes(signature));
 
-    private string Sign(Guid videoId, Guid viewerId, long expires)
+    private string Sign(Guid videoId, Guid viewerId, long expires) => Mac($"{videoId:N}.{viewerId:N}.{expires}");
+
+    /// <summary>
+    /// A lesson file's download link (/api/course-files/{file}/{viewer}/{expires}/{signature}/{name}): issued only to the course's staff and
+    /// enrolled learners, valid for the link lifetime. The file's own name rides along for the browser's download prompt.
+    /// </summary>
+    public string ResourceUrl(Guid resourceId, Guid viewerId, string fileName)
     {
-        var mac = HMACSHA256.HashData(Encoding.UTF8.GetBytes(options.SigningKey), Encoding.UTF8.GetBytes($"{videoId:N}.{viewerId:N}.{expires}"));
+        var expires = clock.GetUtcNow().AddMinutes(options.LinkLifetimeMinutes).ToUnixTimeSeconds();
+        var name = Uri.EscapeDataString(string.IsNullOrWhiteSpace(fileName) ? "file" : fileName);
+        return $"{urls.ApiBaseUrl.TrimEnd('/')}/api/course-files/{resourceId:N}/{viewerId:N}/{expires}/{SignResource(resourceId, viewerId, expires)}/{name}";
+    }
+
+    public bool IsValidResource(Guid resourceId, Guid viewerId, long expires, string signature) =>
+        expires >= clock.GetUtcNow().ToUnixTimeSeconds()
+        && CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(SignResource(resourceId, viewerId, expires)), Encoding.ASCII.GetBytes(signature));
+
+    // A distinct prefix, so a video signature never validates a file link (or the other way round).
+    private string SignResource(Guid resourceId, Guid viewerId, long expires) => Mac($"resource.{resourceId:N}.{viewerId:N}.{expires}");
+
+    private string Mac(string message)
+    {
+        var mac = HMACSHA256.HashData(Encoding.UTF8.GetBytes(options.SigningKey), Encoding.UTF8.GetBytes(message));
         return Convert.ToBase64String(mac)[..32].Replace('+', '-').Replace('/', '_');
     }
 }
@@ -85,6 +105,9 @@ public sealed class CourseCore(
         video.Status, video.Format,
         video.Status != VideoStatus.Ready ? null : media.Url(video.Id, viewerId, video.Format == "hls" ? "master.m3u8" : "video.mp4"),
         video.ThumbnailUrl);
+
+    /// <summary>A signed download link for a lesson file, for <paramref name="viewerId"/> (who has already been checked).</summary>
+    public string ResourceUrl(LessonResource resource, Guid viewerId) => media.ResourceUrl(resource.Id, viewerId, resource.FileName);
 
     // Enrolment, completion, certificates
 
