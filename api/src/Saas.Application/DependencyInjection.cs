@@ -279,6 +279,7 @@ public static class DependencyInjection
         services.AddScoped<Platform.PlatformBusinessService>();
         services.AddScoped<Platform.PlatformUserService>();
         services.AddScoped<Platform.PlatformPlansService>();
+        services.AddScoped<Platform.PlatformPaygService>();
         services.AddScoped<Platform.PlatformMoneyService>();
         services.AddScoped<Platform.PlatformPaymentSettingsService>();
         services.AddScoped<Platform.PlatformBotProtectionService>();

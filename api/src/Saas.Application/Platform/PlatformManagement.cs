@@ -18,7 +18,8 @@ public sealed record PlanAdminDto(Guid Id, string Product, string Code, string N
     int CompSubscribers);
 public sealed record SavePlanRequest(string Product, string Code, string Name, long PriceMinor, bool IsHidden, int SortOrder,
     Dictionary<string, long>? Limits, List<string>? Features);
-public sealed record CompRequest(string PlanCode, DateTimeOffset Until, string Reason);
+/// <summary><paramref name="Places"/>: for the pay-as-you-go plan only, the places the free period gives (required there).</summary>
+public sealed record CompRequest(string PlanCode, DateTimeOffset Until, string Reason, PaygPlaces? Places = null);
 public sealed record ApplyToSubscribersResult(int Updated);
 
 /// <summary>
@@ -108,6 +109,17 @@ public sealed partial class PlatformPlansService(IAppDbContext db, PlatformAudit
             CurrentPeriodEnd = r.Until.ToUniversalTime(), Provider = "comp",
         };
         comp.Snapshot(plan, plan.PriceMinor, plan.Currency); // list value, used only to rank it against paid periods; comps aren't revenue
+        if (plan.Pricing == PlanPricing.PerPerson)
+        {
+            // Pay as you go has no list size: admin chooses the places the free period gives.
+            var asked = new Dictionary<string, int?> { [PaygUnits.Students] = r.Places?.Students, [PaygUnits.Staff] = r.Places?.Staff, [PaygUnits.Patients] = r.Places?.Patients };
+            var units = PaygUnits.For(product);
+            if (asked.Values.Any(v => v < 0) || !units.Any(u => asked[u] > 0))
+                throw BadRequestException.Field("places", "Choose how many places this free period gives.");
+            foreach (var unit in units)
+                comp.Limits![unit] = unit == PaygUnits.Staff ? PaygPayment.StaffSeatLimit(asked[unit] ?? 0) : asked[unit] ?? 0;
+            comp.UnitPrices = new Dictionary<string, long>(plan.UnitPrices);
+        }
         db.Subscriptions.Add(comp);
         audit.Log("business.comp", nameof(Tenant), tenantId.ToString(), tenantId, after: new { plan = plan.Code, until = r.Until, reason });
         await db.SaveChangesAsync(ct);

@@ -61,6 +61,11 @@ public sealed partial class NextReleaseRoleTableTests(ApiFixture api)
         ["GET /api/platform/payments"] = [Fin],
         ["GET /api/platform/payments.csv"] = [Fin],
         ["POST /api/platform/payments/{id:guid}/refund"] = [Fin],
+        // Pay as you go (SchoolLink, CareLink): switch, prices, special rates, businesses on it.
+        ["GET /api/platform/payg/{product}/"] = [Fin],
+        ["PUT /api/platform/payg/{product}/"] = [Fin],
+        ["PUT /api/platform/payg/{product}/rates/{tenantId:guid}"] = [Fin],
+        ["DELETE /api/platform/payg/{product}/rates/{tenantId:guid}"] = [Fin],
         ["GET /api/platform/plans/"] = [Fin],
         ["POST /api/platform/plans/"] = [Fin],
         ["PUT /api/platform/plans/{id:guid}"] = [Fin],

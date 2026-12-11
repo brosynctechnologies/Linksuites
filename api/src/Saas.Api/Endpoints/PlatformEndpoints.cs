@@ -117,6 +117,18 @@ public static class PlatformEndpoints
 
         platform.MapGet("/overview", (PlatformOverviewService s, CancellationToken ct) => s.GetAsync(ct));
 
+        // Pay as you go (SchoolLink, CareLink): the switch, prices, special rates and the businesses on it. Finance and super admins.
+        var payg = platform.MapGroup("/payg/{product}").RequireAuthorization(Policies.PlatformFinance);
+        payg.MapGet("/", (string product, PlatformPaygService s, CancellationToken ct) => s.GetAsync(product, ct));
+        payg.MapPut("/", (string product, SavePaygSettingsRequest r, PlatformPaygService s, CancellationToken ct) => s.SaveAsync(product, r, ct));
+        payg.MapPut("/rates/{tenantId:guid}", (string product, Guid tenantId, SavePaygRateRequest r, PlatformPaygService s, CancellationToken ct) =>
+            s.SaveRateAsync(product, tenantId, r, ct));
+        payg.MapDelete("/rates/{tenantId:guid}", async (string product, Guid tenantId, PlatformPaygService s, CancellationToken ct) =>
+        {
+            await s.RemoveRateAsync(product, tenantId, ct);
+            return Results.NoContent();
+        });
+
         var plans = platform.MapGroup("/plans").RequireAuthorization(Policies.PlatformFinance);
         plans.MapGet("/", (PlatformPlansService s, CancellationToken ct) => s.ListAsync(ct));
         plans.MapPost("/", (SavePlanRequest r, PlatformPlansService s, CancellationToken ct) => s.CreateAsync(r, ct));
