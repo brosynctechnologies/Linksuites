@@ -163,10 +163,34 @@ public sealed class PlanService(IAppDbContext db, ITenantContext tenant, TimePro
         var plan = await GetCurrentPlanAsync(ct);
         var limit = plan.Limit(limitKey);
         if (limit < 0 || currentCount < limit) return;
+        if (PlacesFull(plan, limitKey, currentCount, adding: 1) is { } full) throw new PlanLimitException(PlacesFullMessage(full)) { Extensions = full };
         throw new PlanLimitException(limit == 0
             ? $"{itemName} are not included in the {plan.Name} plan. Upgrade to use them."
             : $"The {plan.Name} plan allows up to {limit} {itemName.ToLowerInvariant()}. Upgrade to add more.");
     }
+
+    /// <summary>
+    /// On a pay-as-you-go plan, the 402 (or an import's 409) says which places are full and how many more are needed, so the page can
+    /// offer a top-up: <c>reason: "places_full"</c>, <c>unit</c> ("students" or "staff"), <c>paid</c>, <c>used</c>, <c>needed</c>. Staff
+    /// counts leave out the owner, whose seat is free. Null on a fixed plan (its answer is unchanged) or for any other limit.
+    /// </summary>
+    public static Dictionary<string, object?>? PlacesFull(Plan plan, string limitKey, long currentCount, long adding)
+    {
+        if (plan.Pricing != PlanPricing.PerPerson || limitKey is not (PaygUnits.Students or PaygUnits.Staff)) return null;
+        var limit = plan.Limit(limitKey);
+        var staff = limitKey == PaygUnits.Staff;
+        return new Dictionary<string, object?>
+        {
+            ["reason"] = "places_full",
+            ["unit"] = staff ? "staff" : "students",
+            ["paid"] = staff ? PaygPayment.StaffPlaces(limit) : limit,
+            ["used"] = staff ? Math.Max(0, currentCount - 1) : currentCount,
+            ["needed"] = Math.Max(1, currentCount + adding - limit),
+        };
+    }
+
+    public static string PlacesFullMessage(IReadOnlyDictionary<string, object?> full) =>
+        $"You've used all {full["paid"]} paid {full["unit"]} places. Top up {full["needed"]} more to add {(Equals(full["needed"], 1L) ? "this one" : "them")}.";
 
     public async Task<bool> HasFeatureAsync(string limitKey, CancellationToken ct = default) =>
         (await GetCurrentPlanAsync(ct)).Limit(limitKey) != 0;

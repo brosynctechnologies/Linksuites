@@ -201,7 +201,13 @@ public sealed class StudentImporter(
     public async Task<ImportApplied> ApplyAsync(ImportScope scope, IReadOnlyList<ImportRowResult> rows, CancellationToken ct)
     {
         var adds = rows.Count(r => r.Status == ImportRowStatus.New);
-        if (await RoomAsync(ct) is { } room && adds > room) throw new ConflictException(OverPlan(room, adds), "import_over_plan");
+        if (await RoomAsync(ct) is { } room && adds > room)
+        {
+            // Pay as you go: the same refusal also says how many places to top up.
+            var plan = await plans.GetCurrentPlanAsync(ct);
+            var active = await db.Students.CountAsync(s => s.Status == StudentStatus.Active, ct);
+            throw new ConflictException(OverPlan(room, adds), "import_over_plan") { Extensions = PlanService.PlacesFull(plan, LimitKeys.Students, active, adds) };
+        }
 
         var tenantId = TenantId;
         var today = SchoolCalendar.Today(clock.GetUtcNow());

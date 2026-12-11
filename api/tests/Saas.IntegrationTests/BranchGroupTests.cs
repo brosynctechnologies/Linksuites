@@ -78,7 +78,8 @@ public sealed class BranchGroupTests(ApiFixture api)
     {
         var plans = await api.WithDbAsync(db => db.Plans.Where(p => p.Product == "school" || p.Product == "care").ToListAsync(Ct));
         foreach (var plan in plans)
-            Assert.Equal(plan.Code is "premium" or "hospital" ? 10 : 0, plan.Limit(Saas.Application.Billing.LimitKeys.Branches));
+            // Pay as you go has the top plan's features and limits, branches included.
+            Assert.Equal(plan.Code is "premium" or "hospital" or "payg" ? 10 : 0, plan.Limit(Saas.Application.Billing.LimitKeys.Branches));
 
         var school = await schools.SchoolAsync("Free Branch School");
         var free = await school.Owner.PostAsJsonAsync("/api/group", new { name = "Free Group" }, Ct);
@@ -119,7 +120,7 @@ public sealed class BranchGroupTests(ApiFixture api)
         var plans = await api.WithDbAsync(db => db.Plans.AsNoTracking().Where(p => p.Product == "school" || p.Product == "care").ToListAsync(Ct));
         foreach (var plan in plans)
         {
-            var top = plan.Code is "premium" or "hospital";
+            var top = plan.Code is "premium" or "hospital" or "payg"; // pay as you go copies the top plan
             Assert.Equal(top ? 10 : 0, plan.Limit(LimitKeys.Branches));
             Assert.Equal(top ? 1 : 0, plan.Features.Count(f => f == BranchPlanFeatures.TenBranches));
         }

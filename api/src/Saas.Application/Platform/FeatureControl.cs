@@ -186,7 +186,8 @@ public static class PlanLookup
             return new Plan
             {
                 Id = plan.Id, Product = plan.Product, Code = plan.Code, Name = plan.Name, Interval = plan.Interval, IsDefault = plan.IsDefault,
-                IsHidden = plan.IsHidden, SortOrder = plan.SortOrder, CreatedAt = plan.CreatedAt,
+                IsHidden = plan.IsHidden, SortOrder = plan.SortOrder, CreatedAt = plan.CreatedAt, Pricing = plan.Pricing, MinimumMinor = plan.MinimumMinor,
+                UnitPrices = new Dictionary<string, long>(sub.UnitPrices ?? plan.UnitPrices),
                 PriceMinor = sub.PriceMinor ?? plan.PriceMinor, Currency = sub.Currency ?? plan.Currency,
                 Limits = new Dictionary<string, long>(sub.Limits ?? plan.Limits), Features = [.. sub.Features ?? plan.Features],
             };
