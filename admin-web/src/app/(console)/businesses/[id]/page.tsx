@@ -485,10 +485,17 @@ function PayoutsTab({ b }: { b: BusinessDetailDto }) {
 function CompDialog({ b, onClose, onDone }: { b: BusinessDetailDto; onClose: () => void; onDone: () => void }) {
   const toast = useToast();
   const { data: plans, error } = useApi<PlanDto[]>("/api/platform/plans");
-  const options = (plans ?? []).filter((p) => p.product === b.product && p.priceMinor > 0);
+  // Pay as you go has no list price: a comp of it gives the places chosen here.
+  const options = (plans ?? []).filter((p) => p.product === b.product && (p.priceMinor > 0 || p.code === "payg"));
   const [planCode, setPlanCode] = useState("");
   const [until, setUntil] = useState("");
+  const [places, setPlaces] = useState<Record<string, string>>({});
   const chosen = options.find((p) => p.code === planCode);
+  const payg = planCode === "payg";
+  const placeFields = b.product === "care" ? (["staff", "patients"] as const) : (["students", "staff"] as const);
+  const placeLabels: Record<string, string> = { students: "Students", staff: "Staff logins (besides the owner)", patients: "Patients a month" };
+  const placeCounts = Object.fromEntries(placeFields.map((f) => [f, Number(places[f] ?? "") || 0]));
+  const placesOk = !payg || placeFields.some((f) => placeCounts[f] > 0);
   const minDate = todayLagos();
 
   return (
@@ -507,10 +514,13 @@ function CompDialog({ b, onClose, onDone }: { b: BusinessDetailDto; onClose: () 
       }
       confirmLabel="Comp plan"
       reason
-      fields={["planCode", "until"]}
-      canConfirm={!!planCode && !!until}
+      fields={["planCode", "until", "places"]}
+      canConfirm={!!planCode && !!until && placesOk}
       onConfirm={async (reason) => {
-        await api(`/api/platform/businesses/${b.id}/comp`, { method: "POST", body: { planCode, until: lagosDayBound(until, "end"), reason } });
+        await api(`/api/platform/businesses/${b.id}/comp`, {
+          method: "POST",
+          body: { planCode, until: lagosDayBound(until, "end"), reason, places: payg ? placeCounts : undefined },
+        });
         onClose();
         toast("Plan comped");
         onDone();
@@ -523,11 +533,24 @@ function CompDialog({ b, onClose, onDone }: { b: BusinessDetailDto; onClose: () 
             <option value="">{plans ? "Choose a plan" : "Loading plans…"}</option>
             {options.map((p) => (
               <option key={p.id} value={p.code}>
-                {p.name} ({money(p.priceMinor, p.currency)} a {p.interval.toLowerCase()})
+                {p.code === "payg" ? `${p.name} (places you choose)` : `${p.name} (${money(p.priceMinor, p.currency)} a ${p.interval.toLowerCase()})`}
               </option>
             ))}
           </Select>
           <Input label="Free until" type="date" min={minDate} value={until} onChange={(e) => setUntil(e.target.value)} error={err?.field("until")} hint="End of that day, Lagos time." />
+          {payg &&
+            placeFields.map((f) => (
+              <Input
+                key={f}
+                label={placeLabels[f]}
+                type="number"
+                min={0}
+                inputMode="numeric"
+                value={places[f] ?? ""}
+                onChange={(e) => setPlaces((p) => ({ ...p, [f]: e.target.value }))}
+                error={err?.field("places")}
+              />
+            ))}
         </div>
       )}
     </ConfirmDialog>
