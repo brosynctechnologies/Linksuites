@@ -21,8 +21,10 @@ public static class DependencyInjection
 {
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration config, string contentRoot)
     {
-        var connectionString = config.GetConnectionString("Default")
-            ?? throw new InvalidOperationException("ConnectionStrings:Default is not set.");
+        // Least privilege: requests run as the limited role when DB_APP_PASSWORD is set; migrations use ConnectionStrings:Migrations.
+        var connections = DatabaseConnections.Resolve(config);
+        services.AddSingleton(connections);
+        var connectionString = connections.App;
         services.AddDbContext<AppDbContext>(o => o
             .UseNpgsql(connectionString, npgsql => npgsql.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery).UseNetTopologySuite())
             .UseSnakeCaseNamingConvention());
@@ -38,7 +40,7 @@ public static class DependencyInjection
         services.AddIdentityCore<AppUser>(o =>
             {
                 o.User.RequireUniqueEmail = true;
-                o.Password.RequiredLength = 8;
+                o.Password.RequiredLength = 10; // security pass: new passwords only; existing ones keep working
                 o.Password.RequireDigit = false;
                 o.Password.RequireLowercase = false;
                 o.Password.RequireUppercase = false;
@@ -46,6 +48,7 @@ public static class DependencyInjection
                 o.Lockout.MaxFailedAccessAttempts = 5;
                 o.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(10);
             })
+            .AddPasswordValidator<Auth.CommonPasswordValidator>()
             .AddEntityFrameworkStores<AppDbContext>()
             .AddDefaultTokenProviders();
         // Password reset links work for 10 minutes, once (the security stamp changes on reset). Only reset uses this provider.
@@ -58,6 +61,10 @@ public static class DependencyInjection
         services.AddScoped<ParentProfileService>();
         // Demo data (demo seed / demo remove, the admin console's Demo data page): one IDemoSeeder per product.
         services.AddScoped<Saas.Infrastructure.Demo.DemoDataService>();
+        // Security pass: the daily clean-up of sign-ups nobody confirmed (and the empty businesses they made).
+        services.AddScoped<Auth.AbandonedSignupJobs>();
+        if (config.GetValue("Jobs:SignupsEnabled", true))
+            services.AddHostedService<Auth.AbandonedSignupJobsHostedService>();
         // Every seeder in this assembly (one file per product), found by type so adding a product's seeder needs no line here.
         foreach (var seeder in typeof(Saas.Infrastructure.Demo.IDemoSeeder).Assembly.GetTypes()
                      .Where(t => t is { IsClass: true, IsAbstract: false } && typeof(Saas.Infrastructure.Demo.IDemoSeeder).IsAssignableFrom(t))
@@ -72,7 +79,9 @@ public static class DependencyInjection
         else if (!string.IsNullOrWhiteSpace(config[$"{EmailOptions.Section}:BrevoApiKey"]))
             services.AddHttpClient<IEmailSender, BrevoEmailSender>();
         else
-            services.AddScoped<IEmailSender, LogEmailSender>();
+            services.AddScoped<IEmailSender, LogEmailSender>(); // Development and tests only: Production refuses to start with it
+        // Production with no real email sender (or SMS on but only logged) refuses to start.
+        services.AddHostedService<ProductionSendersCheck>();
         if (config.GetValue("Notifications:DispatcherEnabled", true))
             services.AddHostedService<NotificationDispatcher>();
 
@@ -106,6 +115,9 @@ public static class DependencyInjection
         // "SMS me the code" requests are looked up and texted off the request path (a constant-time answer).
         services.AddSingleton<SmsCodeQueue>();
         services.AddHostedService(sp => sp.GetRequiredService<SmsCodeQueue>());
+        // Security pass: "email me a code" and "forgot password" too, so their answer never shows whether an account exists.
+        services.AddSingleton<AccountEmailQueue>();
+        services.AddHostedService(sp => sp.GetRequiredService<AccountEmailQueue>());
 
         services.Configure<StorageOptions>(config.GetSection(StorageOptions.Section));
         if (string.Equals(config[$"{StorageOptions.Section}:Provider"], "R2", StringComparison.OrdinalIgnoreCase))
@@ -145,7 +157,12 @@ public static class DependencyInjection
             services.AddHostedService<Billing.PlanPaymentJobsHostedService>();
 
         // Invoice Generator
-        services.AddDataProtection().SetApplicationName("saas").PersistKeysToDbContext<AppDbContext>();
+        // Keys in PostgreSQL, encrypted with the certificate when one is configured (DataProtection:CertificatePath, security pass).
+        Platform.DataKeyCertificates.ProtectWithConfiguredCertificate(
+            services.AddDataProtection().SetApplicationName("saas").PersistKeysToDbContext<AppDbContext>(), config);
+        services.AddHostedService<Platform.DataKeyCertificateCheck>();
+        services.AddScoped<Platform.DataKeyRotation>();
+        services.AddScoped<Platform.PrivateMediaMove>();
         services.AddSingleton<ISecretProtector, SecretProtector>();
         services.AddHttpClient("pdf-logo");
         services.AddSingleton<IDocumentPdfRenderer, QuestPdfRenderer>();

@@ -428,7 +428,7 @@ public sealed class OrderDemoSeeder(ISecretProtector secrets, IFileStorage stora
                 order.SubtotalMinor = order.Items.Sum(x => x.LineTotalMinor);
                 Discount(order, buyer);
                 order.TotalMinor = OrderPricing.Total(order.SubtotalMinor, order.DeliveryFeeMinor, order.DiscountMinor);
-                var orderUrl = appUrls.OrderUrl(order.Code);
+                var orderUrl = appUrls.OrderUrl(order.PublicToken);
                 order.WhatsappMessage = WhatsAppMessage.Build(order, orderUrl, order.TotalMinor > 0 ? OrderPaymentService.PayUrl(orderUrl) : null);
 
                 foreach (var item in order.Items)

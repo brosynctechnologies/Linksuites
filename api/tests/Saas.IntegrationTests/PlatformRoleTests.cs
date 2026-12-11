@@ -17,7 +17,7 @@ public sealed class PlatformRoleTests(ApiFixture api)
     {
         var client = api.CreateClient();
         var email = $"{role.ToString().ToLowerInvariant()}-{Guid.NewGuid():N}@example.com";
-        var signup = await api.SignUpAsync(client, "/api/auth/seeker/signup", new { fullName = $"{role} Admin", email, password = "password123" }, Ct);
+        var signup = await api.SignUpAsync(client, "/api/auth/seeker/signup", new { fullName = $"{role} Admin", email, password = "orchid-lantern-73" }, Ct);
         signup.EnsureSuccessStatusCode();
         var userId = (await signup.Content.ReadFromJsonAsync<JsonElement>(ApiFixture.Json, Ct)).GetProperty("user").GetProperty("id").GetGuid();
         await api.WithDbAsync(async db =>
@@ -25,7 +25,7 @@ public sealed class PlatformRoleTests(ApiFixture api)
             db.PlatformAdmins.Add(new PlatformAdmin { UserId = userId, Role = role });
             return await db.SaveChangesAsync(Ct);
         });
-        var login = await client.PostAsJsonAsync("/api/auth/seeker/login", new { email, password = "password123" }, Ct);
+        var login = await client.PostAsJsonAsync("/api/auth/seeker/login", new { email, password = "orchid-lantern-73" }, Ct);
         var token = (await login.Content.ReadFromJsonAsync<JsonElement>(ApiFixture.Json, Ct)).GetProperty("accessToken").GetString();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         return (client, userId);
@@ -34,8 +34,8 @@ public sealed class PlatformRoleTests(ApiFixture api)
     [Fact]
     public async Task Config_admin_is_bootstrapped_as_super_admin()
     {
-        await api.SignUpAsync(api.CreateClient(), "/api/auth/seeker/signup", new { fullName = "Admin", email = ApiFixture.AdminEmail, password = "password123" }, Ct);
-        var (panel, _) = await PlatformAuthTests.PanelLoginAsync(api, ApiFixture.AdminEmail, "password123");
+        await api.SignUpAsync(api.CreateClient(), "/api/auth/seeker/signup", new { fullName = "Admin", email = ApiFixture.AdminEmail, password = "orchid-lantern-73" }, Ct);
+        var (panel, _) = await PlatformAuthTests.PanelLoginAsync(api, ApiFixture.AdminEmail, "orchid-lantern-73");
         var user = (await (await panel.GetAsync("/api/me", Ct)).Content.ReadFromJsonAsync<JsonElement>(ApiFixture.Json, Ct)).GetProperty("user");
 
         Assert.Equal("SuperAdmin", user.GetProperty("platformRole").GetString());
@@ -79,7 +79,7 @@ public sealed class PlatformRoleTests(ApiFixture api)
     {
         var client = api.CreateClient();
         var signup = await api.SignUpAsync(client, "/api/auth/seeker/signup",
-            new { fullName = "Plain User", email = $"plain-{Guid.NewGuid():N}@example.com", password = "password123" }, Ct);
+            new { fullName = "Plain User", email = $"plain-{Guid.NewGuid():N}@example.com", password = "orchid-lantern-73" }, Ct);
         var body = await signup.Content.ReadFromJsonAsync<JsonElement>(ApiFixture.Json, Ct);
         Assert.False(body.GetProperty("user").GetProperty("isPlatformAdmin").GetBoolean());
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", body.GetProperty("accessToken").GetString());

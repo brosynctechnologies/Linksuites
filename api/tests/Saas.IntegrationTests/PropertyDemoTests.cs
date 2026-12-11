@@ -25,7 +25,7 @@ public sealed class PropertyDemoTests(ApiFixture api, ITestOutputHelper output)
     private async Task<OverviewDto> OverviewAsync()
     {
         using var scope = api.Services.CreateScope();
-        return await scope.ServiceProvider.GetRequiredService<PlatformOverviewService>().GetAsync(Ct);
+        return await scope.ServiceProvider.GetRequiredService<PlatformOverviewService>().AllFiguresAsync(Ct);
     }
 
     [Fact]

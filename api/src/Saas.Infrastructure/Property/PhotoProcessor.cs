@@ -364,14 +364,19 @@ public sealed class PhotoProcessor(IServiceScopeFactory scopes, ILogger<PhotoPro
         }
     }
 
-    /// <summary>Decodes and applies the camera's orientation, so phone photos aren't sideways.</summary>
-    internal static SKBitmap? DecodeUpright(Stream stream)
+    /// <summary>
+    /// Decodes and applies the camera's orientation, so phone photos aren't sideways. Refuses images whose header declares more than
+    /// <paramref name="maxPixels"/>. With <paramref name="targetMaxSide"/> (a small output such as a pupil's photo or a logo), decodes at a
+    /// reduced scale where the codec can (JPEG: 1/2, 1/4, 1/8), never below the target, so a large photo isn't expanded in full to make a
+    /// thumbnail.
+    /// </summary>
+    internal static SKBitmap? DecodeUpright(Stream stream, long maxPixels = MaxPixels, int? targetMaxSide = null)
     {
         using var managed = new SKManagedStream(stream);
         using var codec = SKCodec.Create(managed);
         if (codec is null) return null;
-        if ((long)codec.Info.Width * codec.Info.Height > MaxPixels) throw new PhotoTooLargeException();
-        var decoded = SKBitmap.Decode(codec);
+        if ((long)codec.Info.Width * codec.Info.Height > maxPixels) throw new PhotoTooLargeException();
+        var decoded = targetMaxSide is { } target ? DecodeScaled(codec, target) : SKBitmap.Decode(codec);
         if (decoded is null) return null;
         var origin = codec.EncodedOrigin;
         if (origin is SKEncodedOrigin.TopLeft or SKEncodedOrigin.Default) return decoded;
@@ -399,6 +404,24 @@ public sealed class PhotoProcessor(IServiceScopeFactory scopes, ILogger<PhotoPro
         decoded.Dispose();
         return upright;
     }
+
+    /// <summary>The codec's smallest supported scale whose longer side is still at least <paramref name="target"/>; a full decode otherwise.</summary>
+    private static SKBitmap? DecodeScaled(SKCodec codec, int target)
+    {
+        var longest = Math.Max(codec.Info.Width, codec.Info.Height);
+        if (longest <= target) return SKBitmap.Decode(codec);
+        var size = codec.GetScaledDimensions((float)target / longest);
+        if (Math.Max(size.Width, size.Height) < target || size.Width >= codec.Info.Width) return SKBitmap.Decode(codec);
+        var info = new SKImageInfo(size.Width, size.Height, SKImageInfo.PlatformColorType, SKAlphaType.Premul);
+        var bitmap = new SKBitmap(info);
+        var result = codec.GetPixels(info, bitmap.GetPixels());
+        if (result is SKCodecResult.Success or SKCodecResult.IncompleteInput) return bitmap;
+        bitmap.Dispose();
+        return SKBitmap.Decode(codec);
+    }
+
+    /// <summary>25 megapixels: the cap for images made into small outputs (pupils' photos, logos, avatars).</summary>
+    public const long SmallTargetMaxPixels = 25_000_000;
 
     private static SKBitmap Resize(SKBitmap source, int maxWidth)
     {

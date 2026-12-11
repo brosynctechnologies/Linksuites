@@ -14,9 +14,8 @@ import { OrderTicket, type TicketRow } from "@/components/order-ticket";
 
 type Props = PageProps<"/o/[code]">;
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const { code } = await params;
-  return { title: `Order ${code}`, robots: { index: false }, alternates: {} };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: "Your order", robots: { index: false }, alternates: {} };
 }
 
 export default function OrderPage(props: Props) {
@@ -43,8 +42,10 @@ function stepDone(order: PublicOrderDto, step: OrderStatus) {
 }
 
 async function Order({ params }: Props) {
-  const { code } = await params;
-  const order = await getPublicOrder(code);
+  const { code: token } = await params; // the folder keeps its name; the segment is the order's link token
+  // Links sent before the security update used the short order code; those no longer open the order.
+  if (token.length < 32) return <OldOrderLink />;
+  const order = await getPublicOrder(token);
   if (!order) notFound();
   // The pay button wears the store's own colour (green stays for WhatsApp).
   const store = order.canPayOnline ? await getStore(order.storeSlug).catch(() => null) : null;
@@ -184,6 +185,25 @@ async function Order({ params }: Props) {
             </Link>
           </p>
         )}
+      </main>
+    </div>
+  );
+}
+
+function OldOrderLink() {
+  return (
+    <div className="min-h-screen bg-paper">
+      <main id="main" tabIndex={-1} className="mx-auto max-w-[560px] space-y-4 px-4 pt-16 pb-10 outline-none">
+        <h1 className="text-2xl font-semibold text-ink">This order link has changed</h1>
+        <p className="text-ink-2">
+          To keep orders private, order links now use a longer secure address, so this older link no longer opens the order.
+          Your order is safe and the seller can still see it. Message the seller with your order number for an update.
+        </p>
+        <p className="text-sm text-subtle">
+          <Link href="/" className="font-semibold text-ink-2 underline-offset-2 hover:underline">
+            {APP_NAME}
+          </Link>
+        </p>
       </main>
     </div>
   );

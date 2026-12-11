@@ -1,5 +1,6 @@
 import { endSession, getSession, SESSION_ENDED_NOTE } from "./session";
 import type { ProblemDetails } from "./types";
+import { addTurnstileHeader, noteTurnstileProblem, resetTurnstileAfter } from "./turnstile";
 
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:5080").replace(/\/+$/, "");
 
@@ -91,6 +92,7 @@ async function request(path: string, opts: ApiOptions): Promise<Response> {
     const token = getSession()?.accessToken;
     if (token) headers.Authorization = `Bearer ${token}`;
   }
+  await addTurnstileHeader(path, headers);
   let res: Response;
   try {
     res = await fetch(`${API_URL}${path}`, {
@@ -103,6 +105,8 @@ async function request(path: string, opts: ApiOptions): Promise<Response> {
   } catch (e) {
     if (e instanceof DOMException && e.name === "AbortError") throw e;
     throw new ApiError(0);
+  } finally {
+    resetTurnstileAfter(path);
   }
 
   if (res.status === 401 && useAuth) {
@@ -111,6 +115,7 @@ async function request(path: string, opts: ApiOptions): Promise<Response> {
   }
   if (!res.ok) {
     const problem = await parse<ProblemDetails | string | undefined>(res).catch(() => undefined);
+    noteTurnstileProblem(problem);
     throw new ApiError(res.status, typeof problem === "object" && problem ? problem : {});
   }
   return res;

@@ -242,6 +242,11 @@ public class CourseOrder : TenantEntity
     public long TotalMinor { get; set; }
     public required string Currency { get; set; }
     public string? CouponCode { get; set; }
+    /// <summary>
+    /// The order holds one use of <see cref="CouponCode"/> (claimed at checkout). Given back when the payment fails or is abandoned; a
+    /// payment that lands afterwards claims it again.
+    /// </summary>
+    public bool CouponClaimed { get; set; }
     public SaleChannel Channel { get; set; }
     public OrderState Status { get; set; } = OrderState.Pending;
     /// <summary>Our reference with the provider (crs_...); unique.</summary>

@@ -144,14 +144,9 @@ public sealed class BannerService(IAppDbContext db, ITenantContext tenant, ICurr
         var ext = ListingMediaService.Sniff(head.AsSpan(0, read)) ?? throw BadRequestException.Field("file", "Upload a JPEG, PNG or WebP image.");
         var tenantId = tenant.TenantId ?? throw new ForbiddenException();
         var image = new BannerImage { SlotCode = slot.Code, FileName = Path.GetFileName(file.FileName), OriginalKey = "" };
-        image.OriginalKey = $"banners/{tenantId}/{image.Id:N}-original.{ext}";
-        using (var content = new MemoryStream(file.Length > 0 ? (int)Math.Min(file.Length, BannerRules.MaxImageBytes) : 0))
-        {
-            content.Write(head, 0, read);
-            await file.Content.CopyToAsync(content, ct);
-            content.Position = 0;
+        image.OriginalKey = ListingMediaService.OriginalKey($"banners/{tenantId}", ext);
+        using (var content = await ListingMediaService.CleanOriginalAsync(head.AsMemory(0, read), file.Content, BannerRules.MaxImageBytes, ct))
             await storage.SaveAsync(image.OriginalKey, content, ListingMediaService.ContentTypeFor(ext), ct);
-        }
         db.BannerImages.Add(image);
         await db.SaveChangesAsync(ct);
         return ToDto(image);

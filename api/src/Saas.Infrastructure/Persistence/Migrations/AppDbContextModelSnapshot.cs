@@ -539,6 +539,79 @@ namespace Saas.Infrastructure.Persistence.Migrations
                     b.ToTable("booking_businesses", (string)null);
                 });
 
+            modelBuilder.Entity("Saas.Domain.Bookings.BookingCheckout", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<long>("AmountMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("amount_minor");
+
+                    b.Property<Guid>("BookingId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("booking_id");
+
+                    b.Property<long?>("ChargedAmountMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("charged_amount_minor");
+
+                    b.Property<string>("ChargedCurrency")
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("charged_currency");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("currency");
+
+                    b.Property<DateTimeOffset?>("PaidAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("paid_at");
+
+                    b.Property<string>("Reference")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("reference");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_booking_checkouts");
+
+                    b.HasIndex("BookingId")
+                        .HasDatabaseName("ix_booking_checkouts_booking_id");
+
+                    b.HasIndex("Reference")
+                        .IsUnique()
+                        .HasDatabaseName("ix_booking_checkouts_reference");
+
+                    b.HasIndex("TenantId", "BookingId")
+                        .HasDatabaseName("ix_booking_checkouts_tenant_id_booking_id");
+
+                    b.ToTable("booking_checkouts", (string)null);
+                });
+
             modelBuilder.Entity("Saas.Domain.Bookings.BookingCustomer", b =>
                 {
                     b.Property<Guid>("Id")
@@ -5178,6 +5251,10 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("password_hash");
 
+                    b.Property<string>("PendingPasswordHash")
+                        .HasColumnType("text")
+                        .HasColumnName("pending_password_hash");
+
                     b.Property<string>("PhoneNumber")
                         .HasColumnType("text")
                         .HasColumnName("phone_number");
@@ -6289,6 +6366,40 @@ namespace Saas.Infrastructure.Persistence.Migrations
                     b.ToTable("platform_admins", (string)null);
                 });
 
+            modelBuilder.Entity("Saas.Domain.Core.PlatformBotProtectionSettings", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("enabled");
+
+                    b.Property<string>("SecretKeyProtected")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("secret_key_protected");
+
+                    b.Property<string>("SiteKey")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("site_key");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by_user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_platform_bot_protection_settings");
+
+                    b.ToTable("platform_bot_protection_settings", (string)null);
+                });
+
             modelBuilder.Entity("Saas.Domain.Core.PlatformPaymentSettings", b =>
                 {
                     b.Property<int>("Id")
@@ -7039,7 +7150,7 @@ namespace Saas.Infrastructure.Persistence.Migrations
                     b.HasIndex("CustomDomain")
                         .IsUnique()
                         .HasDatabaseName("ix_tenants_custom_domain")
-                        .HasFilter("custom_domain IS NOT NULL");
+                        .HasFilter("custom_domain IS NOT NULL AND custom_domain_status IN ('Verified', 'Live')");
 
                     b.HasIndex("DemoKey")
                         .IsUnique()
@@ -7642,6 +7753,10 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)")
                         .HasColumnName("channel");
+
+                    b.Property<bool>("CouponClaimed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("coupon_claimed");
 
                     b.Property<string>("CouponCode")
                         .HasColumnType("text")
@@ -9740,6 +9855,12 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("phone");
 
+                    b.Property<string>("PublicToken")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("public_token");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(30)
@@ -9776,6 +9897,10 @@ namespace Saas.Infrastructure.Persistence.Migrations
                     b.HasIndex("Code")
                         .IsUnique()
                         .HasDatabaseName("ix_orders_code");
+
+                    b.HasIndex("PublicToken")
+                        .IsUnique()
+                        .HasDatabaseName("ix_orders_public_token");
 
                     b.HasIndex("StoreId", "Number")
                         .IsUnique()
@@ -10639,6 +10764,56 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_payouts_status_created_at");
 
                     b.ToTable("payouts", (string)null);
+                });
+
+            modelBuilder.Entity("Saas.Domain.Payouts.PaystackTransferEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Event")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("event");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)")
+                        .HasColumnName("key");
+
+                    b.Property<string>("Reference")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("reference");
+
+                    b.Property<string>("TransferCode")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("transfer_code");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_paystack_transfer_events");
+
+                    b.HasIndex("Key")
+                        .IsUnique()
+                        .HasDatabaseName("ix_paystack_transfer_events_key");
+
+                    b.HasIndex("Reference")
+                        .HasDatabaseName("ix_paystack_transfer_events_reference");
+
+                    b.ToTable("paystack_transfer_events", (string)null);
                 });
 
             modelBuilder.Entity("Saas.Domain.Property.AgencyProfile", b =>
@@ -18116,6 +18291,23 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_booking_businesses_tenants_tenant_id");
+                });
+
+            modelBuilder.Entity("Saas.Domain.Bookings.BookingCheckout", b =>
+                {
+                    b.HasOne("Saas.Domain.Bookings.Booking", null)
+                        .WithMany()
+                        .HasForeignKey("BookingId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_booking_checkouts_bookings_booking_id");
+
+                    b.HasOne("Saas.Domain.Core.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_booking_checkouts_tenants_tenant_id");
                 });
 
             modelBuilder.Entity("Saas.Domain.Bookings.BookingCustomer", b =>

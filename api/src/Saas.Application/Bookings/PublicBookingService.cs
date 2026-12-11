@@ -18,7 +18,8 @@ public sealed class PublicBookingService(
     IMerchantPayments payments,
     ISecretProtector secrets,
     ILogger<PublicBookingService> logger,
-    DemoVisibility demo)
+    DemoVisibility demo,
+    NotificationQueue notifications)
 {
     /// <summary>
     /// Slugs of the booking pages anyone can open, for the sitemap: the business is active and takes bookings online.
@@ -142,17 +143,21 @@ public sealed class PublicBookingService(
         return new PayResultDto(await StartPaymentAsync(b, booking, email, ct));
     }
 
-    /// <summary>Called when the customer returns from Paystack; asks Paystack whether the deposit went through.</summary>
+    /// <summary>
+    /// Called when the customer returns from Paystack; asks Paystack whether the deposit went through. Only a checkout this booking
+    /// started (its exact reference is stored) is asked about.
+    /// </summary>
     public async Task<PublicBookingDto> VerifyAsync(string token, string reference, CancellationToken ct)
     {
         var (booking, b) = await ResolveBookingAsync(token, ct);
-        if (reference.StartsWith($"bk_{booking.Id:N}_", StringComparison.Ordinal) && b.PaystackSecretKeyProtected is { } key
+        var checkout = await db.BookingCheckouts.AsNoTracking().FirstOrDefaultAsync(c => c.Reference == reference && c.BookingId == booking.Id, ct);
+        if (checkout is { Status: BookingCheckoutState.Pending } && b.PaystackSecretKeyProtected is { } key
             && booking.Payments.All(p => p.ProviderRef != reference))
         {
             VerifiedCharge? charge;
             try { charge = await payments.VerifyAsync(secrets.Unprotect(key), reference, ct); }
             catch (HttpRequestException) { charge = null; } // Paystack unavailable: not confirmed yet
-            if (charge is not null) await RecordDepositAsync(booking, charge, ct);
+            if (charge is not null && charge.Reference == checkout.Reference) await ApplyChargeAsync(booking, b, checkout, charge, ct);
         }
         return await ToPublicAsync(booking, b, ct);
     }
@@ -165,11 +170,53 @@ public sealed class PublicBookingService(
         var b = await db.BookingBusinesses.FirstOrDefaultAsync(ct);
         if (b?.PaystackSecretKeyProtected is not { } key || !isValidSignature(secrets.Unprotect(key), rawBody, signature)) return false;
         if (parse(rawBody) is not { } charge) return true;
-        var parts = charge.Reference.Split('_');
-        if (parts.Length != 3 || parts[0] != "bk" || !Guid.TryParseExact(parts[1], "N", out var bookingId)) return true;
-        var booking = await core.LoadAsync(bookingId, true, ct);
-        if (booking.Payments.All(p => p.ProviderRef != charge.Reference)) await RecordDepositAsync(booking, charge, ct);
+        // Only a checkout this business started: the exact reference, stored with the amount and currency asked for.
+        var checkout = await db.BookingCheckouts.AsNoTracking().FirstOrDefaultAsync(c => c.Reference == charge.Reference, ct);
+        if (checkout is not { Status: BookingCheckoutState.Pending })
+        {
+            if (checkout is null) logger.LogWarning("Booking webhook for {Reference}: no checkout has that reference; ignored", charge.Reference);
+            return true;
+        }
+        var booking = await core.LoadAsync(checkout.BookingId, true, ct);
+        if (booking.Payments.All(p => p.ProviderRef != charge.Reference)) await ApplyChargeAsync(booking, b, checkout, charge, ct);
         return true;
+    }
+
+    /// <summary>
+    /// A successful charge for a stored checkout. The right amount and currency record the deposit (and confirm the booking); anything
+    /// else is kept on the checkout (Mismatch) for the business to refund or settle, the booking stays as it was, and the owners are told once.
+    /// </summary>
+    private async Task ApplyChargeAsync(Booking booking, BookingBusiness b, BookingCheckout checkout, VerifiedCharge charge, CancellationToken ct)
+    {
+        var now = core.Now;
+        var open = db.BookingCheckouts.Where(c => c.Id == checkout.Id && c.Status == BookingCheckoutState.Pending);
+        if (charge.AmountMinor != checkout.AmountMinor || !string.Equals(charge.Currency, checkout.Currency, StringComparison.OrdinalIgnoreCase))
+        {
+            var currency = charge.Currency.ToUpperInvariant();
+            if (await open.ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, BookingCheckoutState.Mismatch)
+                    .SetProperty(c => c.ChargedAmountMinor, charge.AmountMinor).SetProperty(c => c.ChargedCurrency, currency)
+                    .SetProperty(c => c.UpdatedAt, now), ct) == 0) return;
+            logger.LogWarning("Booking deposit {Reference}: Paystack reported {Amount} {Currency}, expected {Expected} {ExpectedCurrency}",
+                charge.Reference, charge.AmountMinor, currency, checkout.AmountMinor, checkout.Currency);
+            var paid = Money.Format(charge.AmountMinor, currency);
+            var expected = Money.Format(checkout.AmountMinor, checkout.Currency);
+            booking.History.Add(core.History(booking.Status,
+                $"Online deposit didn't match: Paystack reported {paid} instead of {expected} (reference {charge.Reference}). Not confirmed: refund or settle it."));
+            var owners = await db.Memberships.AsNoTracking().Where(m => m.Role == MemberRole.Owner && m.Status == MembershipStatus.Active)
+                .Select(m => m.User!.Email).Where(e => e != null).ToListAsync(ct);
+            if (!string.IsNullOrWhiteSpace(b.Email)) owners.Add(b.Email);
+            foreach (var email in owners.Distinct(StringComparer.OrdinalIgnoreCase))
+                notifications.Email(email!, "booking.payment_mismatch", new()
+                {
+                    ["business"] = b.Name, ["code"] = booking.Code, ["service"] = booking.ServiceName, ["paid"] = paid, ["expected"] = expected,
+                    ["reference"] = charge.Reference,
+                }, booking.TenantId);
+            await db.SaveChangesAsync(ct);
+            return;
+        }
+        await RecordDepositAsync(booking, charge, ct);
+        await open.ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, BookingCheckoutState.Succeeded)
+            .SetProperty(c => c.PaidAt, (DateTimeOffset?)now).SetProperty(c => c.UpdatedAt, now), ct);
     }
 
     /// <summary>
@@ -281,8 +328,15 @@ public sealed class PublicBookingService(
         // A demo business takes no real money (its deposits are switched off; this is the last guard before Paystack).
         if (await db.IsDemoAsync(booking.TenantId, ct)) throw new ConflictException(DemoRules.PaymentRefused, "demo_business");
         var reference = $"bk_{booking.Id:N}_{Codes.Random(8).ToLowerInvariant()}";
+        var amount = BookingCore.DepositDueMinor(booking);
+        // Kept with the amount and currency asked for: only this reference, paid in full in this currency, confirms the booking.
+        db.BookingCheckouts.Add(new BookingCheckout
+        {
+            TenantId = booking.TenantId, BookingId = booking.Id, Reference = reference, AmountMinor = amount, Currency = b.Currency.ToUpperInvariant(),
+        });
+        await db.SaveChangesAsync(ct);
         return await payments.InitializeAsync(secrets.Unprotect(b.PaystackSecretKeyProtected!), new PaymentInit(
-            email, BookingCore.DepositDueMinor(booking), b.Currency, reference, core.ManageUrl(booking.ManageToken),
+            email, amount, b.Currency, reference, core.ManageUrl(booking.ManageToken),
             new() { ["booking"] = booking.Code, ["tenantId"] = booking.TenantId.ToString() }), ct);
     }
 

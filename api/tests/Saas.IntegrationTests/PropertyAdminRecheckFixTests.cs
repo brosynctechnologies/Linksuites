@@ -130,7 +130,7 @@ public sealed class PropertyAdminRecheckFixTests(ApiFixture api)
         var academy = api.CreateClient();
         var signup = await Ok(await api.SignUpAsync(academy, "/api/auth/signup", new
         {
-            fullName = "Billing Tutor", email = $"billing-tutor-{Guid.NewGuid():N}@example.com", password = "password123", country = "NG",
+            fullName = "Billing Tutor", email = $"billing-tutor-{Guid.NewGuid():N}@example.com", password = "orchid-lantern-73", country = "NG",
             product = "courses", businessName = "Billing Academy",
         }, Ct), "course signup");
         academy.DefaultRequestHeaders.Authorization = new("Bearer", signup.GetProperty("accessToken").GetString());

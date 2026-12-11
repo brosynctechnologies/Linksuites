@@ -97,6 +97,7 @@ export const NAV: NavGroup[] = [
       { href: "/errors", label: "Errors", icon: AlertIcon, area: "errors" },
       { href: "/features", label: "Features", icon: LayersIcon, area: "features" },
       { href: "/flags", label: "Feature flags", icon: FlagIcon, area: "flags" },
+      { href: "/bot-protection", label: "Bot protection", icon: LockIcon, area: "admins" },
       { href: "/demo", label: "Demo data", icon: GridIcon, area: "admins" },
       { href: "/admins", label: "Admins", icon: KeyIcon, area: "admins" },
       { href: "/account", label: "Your account", icon: UserIcon, area: "account" },

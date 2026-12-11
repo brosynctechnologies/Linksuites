@@ -47,14 +47,19 @@ public sealed class PayoutAccountDtoValidator : AbstractValidator<PayoutAccountD
 /// <summary>The current business's side of the shared ledger: balances, payout requests and history.</summary>
 public sealed class PayoutService(IAppDbContext db, ITenantContext tenant, ICurrentUser user, TimeProvider clock)
 {
+    /// <summary>The advisory lock that serialises every check-then-hold of one business's available balance (requests and sends).</summary>
+    public static long LockKey(Guid tenantId) => BitConverter.ToInt64(tenantId.ToByteArray(), 8) ^ 0x0FA4_0D7;
+
     /// <param name="at">The moment to balance at (now by default).</param>
-    public async Task<LedgerRules.Ledger> LedgerAsync(CancellationToken ct, DateTimeOffset? at = null)
+    /// <param name="excluding">A payout left out of the balance (to ask whether everything else still leaves room for it).</param>
+    public async Task<LedgerRules.Ledger> LedgerAsync(CancellationToken ct, DateTimeOffset? at = null, Guid? excluding = null)
     {
         _ = tenant.TenantId ?? throw new ForbiddenException();
         var earnings = await db.Earnings.AsNoTracking()
             .Select(e => new LedgerRules.LedgerEntry(e.Id, e.NetMinor, e.AvailableAt, e.Reversed, e.CreatedAt, e.SettledByProvider)).ToListAsync(ct);
         var payouts = await db.Payouts.AsNoTracking()
             .Where(p => p.Status == PayoutStatus.Requested || p.Status == PayoutStatus.Processing || p.Status == PayoutStatus.Paid)
+            .Where(p => excluding == null || p.Id != excluding)
             .Select(p => new { p.AmountMinor, p.Status }).ToListAsync(ct);
         return LedgerRules.Balance(earnings, payouts.Sum(p => p.AmountMinor), payouts.Where(p => p.Status == PayoutStatus.Paid).Sum(p => p.AmountMinor),
             at ?? clock.GetUtcNow());
@@ -64,14 +69,20 @@ public sealed class PayoutService(IAppDbContext db, ITenantContext tenant, ICurr
         (await db.Payouts.AsNoTracking().OrderByDescending(p => p.CreatedAt).ToListAsync(ct))
             .Select(p => ToDto(p)).Select(d => user.IsSupportView ? d with { AccountNumber = AccountMask.Last4(d.AccountNumber) } : d).ToList();
 
-    /// <summary>Requests a payout of available money to <paramref name="account"/> (the business's saved bank account).</summary>
+    /// <summary>
+    /// Requests a payout of available money to <paramref name="account"/> (the business's saved bank account). The balance check and the
+    /// insert run under the business's payout lock, so requests sent together can't each pass the check and overdraw the balance.
+    /// </summary>
     public async Task<PayoutDto> RequestAsync(long amountMinor, PayoutAccount? account, string currency, CancellationToken ct)
     {
+        var tenantId = tenant.TenantId ?? throw new ForbiddenException();
         // A demo business's earnings are records only: it never asks for a payout.
-        if (await db.IsDemoAsync(tenant.TenantId ?? throw new ForbiddenException(), ct)) throw new ConflictException(DemoRules.PaymentRefused, "demo_business");
+        if (await db.IsDemoAsync(tenantId, ct)) throw new ConflictException(DemoRules.PaymentRefused, "demo_business");
         if (account is null) throw new ConflictException("Add the bank account to pay out to first.");
         if (amountMinor < LedgerRules.MinimumPayoutMinor)
             throw BadRequestException.Field("amountMinor", $"The minimum payout is {Money.Format(LedgerRules.MinimumPayoutMinor, currency)}.");
+        await using var tx = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
+        await db.LockAsync(LockKey(tenantId), ct);
         var ledger = await LedgerAsync(ct);
         if (amountMinor > ledger.AvailableMinor)
             throw BadRequestException.Field("amountMinor", $"You can request up to {Money.Format(ledger.AvailableMinor, currency)}.");
@@ -86,6 +97,7 @@ public sealed class PayoutService(IAppDbContext db, ITenantContext tenant, ICurr
         };
         db.Payouts.Add(payout);
         await db.SaveChangesAsync(ct);
+        if (tx is not null) await tx.CommitAsync(ct);
         return ToDto(payout);
     }
 
@@ -275,8 +287,6 @@ public sealed class PayoutAdminService(IAppDbContext db, ITenantContext tenant, 
         var (payout, business) = await LoadAsync(id, ct);
         if (payout.Status == PayoutStatus.Processing) throw new ConflictException("Paystack is already sending this payout.");
         if (payout.Status is not (PayoutStatus.Requested or PayoutStatus.Failed)) throw new ConflictException("This payout was already handled.");
-        if (payout.Status == PayoutStatus.Failed && payout.AmountMinor > (await ledger.LedgerAsync(ct)).AvailableMinor)
-            throw new ConflictException("The business's available balance no longer covers this payout (it was probably requested again). Reject it instead.");
 
         var recipient = await RecipientAsync(payout, business, ct);
         var (expected, attempts) = (payout.Status, payout.TransferAttempts);
@@ -284,12 +294,25 @@ public sealed class PayoutAdminService(IAppDbContext db, ITenantContext tenant, 
         var reference = attempt == 1 ? $"po_{payout.Id:N}" : $"po_{payout.Id:N}_{attempt}";
         var now = clock.GetUtcNow();
         var approver = user.UserId;
-        var claimed = await db.Payouts.Where(p => p.Id == id && p.Status == expected && p.TransferAttempts == attempts)
-            .ExecuteUpdateAsync(s => s.SetProperty(p => p.Status, PayoutStatus.Processing).SetProperty(p => p.TransferAttempts, attempt)
-                .SetProperty(p => p.TransferReference, reference).SetProperty(p => p.TransferSentAt, now).SetProperty(p => p.ApprovedBy, approver)
-                .SetProperty(p => p.TransferStatus, (string?)null).SetProperty(p => p.TransferCode, (string?)null)
-                .SetProperty(p => p.FailureReason, (string?)null).SetProperty(p => p.UpdatedAt, now), ct);
-        if (claimed == 0) throw new ConflictException("Paystack is already sending this payout.");
+        // The balance is checked again right before the money leaves, for a requested payout as much as a failed one: a refund since the
+        // request (or the money requested again after a failure) can leave it uncovered. Under the business's payout lock, so a request
+        // arriving meanwhile can't take the same money.
+        await using (var tx = await db.Database.BeginTransactionAsync(ct))
+        {
+            await db.LockAsync(PayoutService.LockKey(payout.TenantId), ct);
+            if (payout.AmountMinor > (await ledger.LedgerAsync(ct, excluding: payout.Id)).AvailableMinor)
+                throw new ConflictException(payout.Status == PayoutStatus.Failed
+                    ? "The business's available balance no longer covers this payout (it was probably requested again). Reject it instead."
+                    : "The business's available balance no longer covers this payout (a sale was probably refunded since it was requested). Reject it instead.",
+                    "payout_not_covered");
+            var claimed = await db.Payouts.Where(p => p.Id == id && p.Status == expected && p.TransferAttempts == attempts)
+                .ExecuteUpdateAsync(s => s.SetProperty(p => p.Status, PayoutStatus.Processing).SetProperty(p => p.TransferAttempts, attempt)
+                    .SetProperty(p => p.TransferReference, reference).SetProperty(p => p.TransferSentAt, now).SetProperty(p => p.ApprovedBy, approver)
+                    .SetProperty(p => p.TransferStatus, (string?)null).SetProperty(p => p.TransferCode, (string?)null)
+                    .SetProperty(p => p.FailureReason, (string?)null).SetProperty(p => p.UpdatedAt, now), ct);
+            if (claimed == 0) throw new ConflictException("Paystack is already sending this payout.");
+            await tx.CommitAsync(ct);
+        }
         logger.LogInformation("Payout {PayoutId}: sending transfer {Reference} (attempt {Attempt})", id, reference, attempt);
 
         var outcome = await provider.TransferAsync(payout.AmountMinor, recipient, reference, Narration(business), business.Currency, CancellationToken.None);
@@ -304,8 +327,16 @@ public sealed class PayoutAdminService(IAppDbContext db, ITenantContext tenant, 
     /// </summary>
     public async Task ApplyTransferEventAsync(TransferEvent e, CancellationToken ct)
     {
+        // An event already applied (Paystack retrying, or a signed body replayed) is ignored.
+        var key = $"{e.Event}|{e.Reference}|{e.TransferCode}";
+        if (key.Length > 250) key = key[..250];
+        if (await db.PaystackTransferEvents.AnyAsync(x => x.Key == key, ct))
+        {
+            logger.LogInformation("Paystack {Event} for {Reference}: already applied; ignored", e.Event, e.Reference);
+            return;
+        }
         var payout = await db.Payouts.IgnoreQueryFilters().AsNoTracking().Where(p => p.TransferReference == e.Reference)
-            .Select(p => new { p.Id, p.AmountMinor }).FirstOrDefaultAsync(ct);
+            .Select(p => new { p.Id, p.AmountMinor, p.Status }).FirstOrDefaultAsync(ct);
         if (payout is null)
         {
             logger.LogInformation("Paystack {Event} for {Reference}: no payout has that transfer reference", e.Event, e.Reference);
@@ -325,7 +356,32 @@ public sealed class PayoutAdminService(IAppDbContext db, ITenantContext tenant, 
             logger.LogWarning("Paystack {Event} for {Reference}: amount {Amount}, expected {Expected}; ignored", e.Event, e.Reference, e.AmountMinor, payout.AmountMinor);
             return;
         }
-        await ApplyAsync(payout.Id, e.Reference, new TransferOutcome(TransferStatuses.StateOf(e.Status), e.Status, e.TransferCode, null), ct);
+        var outcome = new TransferOutcome(TransferStatuses.StateOf(e.Status), e.Status, e.TransferCode, null);
+        // A webhook alone only moves a transfer in flight (Processing), or reverses a paid one. A success for a payout already failed or
+        // rejected is believed only when Paystack's own verify says the transfer succeeded: a replayed signed body can't pay it.
+        if (outcome.State == TransferState.Success && payout.Status != PayoutStatus.Processing)
+        {
+            var check = await provider.VerifyTransferAsync(e.Reference, ct);
+            if (check.State != TransferState.Success)
+            {
+                logger.LogWarning("Paystack transfer.success for {Reference} (payout {PayoutId}, {Status}) not confirmed by verify ({State}); ignored",
+                    e.Reference, payout.Id, payout.Status, check.State);
+                return;
+            }
+            outcome = check;
+        }
+        await ApplyAsync(payout.Id, e.Reference, outcome, ct);
+        var applied = new PaystackTransferEvent { Key = key, Event = e.Event, Reference = e.Reference, TransferCode = e.TransferCode };
+        db.PaystackTransferEvents.Add(applied);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException)
+        {
+            // The same event, delivered twice at once, was recorded by the other delivery (the key is unique).
+            db.ChangeTracker.Clear();
+        }
     }
 
     /// <summary>

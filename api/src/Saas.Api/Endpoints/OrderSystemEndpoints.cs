@@ -130,14 +130,18 @@ public static class OrderSystemEndpoints
         pub.MapPost("/stores/{slug}/quote", (string slug, QuoteRequest r, StorefrontService s, CancellationToken ct) =>
             s.QuoteAsync(slug, r, ct)).Validate<QuoteRequest>();
         pub.MapPost("/stores/{slug}/orders", (string slug, PlaceOrderRequest r, StorefrontService s, CancellationToken ct) =>
-            s.PlaceOrderAsync(slug, r, ct)).Validate<PlaceOrderRequest>().RequireRateLimiting(RateLimits.PublicWrite);
-        pub.MapGet("/orders/{code}", (string code, StorefrontService s, CancellationToken ct) => s.GetOrderAsync(code, ct));
-        pub.MapPost("/orders/{code}/pay", (string code, OrderPayRequest r, OrderPaymentService s, CancellationToken ct) => s.StartAsync(code, r, ct))
+            s.PlaceOrderAsync(slug, r, ct)).Validate<PlaceOrderRequest>().RequireRateLimiting(RateLimits.PublicWrite)
+            .RequireTurnstile(TurnstileMode.ExceptOwnCustomDomain);
+        // Security pass: the public order routes take the order's unguessable link token (a short code answers 404), and the page itself is
+        // limited per IP (RateLimits.PublicOrder).
+        pub.MapGet("/orders/{token}", (string token, StorefrontService s, CancellationToken ct) => s.GetOrderAsync(token, ct))
+            .RequireRateLimiting(RateLimits.PublicOrder);
+        pub.MapPost("/orders/{token}/pay", (string token, OrderPayRequest r, OrderPaymentService s, CancellationToken ct) => s.StartAsync(token, r, ct))
             .Validate<OrderPayRequest>().RequireRateLimiting(RateLimits.PublicWrite);
-        pub.MapPost("/orders/{code}/verify", async (string code, OrderReferenceRequest r, OrderPaymentService payments, StorefrontService s, CancellationToken ct) =>
+        pub.MapPost("/orders/{token}/verify", async (string token, OrderReferenceRequest r, OrderPaymentService payments, StorefrontService s, CancellationToken ct) =>
         {
-            await payments.VerifyPublicAsync(code, r.Reference, ct);
-            return await s.GetOrderAsync(code, ct);
+            await payments.VerifyPublicAsync(token, r.Reference, ct);
+            return await s.GetOrderAsync(token, ct);
         }).RequireRateLimiting(RateLimits.PublicWrite);
 
         // Each store points its own Paystack webhook here; it is signed with that store's key.

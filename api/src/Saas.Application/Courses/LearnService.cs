@@ -20,7 +20,7 @@ public sealed class LearnService(IAppDbContext db, CourseCore core, SalesGateway
     public async Task<CourseQuoteDto> QuoteAsync(QuoteCourseRequest r, CancellationToken ct)
     {
         var course = await PublishedCourseAsync(r.CourseId, ct);
-        var (discount, message) = await CouponAsync(course, r.CouponCode, ct);
+        var (discount, message, _) = await CouponAsync(course, r.CouponCode, ct);
         return new CourseQuoteDto(course.PriceMinor, discount, course.PriceMinor - discount, message);
     }
 
@@ -31,15 +31,18 @@ public sealed class LearnService(IAppDbContext db, CourseCore core, SalesGateway
         if (await db.Enrollments.AnyAsync(e => e.CourseId == course.Id && e.UserId == userId && !e.Revoked, ct))
             return new CheckoutResultDto(true, null, null, course.PriceMinor, 0, 0);
 
-        var (discount, message) = await CouponAsync(course, r.CouponCode, ct);
+        var (discount, message, coupon) = await CouponAsync(course, r.CouponCode, ct);
         if (!string.IsNullOrWhiteSpace(r.CouponCode) && message is not null) throw BadRequestException.Field("couponCode", message);
         var total = course.IsFree ? 0 : course.PriceMinor - discount;
 
         if (total == 0)
         {
+            // A 100% coupon: its use is claimed in the same transaction as the enrolment, so a used-up coupon enrols nobody.
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            if (!course.IsFree && coupon is not null && !await core.ClaimCouponAsync(coupon.Id, ct)) throw UsedUp();
             await core.EnrollAsync(course, userId, course.IsFree ? EnrollmentSource.Free : EnrollmentSource.Coupon, null, ct);
-            if (!course.IsFree) await UseCouponAsync(r.CouponCode!, ct);
             await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
             return new CheckoutResultDto(true, null, null, course.PriceMinor, discount, 0);
         }
 
@@ -49,24 +52,40 @@ public sealed class LearnService(IAppDbContext db, CourseCore core, SalesGateway
         var gateway = await gateways.ForCheckoutAsync(ct);
         // A sale only counts as a marketplace sale if the course is actually in the marketplace.
         var channel = r.Channel == SaleChannel.Academy || course.MarketplaceStatus != MarketplaceStatus.Approved ? SaleChannel.Academy : SaleChannel.Marketplace;
+        var couponed = discount > 0 && coupon is not null;
         var order = new CourseOrder
         {
             UserId = userId, CourseId = course.Id, PriceMinor = course.PriceMinor, DiscountMinor = discount, TotalMinor = total,
-            Currency = course.Currency, CouponCode = discount > 0 ? r.CouponCode!.Trim().ToUpperInvariant() : null, Channel = channel, Reference = "",
+            Currency = course.Currency, CouponCode = couponed ? coupon!.Code : null, CouponClaimed = couponed, Channel = channel, Reference = "",
             Provider = gateway.Name,
         };
         order.Reference = $"crs_{order.Id:N}";
-        db.CourseOrders.Add(order);
-        await db.SaveChangesAsync(ct);
+        // The checkout holds the coupon's use while the learner pays (given back if the payment fails or is abandoned).
+        await using (var tx = await db.Database.BeginTransactionAsync(ct))
+        {
+            if (couponed && !await core.ClaimCouponAsync(coupon!.Id, ct)) throw UsedUp();
+            db.CourseOrders.Add(order);
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        }
 
-        var email = await db.Users.Where(u => u.Id == userId).Select(u => u.Email).FirstAsync(ct);
-        // A tutor with direct settlement: Paystack splits the payment, keeping the platform fee this sale would earn.
-        var (_, fee, _) = CourseRules.Split(total, channel, await core.PlanLimitForTenantAsync(LimitKeys.AcademyFeePercent, ct));
-        var split = await splits.ForCheckoutAsync(gateway.Name, course.TenantId, order.Reference, total, fee, ct);
-        var url = await gateway.InitializeAsync(new PaymentInit(email!, total, course.Currency, order.Reference,
-            SalesGateways.ReturnUrl(gateway, $"{urls.Web(Products.Courses)}/checkout/{order.Id}", order.Reference),
-            new() { ["course"] = course.Title, ["tenantId"] = course.TenantId.ToString(), ["productName"] = course.Title, ["productDescription"] = "LearnLink course" }, split), ct);
-        return new CheckoutResultDto(false, url, order.Id, course.PriceMinor, discount, total);
+        try
+        {
+            var email = await db.Users.Where(u => u.Id == userId).Select(u => u.Email).FirstAsync(ct);
+            // A tutor with direct settlement: Paystack splits the payment, keeping the platform fee this sale would earn.
+            var (_, fee, _) = CourseRules.Split(total, channel, await core.PlanLimitForTenantAsync(LimitKeys.AcademyFeePercent, ct));
+            var split = await splits.ForCheckoutAsync(gateway.Name, course.TenantId, order.Reference, total, fee, ct);
+            var url = await gateway.InitializeAsync(new PaymentInit(email!, total, course.Currency, order.Reference,
+                SalesGateways.ReturnUrl(gateway, $"{urls.Web(Products.Courses)}/checkout/{order.Id}", order.Reference),
+                new() { ["course"] = course.Title, ["tenantId"] = course.TenantId.ToString(), ["productName"] = course.Title, ["productDescription"] = "LearnLink course" }, split), ct);
+            return new CheckoutResultDto(false, url, order.Id, course.PriceMinor, discount, total);
+        }
+        catch when (couponed)
+        {
+            // The checkout never started: give the use back at once rather than after the hold.
+            await core.ReleaseCouponAsync(order.Id, CancellationToken.None);
+            throw;
+        }
     }
 
     public async Task<VerifyOrderResult> VerifyAsync(Guid orderId, VerifyOrderRequest r, CancellationToken ct)
@@ -136,8 +155,8 @@ public sealed class LearnService(IAppDbContext db, CourseCore core, SalesGateway
         var lesson = await LessonAcrossTenantsAsync(lessonId, ct);
         var (_, enrollment) = await EnrolledAsync(lesson.CourseId, ct);
         var video = await db.Videos.AsNoTracking().FirstOrDefaultAsync(v => v.LessonId == lesson.Id, ct);
-        var resources = await db.LessonResources.AsNoTracking().Where(r => r.LessonId == lesson.Id).OrderBy(r => r.CreatedAt)
-            .Select(r => new PlaybackResourceDto(r.Title, r.Url, r.SizeBytes)).ToListAsync(ct);
+        var resources = (await db.LessonResources.AsNoTracking().Where(r => r.LessonId == lesson.Id).OrderBy(r => r.CreatedAt).ToListAsync(ct))
+            .Select(r => new PlaybackResourceDto(r.Title, core.ResourceUrl(r, enrollment.UserId), r.SizeBytes)).ToList();
         var progress = await db.LessonProgress.AsNoTracking().FirstOrDefaultAsync(p => p.EnrollmentId == enrollment.Id && p.LessonId == lesson.Id, ct);
         var order = await db.Lessons.AsNoTracking().Where(l => l.CourseId == lesson.CourseId)
             .Join(db.CourseSections, l => l.SectionId, s => s.Id, (l, s) => new { l.Id, SectionPos = s.Position, l.Position })
@@ -344,19 +363,16 @@ public sealed class LearnService(IAppDbContext db, CourseCore core, SalesGateway
         return course;
     }
 
-    private async Task<(long Discount, string? Message)> CouponAsync(Course course, string? code, CancellationToken ct)
+    private async Task<(long Discount, string? Message, CourseCoupon? Coupon)> CouponAsync(Course course, string? code, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(code) || course.IsFree) return (0, null);
+        if (string.IsNullOrWhiteSpace(code) || course.IsFree) return (0, null, null);
         var normalized = code.Trim().ToUpperInvariant();
         var coupon = await db.CourseCoupons.AsNoTracking().FirstOrDefaultAsync(c => c.Code == normalized, ct);
-        return CourseRules.ApplyCoupon(coupon, course.Id, course.PriceMinor, core.Now);
+        var (discount, message) = CourseRules.ApplyCoupon(coupon, course.Id, course.PriceMinor, core.Now);
+        return (discount, message, coupon);
     }
 
-    private async Task UseCouponAsync(string code, CancellationToken ct)
-    {
-        var normalized = code.Trim().ToUpperInvariant();
-        await db.CourseCoupons.Where(c => c.Code == normalized).ExecuteUpdateAsync(s => s.SetProperty(c => c.Uses, c => c.Uses + 1), ct);
-    }
+    private static BadRequestException UsedUp() => BadRequestException.Field("couponCode", "That coupon has been used up.");
 
     private async Task<Lesson> LessonAcrossTenantsAsync(Guid lessonId, CancellationToken ct)
     {

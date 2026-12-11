@@ -16,20 +16,40 @@ This document is for any Cursor session that continues the LinkSuite deploy. Rea
 | Code on VPS | `/opt/linksuite` (clone of `Linksuites`, pulled with deploy key alias `github-linksuite`) |
 | Compose | `docker compose -f docker-compose.vps.yml` (project name `linksuite`), run from `/opt/linksuite` |
 | Secrets | `/opt/linksuite/.env` (root, mode 600). Template: `deploy/.env.vps.example`. Postgres password + JWT key were generated on the server; never copy them into git or chat |
-| Platform admin email | `brosynctechnologies@gmail.com` (`PLATFORM_ADMIN_EMAIL` in `.env`; overrides the `guysky19@gmail.com` default in `appsettings.json`) |
+| Platform admin email | `brosynctechnologies@gmail.com` (`PLATFORM_ADMIN_EMAIL` in `.env`; `appsettings.json` ships with no admin email, and empty means no bootstrap admin) |
 | Platform admins granted | `guysky19@gmail.com` (Ayinde Micheal, owner) = **SuperAdmin**, granted 2 Nov 2026 via `docker compose -f docker-compose.vps.yml exec -T api dotnet Saas.Api.dll admin grant <email> <role>` (audited) |
-| Reading emails before Brevo | `docker compose -f docker-compose.vps.yml logs api --since 1h \| grep -A10 'EMAIL to <address>'` (codes and reset links are logged; reset links expire in 10 min) |
+| Emails in the log | No longer: since the security pass the API refuses to start in Production without SMTP or Brevo (and with `SMS_ENABLED=true` on any provider but Termii), and email and SMS bodies are only written to the log in Development. Delivery status stays in table `notifications` |
 | nginx | `/etc/nginx/sites-available/linksuite` (certbot-edited copy of `deploy/nginx/linksuite.conf`) + `/etc/nginx/sites-available/00-catch-all` (unknown hosts → 444; self-signed cert in `/etc/nginx/ssl/`) |
 | Certificate | Let's Encrypt cert name `linksuite`, all 10 hosts, auto-renew via `certbot.timer` (expires 2027-01-31 before renewal) |
 | Health Tutor nginx backup | `/root/smartplay.nginx.bak-<timestamp>` taken before LinkSuite sites were added |
 | DB | PostGIS container `linksuite-db-1`, volume `linksuite_pgdata`, `127.0.0.1:55432`, db `saas`, user `postgres` |
 | Uploads | Volume `linksuite_uploads` → `/app/uploads` in API (`Storage:Provider=Local` until R2 keys exist) |
 | Migrations | Run automatically on API start (`Database__MigrateOnStartup=true`); seeder only upserts plans (idempotent) |
-| Data protection keys | Stored in Postgres table `data_protection_keys` (survive rebuilds). Startup warning "No XML encryptor configured" is expected |
+| Data protection keys | Stored in Postgres table `data_protection_keys` (survive rebuilds). Until the certificate below is set up they are stored unencrypted, and the API logs a warning at startup; see "Data Protection certificate" |
 | Resource caps | API 2 CPU / 3 GB, DB 1 CPU / 2 GB, each web app 0.5 CPU / 512 MB |
 | Database backups | `deploy/backup-db.sh` from root's crontab at 01:30 UTC (`30 1 * * * /opt/linksuite/deploy/backup-db.sh >> /root/linksuite-backups/backup.log 2>&1`): gzipped `pg_dump` in `/root/linksuite-backups/saas-*-nightly.sql.gz`, checked complete, 14 days kept. Dumps taken by hand before a deploy (`saas-<stamp>-before-<what>.sql.gz`) are never deleted by it. They sit on the same disk: copy them off the server (R2 or a laptop) once R2 exists |
 | Errors | Admin console → Errors (Support, super admin): API crashes and web app crash pages, one row per kind with a count. A new API error emails super and support admins once (at most 10 an hour) |
 | Legal pages | `https://linksuite.brosync.ng/privacy` and `/terms` (hub), linked from every footer and signup form. Their contact line uses `CONTACT_EMAIL` when set, else "reply to any email from LinkSuite" |
+
+### Security pass `sec-auth` (not yet deployed)
+
+- Migrations `SecAuthPendingPassword` (column `users.pending_password_hash`) and `SecOrderPublicToken` (column
+  `orders.public_token`, backfilled with a random token for every existing order, unique index) apply on API start.
+- **Order links change.** Public order pages are now `/o/<32-character token>`; the 6-character code still shows on the page and in
+  the seller's screens but `/o/<code>` and `GET /api/public/orders/<code>` answer 404. Links already sent in WhatsApp messages before
+  the deploy stop working (customers can ask the seller); new orders get token links.
+- **`INTERNAL_RENDER_KEY`** (new secret, recommended): set it once with
+  `ssh -t healthtutor-vps bash /opt/linksuite/deploy/set-secret.sh INTERNAL_RENDER_KEY` (e.g. `openssl rand -base64 48 | tr -d '\n/+='`).
+  Compose passes it to the API as `InternalRender__Key` and to every web app as `INTERNAL_RENDER_KEY` (server-side only, never
+  `NEXT_PUBLIC_`). The sites' own server renders send it in `X-Internal-Render`, which exempts them from the new per-IP limit on
+  anonymous public reads (`/api/public/*`, `/api/listings*`, `/api/catalog*`, `.../availability`, school pages; 120 a minute per IP,
+  `RateLimits__PublicReadsPerMinute`). Without it every visitor of a site shares the site container's IP bucket, so busy store or
+  school pages would start answering 429. Then rebuild/restart everything: `docker compose -f docker-compose.vps.yml up -d --build`.
+- The public order page has its own per-IP limit (`RateLimits__PublicOrdersPerMinute`, default 30; render secret exempt too).
+- `X-Forwarded-For` is now believed only from loopback and `172.16.0.0/12` (Docker bridge networks). nginx on the host reaches the API
+  through `127.0.0.1:5080`, so client IPs keep working; if a proxy ever sits elsewhere, add its network in `Program.ForwardedProxyNetworks`.
+- `SMS_DAILY_CAP` (compose `Sms__DailyCap`, default 2000): platform-paid texts (sign-in and phone-check codes) stop for the day past it,
+  with a warning in the API log; those texts now go only to Nigerian (+234) numbers.
 
 ### Web Push / installable apps (Wave 4, not yet deployed)
 
@@ -110,6 +130,68 @@ This document is for any Cursor session that continues the LinkSuite deploy. Rea
   as the doctor from Appointments ("Join video") and as the patient from the portal; both should land in the same call.
 - Outbound: HTTPS to `api.daily.co` from the API; browsers reach the `*.daily.co` call (daily-js is bundled into care-web, pinned in package-lock; no CDN).
 
+### Bot protection: Cloudflare Turnstile (not yet deployed)
+
+- Migration `BotProtectionSettings` applies on API start (table `platform_bot_protection_settings`, one row once saved). Nothing
+  changes until a super admin switches it on; no `.env` value and no compose change (the secret lives only in the database, encrypted
+  with the data-protection keys).
+- Create the widget: Cloudflare dashboard → **Turnstile** → **Add widget** → name "LinkSuite" → hostname `linksuite.brosync.ng`
+  (covers every product subdomain) → widget mode **Managed** → Create. Copy the **Site Key** and the **Secret Key**.
+- Admin console → **Bot protection** (super admin) → paste both keys → switch on → Save. The web apps pick it up within 5 minutes
+  (`GET /api/public/bot-protection` is cached that long by browsers).
+- Protected: business and customer sign-up, email code requests, forgot-password, logins after one failed attempt, bookings and booking
+  reviews, OrderLink orders (not from a store's own custom domain), property enquiries and reports, SchoolLink demo requests
+  (full list in PLATFORM_API.md, "Bot protection").
+- Outbound: HTTPS to `challenges.cloudflare.com` (API, 3-second timeout) and the browsers load `https://challenges.cloudflare.com/turnstile/v0/api.js`.
+  If Cloudflare can't be reached the API lets the request through and logs `Turnstile siteverify could not be reached`
+  (`docker compose -f docker-compose.vps.yml logs api | grep Turnstile`).
+- Check: sign up on a product app in a private window (the widget is invisible unless Cloudflare wants a click); then
+  `curl -s -o /dev/null -w '%{http_code}\n' -X POST https://api.linksuite.brosync.ng/api/auth/otp/request -H 'Content-Type: application/json' -d '{"email":"x@example.com"}'`
+  answers 400 (no token). To switch it off again: Bot protection → off → Save.
+
+### Least-privilege database user (not yet deployed)
+
+Until now the API connects as `postgres` (superuser). After this deploy it serves requests as `linksuite_app` (rows only: no
+CREATE/ALTER/DROP/TRUNCATE, not superuser, no BYPASSRLS) once `DB_APP_PASSWORD` is in `.env`; migrations and the startup seeding run
+over `ConnectionStrings__Migrations` (postgres), which the compose file sets from `POSTGRES_PASSWORD`. Without `DB_APP_PASSWORD` the API
+keeps connecting as postgres and logs a warning at startup ("The API connects to the database as 'postgres' because DB_APP_PASSWORD is not
+set"), so deploying the code before the server step breaks nothing.
+
+Server steps (once, after the code is deployed), from `/opt/linksuite`:
+
+```bash
+cd /opt/linksuite
+# 1. Back up first.
+bash deploy/backup-db.sh
+# 2. Generate the password (44 characters, no ';' or quotes) and create the role with it. Order matters: the role must exist before
+#    the API is told to use it.
+DB_APP_PASSWORD="$(openssl rand -base64 33)"
+docker compose -f docker-compose.vps.yml exec -T db \
+  psql -U postgres -d saas -v ON_ERROR_STOP=1 -v app_password="$DB_APP_PASSWORD" -f - < deploy/db-least-privilege.sql
+# 3. Store it in .env through set-secret.sh (it reads stdin when piped) and restart the API with it.
+printf '%s\n' "$DB_APP_PASSWORD" | bash deploy/set-secret.sh DB_APP_PASSWORD
+unset DB_APP_PASSWORD
+# 4. (Only needed if the compose file on the server predates this change) ConnectionStrings__Migrations must point at postgres:
+grep -n 'ConnectionStrings__Migrations' docker-compose.vps.yml
+```
+
+Verify:
+
+```bash
+docker compose -f docker-compose.vps.yml logs api --since 5m | grep -iE "DB_APP_PASSWORD|error|fail" || echo "no warnings"
+docker compose -f docker-compose.vps.yml exec -T db psql -U postgres -d saas -c \
+  "SELECT usename, count(*) FROM pg_stat_activity WHERE datname = 'saas' GROUP BY usename;"   # linksuite_app holds the API's connections
+docker compose -f docker-compose.vps.yml exec -T db psql -U postgres -d saas -c \
+  "SELECT rolsuper, rolbypassrls, rolcreatedb, rolcreaterole FROM pg_roles WHERE rolname = 'linksuite_app';"   # all f
+curl -s https://api.linksuite.brosync.ng/health   # Healthy
+```
+
+Then sign in on one app and save something. Re-running the SQL is safe (it also resets the password: run step 2 and 3 together to
+rotate it). Tables added by later migrations get the same grants automatically (`ALTER DEFAULT PRIVILEGES FOR ROLE postgres`).
+Roll back: `sed -i '/^DB_APP_PASSWORD=/d' .env && docker compose -f docker-compose.vps.yml up -d api` (back to postgres).
+The break-glass and demo commands (`dotnet Saas.Api.dll admin ...`, `demo ...`) run inside the api container and use the same limited
+role; they only change rows. `deploy/backup-db.sh` keeps using postgres.
+
 ### Verified at go-live (2 Nov 2026)
 
 - 11 containers up; all 10 `https://…linksuite.brosync.ng/` return 200 (API root 302 → `/docs`); `https://api.linksuite.brosync.ng/health` = Healthy; HTTP → HTTPS 301.
@@ -146,6 +228,64 @@ From a Windows laptop, PowerShell mangles nested quotes in `ssh host "…"`. Pip
 | Optional: basic auth / IP allow-list on `admin.linksuite.brosync.ng` | Admin login page is public (protected by app login only) |
 
 To add a secret: edit `/opt/linksuite/.env`, then `cd /opt/linksuite && docker compose -f docker-compose.vps.yml up -d api`.
+
+### Data Protection certificate (security pass) — one-time setup
+
+The API encrypts businesses' Paystack keys and CareLink clinical text with ASP.NET Data Protection keys stored in `data_protection_keys`.
+Until a certificate is configured those keys sit in the table unencrypted, so a database dump alone can decrypt the data. With
+`DATA_PROTECTION_CERT_PATH` set, every key is written encrypted with the certificate; `security rotate-data-keys` then moves the existing
+data onto such a key and deletes the old plain ones. Keep a copy of the PFX and its password off the server (password manager): without
+it, the encrypted columns can't be read after a restore.
+
+```bash
+# 1. Make the certificate (10 years) on the VPS, readable only by the API container's user (uid 1654).
+sudo mkdir -p /opt/linksuite/secrets && cd /opt/linksuite/secrets
+PASS=$(openssl rand -base64 32)
+openssl req -x509 -newkey rsa:3072 -sha256 -days 3650 -nodes -subj "/CN=linksuite-data-protection" \
+  -keyout dp.key -out dp.crt
+openssl pkcs12 -export -inkey dp.key -in dp.crt -out dataprotection.pfx -passout "pass:$PASS"
+shred -u dp.key && rm dp.crt
+sudo chown 1654:1654 dataprotection.pfx && sudo chmod 400 dataprotection.pfx
+sudo chmod 700 /opt/linksuite/secrets && sudo chown 1654:1654 /opt/linksuite/secrets
+echo "$PASS"   # store it in the password manager, then:
+
+# 2. The password first (set-secret.sh prompts without echo and restarts the API; with no path set yet nothing changes), then the path
+#    (the path's value isn't secret, so the same script is fine; this restart starts writing new keys encrypted).
+bash /opt/linksuite/deploy/set-secret.sh DATA_PROTECTION_CERT_PASSWORD
+bash /opt/linksuite/deploy/set-secret.sh DATA_PROTECTION_CERT_PATH     # value: /run/linksuite-secrets/dataprotection.pfx
+docker compose -f /opt/linksuite/docker-compose.vps.yml logs api --since 2m | grep -i -E "certificate|error" || true
+cd /opt/linksuite
+
+# 3. Back up the database first, then stop the API so no running instance keeps writing with a key about to be deleted.
+bash deploy/backup-db.sh
+docker compose -f docker-compose.vps.yml stop api
+docker compose -f docker-compose.vps.yml run --rm --no-deps api security rotate-data-keys --dry-run
+docker compose -f docker-compose.vps.yml run --rm --no-deps api security rotate-data-keys
+docker compose -f docker-compose.vps.yml up -d api
+```
+
+`--dry-run` lists how many values in which columns would be re-encrypted. The real run creates a certificate-protected key, re-encrypts
+them in one transaction, and deletes the unencrypted keys; it stops without changing anything if a value can't be decrypted. Running it
+again prints "Nothing to do". Side effect: links signed with an old key (an email-confirmation or password-reset link sent before the run)
+stop working; ask for a new one. When the certificate is renewed, put the old PFX in `DataProtection__PreviousCertificatePaths__0` (same
+password) so keys written under it stay readable.
+
+### Private course media and photo originals (security pass) — one-time move
+
+New uploads already go to private storage: course videos (the upload and its HLS files, in a random folder), lesson files (served only
+through signed `/api/course-files/...` links, as downloads, with the type read from the file), and photo originals waiting for processing
+(under random names, camera metadata removed). Files uploaded before this release are still under the old public keys until moved:
+
+```bash
+cd /opt/linksuite
+docker compose -f docker-compose.vps.yml stop api
+docker compose -f docker-compose.vps.yml run --rm --no-deps api security move-private-media --dry-run
+docker compose -f docker-compose.vps.yml run --rm --no-deps api security move-private-media
+docker compose -f docker-compose.vps.yml up -d api
+```
+
+Works the same on the uploads volume and on R2. It copies each file, saves the row, then deletes the old file, so it is safe to stop and
+run again; a second run reports "Moved 0 file(s)". Video thumbnails stay public (the course page shows them).
 
 ### Custom domains for OrderLink stores (Wave 3) — one-time setup
 

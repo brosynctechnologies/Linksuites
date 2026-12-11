@@ -14,7 +14,7 @@ public sealed class TenantContext : ITenantContext
     public void SetTenant(Guid tenantId)
     {
         if (TenantId is { } current && current != tenantId)
-            throw new InvalidOperationException("The tenant for this request is already set to a different tenant.");
+            throw new TenantMismatchException();
         TenantId = tenantId;
     }
 }

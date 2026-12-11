@@ -94,7 +94,7 @@ public sealed class BlockerPrivacyTests(ApiFixture api)
         (await agency.Client.PostAsJsonAsync("/api/team/invites", new { email, role = "Staff" }, Ct)).EnsureSuccessStatusCode();
         var link = (await api.WithDbAsync(db => db.Notifications.Where(n => n.TemplateKey == "team.invite" && n.Recipient == email).FirstAsync(Ct))).Payload["link"];
         var accepted = await Json(await api.CreateClient().PostAsJsonAsync($"/api/auth/invites/{link[(link.LastIndexOf('/') + 1)..]}/accept",
-            new { fullName = "Agency Staff", password = "password123" }, Ct));
+            new { fullName = "Agency Staff", password = "orchid-lantern-73" }, Ct));
         var staff = api.CreateClient();
         staff.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accepted.GetProperty("accessToken").GetString());
 

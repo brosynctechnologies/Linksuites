@@ -161,6 +161,25 @@ public class BookingPayment : TenantEntity
     public string? ProviderRef { get; set; }
 }
 
+/// <summary>
+/// An online deposit checkout started for a booking: the exact Paystack reference with the amount and currency asked for. Only a charge
+/// for a stored reference, of that amount and currency, confirms the booking.
+/// </summary>
+public class BookingCheckout : TenantEntity
+{
+    public Guid BookingId { get; set; }
+    public required string Reference { get; set; }
+    public long AmountMinor { get; set; }
+    public required string Currency { get; set; }
+    public BookingCheckoutState Status { get; set; } = BookingCheckoutState.Pending;
+    /// <summary>What Paystack reported when it didn't match (Mismatch).</summary>
+    public long? ChargedAmountMinor { get; set; }
+    public string? ChargedCurrency { get; set; }
+    public DateTimeOffset? PaidAt { get; set; }
+}
+
+public enum BookingCheckoutState { Pending, Succeeded, Mismatch }
+
 public enum BookingPaymentType { Deposit, Balance, Refund }
 public enum BookingPaymentMethod { Online, Cash, Transfer, Card }
 

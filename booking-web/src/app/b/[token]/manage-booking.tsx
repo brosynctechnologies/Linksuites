@@ -15,6 +15,7 @@ import { DateSlotPicker } from "@/components/slot-picker";
 import { ContactButtons, PublicFrame } from "@/components/public-parts";
 import { Button, ErrorBox, Input, Modal, Notice, PageLoader, Textarea, buttonClass, cx } from "@/components/ui";
 import { CalendarIcon, MapPinIcon, StarIcon } from "@/components/icons";
+import { Turnstile } from "@/components/turnstile";
 
 function storedEmail(): string {
   if (typeof window === "undefined") return "";
@@ -524,6 +525,7 @@ function ReviewForm({ base, businessName, onDone }: { base: string; businessName
       </fieldset>
       <Textarea label="Tell others about it (optional)" value={comment} onChange={(e) => setComment(e.target.value)} rows={3} />
       <ErrorBox error={error} />
+      <Turnstile />
       <Button type="submit" loading={busy} disabled={!rating}>
         Post review
       </Button>

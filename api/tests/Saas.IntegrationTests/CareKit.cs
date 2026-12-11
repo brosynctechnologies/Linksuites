@@ -19,7 +19,7 @@ public sealed class CareKit(ApiFixture api)
         var email = $"{name.ToLowerInvariant().Replace(' ', '-')}-{Guid.NewGuid():N}@example.com";
         var response = await api.SignUpAsync(client, "/api/auth/signup", new
         {
-            fullName = $"{name} Director", email, password = "password123", country = "NG", product = "care", businessName = name,
+            fullName = $"{name} Director", email, password = "orchid-lantern-73", country = "NG", product = "care", businessName = name,
         }, Ct);
         if (!response.IsSuccessStatusCode) throw new InvalidOperationException($"{(int)response.StatusCode} {await response.Content.ReadAsStringAsync(Ct)}");
         var auth = await response.Content.ReadFromJsonAsync<JsonElement>(ApiFixture.Json, Ct);
@@ -51,7 +51,7 @@ public sealed class CareKit(ApiFixture api)
         if (!invite.IsSuccessStatusCode) throw new InvalidOperationException($"{(int)invite.StatusCode} {await invite.Content.ReadAsStringAsync(Ct)}");
         var link = (await api.WithDbAsync(db => db.Notifications.Where(n => n.TemplateKey == "team.invite" && n.Recipient == email).FirstAsync(Ct))).Payload["link"];
         var response = await api.CreateClient().PostAsJsonAsync($"/api/auth/invites/{link[(link.LastIndexOf('/') + 1)..]}/accept",
-            new { fullName = $"{clinicRole} Staff", password = "password123" }, Ct);
+            new { fullName = $"{clinicRole} Staff", password = "orchid-lantern-73" }, Ct);
         if (!response.IsSuccessStatusCode) throw new InvalidOperationException($"{(int)response.StatusCode} {await response.Content.ReadAsStringAsync(Ct)}");
         var accepted = await response.Content.ReadFromJsonAsync<JsonElement>(ApiFixture.Json, Ct);
         var client = api.CreateClient();
@@ -146,7 +146,7 @@ public sealed class CareKit(ApiFixture api)
         var link = (await invite.Content.ReadFromJsonAsync<JsonElement>(ApiFixture.Json, Ct)).GetProperty("link").GetString()!;
         var portal = api.CreateClient();
         var email = $"portal-family-{Guid.NewGuid():N}@example.com";
-        var signup = await api.SignUpAsync(portal, "/api/auth/patient/signup", new { fullName = "Portal Family", email, password = "password123" }, Ct);
+        var signup = await api.SignUpAsync(portal, "/api/auth/patient/signup", new { fullName = "Portal Family", email, password = "orchid-lantern-73" }, Ct);
         if (!signup.IsSuccessStatusCode) throw new InvalidOperationException($"{(int)signup.StatusCode} {await signup.Content.ReadAsStringAsync(Ct)}");
         var auth = await signup.Content.ReadFromJsonAsync<JsonElement>(ApiFixture.Json, Ct);
         portal.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth.GetProperty("accessToken").GetString());

@@ -233,12 +233,9 @@ public sealed class ProjectService(IAppDbContext db, ITenantContext tenant, Prop
         if (count >= MaxPhotos) throw BadRequestException.Field("file", $"A project can have up to {MaxPhotos} photos.");
 
         var media = new ProjectMedia { ProjectId = project.Id, FileName = Path.GetFileName(file.FileName), Position = count, OriginalKey = "", Caption = Clean(caption) };
-        media.OriginalKey = $"property/{tenant.TenantId}/projects/{project.Id}/{media.Id:N}-original.{ext}";
-        await using var content = new MemoryStream();
-        await content.WriteAsync(head.AsMemory(0, read), ct);
-        await file.Content.CopyToAsync(content, ct);
-        content.Position = 0;
-        await storage.SaveAsync(media.OriginalKey, content, ListingMediaService.ContentTypeFor(ext), ct);
+        media.OriginalKey = ListingMediaService.OriginalKey($"property/{tenant.TenantId}/projects/{project.Id}", ext);
+        await using (var content = await ListingMediaService.CleanOriginalAsync(head.AsMemory(0, read), file.Content, MaxPhotoBytes, ct))
+            await storage.SaveAsync(media.OriginalKey, content, ListingMediaService.ContentTypeFor(ext), ct);
         db.ProjectMedia.Add(media);
         await db.SaveChangesAsync(ct);
         return ToDto(media);

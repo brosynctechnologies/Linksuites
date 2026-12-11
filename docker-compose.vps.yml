@@ -3,9 +3,21 @@
 #   docker compose -f docker-compose.vps.yml up -d --build
 name: linksuite
 
+# Every service: rotated JSON logs (no full disk from chatty logs) and no privilege escalation inside the container.
+x-hardening: &hardening
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }
+  security_opt: ["no-new-privileges:true"]
+
 x-web: &web
+  <<: *hardening
   restart: unless-stopped
   depends_on: [api]
+  environment:
+    # Security pass: sent (server-side only) on the sites' own page renders so the API's per-IP limit on public reads doesn't count every
+    # visitor against this container's IP. Same value as the api's InternalRender__Key; empty = no exemption.
+    INTERNAL_RENDER_KEY: ${INTERNAL_RENDER_KEY:-}
   deploy:
     resources:
       limits: { cpus: "0.5", memory: 512M }
@@ -26,6 +38,7 @@ x-web-build-args: &web-build-args
 
 services:
   db:
+    <<: *hardening
     image: postgis/postgis:17-3.5
     restart: unless-stopped
     environment:
@@ -44,13 +57,19 @@ services:
         limits: { cpus: "1", memory: 2G }
 
   api:
+    <<: *hardening
     build: ./api
     restart: unless-stopped
     depends_on:
       db: { condition: service_healthy }
     environment:
       ASPNETCORE_ENVIRONMENT: Production
+      # Least privilege: with DB_APP_PASSWORD set (deploy/db-least-privilege.sql), requests run as DB_APP_USER and only migrations and
+      # startup seeding use postgres (ConnectionStrings__Migrations). Without it the API stays on postgres and logs a warning.
       ConnectionStrings__Default: Host=db;Port=5432;Database=saas;Username=postgres;Password=${POSTGRES_PASSWORD}
+      ConnectionStrings__Migrations: Host=db;Port=5432;Database=saas;Username=postgres;Password=${POSTGRES_PASSWORD}
+      DB_APP_USER: ${DB_APP_USER:-linksuite_app}
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD:-}
       Database__MigrateOnStartup: "true"
       Jwt__SigningKey: ${JWT_SIGNING_KEY:?set JWT_SIGNING_KEY in .env}
       App__WebBaseUrl: ${ORDERS_URL}
@@ -108,7 +127,8 @@ services:
       Opay__SecretKey: ${OPAY_SECRET_KEY:-}
       Opay__BaseUrl: ${OPAY_BASE_URL:-}
       Opay__AllowSandboxInProduction: ${OPAY_ALLOW_SANDBOX_IN_PRODUCTION:-false}
-      Platform__AdminEmails__0: ${PLATFORM_ADMIN_EMAIL:?set PLATFORM_ADMIN_EMAIL in .env}
+      # The bootstrap Super admin (proves the mailbox with an emailed code). Empty: no bootstrap admin.
+      Platform__AdminEmails__0: ${PLATFORM_ADMIN_EMAIL:-}
       Storage__Provider: ${STORAGE_PROVIDER:-Local}
       Storage__R2AccountId: ${R2_ACCOUNT_ID:-}
       Storage__R2AccessKeyId: ${R2_ACCESS_KEY_ID:-}
@@ -116,8 +136,18 @@ services:
       Storage__R2Bucket: ${R2_BUCKET:-}
       Storage__R2PrivateBucket: ${R2_PRIVATE_BUCKET:-}
       Storage__R2PublicBaseUrl: ${R2_PUBLIC_BASE_URL:-}
+      # Data Protection keys (Paystack keys, clinical text at rest) encrypted with this certificate: a PFX in /opt/linksuite/secrets
+      # (owned by uid 1654, the container's app user, mode 400), e.g. /run/linksuite-secrets/dataprotection.pfx. Empty: keys stored plain.
+      DataProtection__CertificatePath: ${DATA_PROTECTION_CERT_PATH:-}
+      DataProtection__CertificatePassword: ${DATA_PROTECTION_CERT_PASSWORD:-}
+      # Security pass: the web containers' render secret (exempts their server renders from the per-IP public read limit); empty = none.
+      InternalRender__Key: ${INTERNAL_RENDER_KEY:-}
+      # Security pass: most platform-paid texts a day across the platform before sending stops (429 + a warning in the log).
+      Sms__DailyCap: ${SMS_DAILY_CAP:-2000}
     ports: ["127.0.0.1:5080:8080"]
-    volumes: [uploads:/app/uploads]
+    volumes:
+      - uploads:/app/uploads
+      - /opt/linksuite/secrets:/run/linksuite-secrets:ro
     deploy:
       resources:
         limits: { cpus: "2", memory: 3G }

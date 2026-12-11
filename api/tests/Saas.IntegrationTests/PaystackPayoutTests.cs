@@ -456,6 +456,8 @@ public sealed class PaystackPayoutTests(ApiFixture api)
         Assert.Equal(PayoutStatus.Failed, (await PayoutAsync(payoutId)).Status);
         Assert.Equal(800_000, (await LedgerAsync(tenantId)).AvailableMinor);
 
+        // The money did leave after all: Paystack's own verify says so (a success webhook alone no longer moves a failed payout).
+        Paystack.Transfers[reference].Status = "success";
         (await TransferWebhookAsync("transfer.success", reference, 500_000)).EnsureSuccessStatusCode();
         var payout = await PayoutAsync(payoutId);
         Assert.Equal(PayoutStatus.Paid, payout.Status);
@@ -563,7 +565,7 @@ public sealed class PaystackPayoutTests(ApiFixture api)
         var client = host.CreateClient();
         var response = await api.SignUpAsync(client, "/api/auth/signup", new
         {
-            fullName = $"{name} Tutor", email = $"{name.ToLowerInvariant()}-{Guid.NewGuid():N}@example.com", password = "password123",
+            fullName = $"{name} Tutor", email = $"{name.ToLowerInvariant()}-{Guid.NewGuid():N}@example.com", password = "orchid-lantern-73",
             country = "NG", product = "courses", businessName = $"{name} Academy",
         }, Ct);
         response.EnsureSuccessStatusCode();
@@ -576,7 +578,7 @@ public sealed class PaystackPayoutTests(ApiFixture api)
     {
         var client = api.CreateClient();
         var response = await api.SignUpAsync(client, "/api/auth/learner/signup",
-            new { fullName = $"{name} Learner", email = $"{name.ToLowerInvariant()}-{Guid.NewGuid():N}@example.com", password = "password123" }, Ct);
+            new { fullName = $"{name} Learner", email = $"{name.ToLowerInvariant()}-{Guid.NewGuid():N}@example.com", password = "orchid-lantern-73" }, Ct);
         response.EnsureSuccessStatusCode();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", (await Json(response)).GetProperty("accessToken").GetString());
         return client;
@@ -624,10 +626,10 @@ public sealed class PaystackPayoutTests(ApiFixture api)
     private async Task<HttpClient> AdminAsync()
     {
         var admin = api.CreateClient();
-        var login = await api.SignUpAsync(admin, "/api/auth/learner/signup", new { fullName = "Admin", email = ApiFixture.AdminEmail, password = "password123" }, Ct);
+        var login = await api.SignUpAsync(admin, "/api/auth/learner/signup", new { fullName = "Admin", email = ApiFixture.AdminEmail, password = "orchid-lantern-73" }, Ct);
         if (!login.IsSuccessStatusCode)
-            (await admin.PostAsJsonAsync("/api/auth/learner/login", new { email = ApiFixture.AdminEmail, password = "password123" }, Ct)).EnsureSuccessStatusCode();
-        return (await PlatformAuthTests.PanelLoginAsync(api, ApiFixture.AdminEmail, "password123")).Client;
+            (await admin.PostAsJsonAsync("/api/auth/learner/login", new { email = ApiFixture.AdminEmail, password = "orchid-lantern-73" }, Ct)).EnsureSuccessStatusCode();
+        return (await PlatformAuthTests.PanelLoginAsync(api, ApiFixture.AdminEmail, "orchid-lantern-73")).Client;
     }
 
     /// <summary>Alerts emailed to Finance about payout transfers that failed or were reversed.</summary>

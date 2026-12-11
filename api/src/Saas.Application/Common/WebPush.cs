@@ -109,7 +109,11 @@ public sealed class PushSubscriptions(IAppDbContext db, ICurrentUser user, PushS
         }
         else
         {
-            // The same browser: it now belongs to whoever turned push on last.
+            // The same browser: it now belongs to whoever turned push on last, but only with the same keys. An endpoint isn't a secret, so
+            // another account sending it with its own keys would redirect the owner's notifications (or cut them off): refused.
+            if (row.UserId != me && (!string.Equals(row.P256dh, r.Keys!.P256dh!.Trim(), StringComparison.Ordinal)
+                || !string.Equals(row.Auth, r.Keys.Auth!.Trim(), StringComparison.Ordinal)))
+                throw new ConflictException("This browser's push address is registered to another account. Sign out of it there first.", "push_endpoint_taken");
             row.UserId = me;
             row.Product = product;
             row.P256dh = r.Keys!.P256dh!.Trim();

@@ -1,5 +1,6 @@
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Saas.Application.Billing;
 using Saas.Application.Common;
 using Saas.Domain.Bookings;
@@ -15,7 +16,7 @@ namespace Saas.Application.Sms;
 /// number isn't usable, or the business has too little credit left for it (the email or WhatsApp link the caller already made is the
 /// fallback). Texts never carry more than the email does (CareLink: no clinical detail).
 /// </summary>
-public sealed class SmsOutbox(IAppDbContext db, SmsOptions options, TimeProvider clock, AppUrls urls)
+public sealed class SmsOutbox(IAppDbContext db, SmsOptions options, TimeProvider clock, AppUrls urls, ILogger<SmsOutbox> logger)
 {
     /// <summary>How long a queued business text may wait (quiet hours, retries) before it is dropped.</summary>
     public static readonly TimeSpan DefaultLifetime = TimeSpan.FromHours(24);
@@ -60,15 +61,45 @@ public sealed class SmsOutbox(IAppDbContext db, SmsOptions options, TimeProvider
         return true;
     }
 
+    public const string NigeriaOnly = "Codes can only be texted to Nigerian numbers (+234).";
+    public const string CapReached = "We can't send more texts today. Try again tomorrow.";
+
+    /// <summary>
+    /// Security pass (SMS pumping): the number a platform-paid text may go to, as wa.me digits, or null. Only Nigerian mobile numbers
+    /// (+234 and 10 digits), so nobody can make the platform pay for texts to premium or foreign numbers.
+    /// </summary>
+    public static string? PlatformNumber(string? phone)
+    {
+        var to = PhoneNumbers.Normalize(phone, "NG");
+        return to is { Length: 13 } && to.StartsWith("234", StringComparison.Ordinal) ? to : null;
+    }
+
+    /// <summary>
+    /// Security pass: true (and a warning logged) once <see cref="SmsOptions.DailyCap"/> platform-paid texts were queued this UTC day.
+    /// </summary>
+    private async Task<bool> DailyCapReachedAsync(CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        var dayStart = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero);
+        var today = await db.SmsMessages.IgnoreQueryFilters()
+            .CountAsync(m => (m.Type == SmsType.SignInCode || m.Type == SmsType.PhoneCode) && m.CreatedAt >= dayStart, ct);
+        if (today < options.DailyCap) return false;
+        logger.LogWarning("Platform-paid SMS daily cap reached: {Count} sign-in and phone codes today (cap {Cap}); refusing more until midnight UTC.",
+            today, options.DailyCap);
+        return true;
+    }
+
     /// <summary>
     /// The code that confirms <paramref name="phone"/> as the account's new number, paid by the platform. Urgent, lives 10 minutes. False when
-    /// SMS is off or the number isn't usable. The caller limits how many it sends.
+    /// SMS is off or the number isn't a Nigerian one; <see cref="TooManyRequestsException"/> past the platform's daily cap. The caller limits
+    /// how many it sends per account.
     /// </summary>
-    public bool PhoneCode(Guid userId, string phone, string code, string brand)
+    public async Task<bool> PhoneCodeAsync(Guid userId, string phone, string code, string brand, CancellationToken ct)
     {
         if (!options.Enabled) return false;
-        var to = PhoneNumbers.Normalize(phone, "NG");
+        var to = PlatformNumber(phone);
         if (to is null) return false;
+        if (await DailyCapReachedAsync(ct)) throw new TooManyRequestsException(CapReached);
         var now = clock.GetUtcNow();
         var text = SmsRules.Fit($"Your {brand} code to confirm this phone number is {code}. It expires in 10 minutes. Don't share it with anyone.", null);
         db.SmsMessages.Add(new SmsMessage
@@ -87,12 +118,14 @@ public sealed class SmsOutbox(IAppDbContext db, SmsOptions options, TimeProvider
     public async Task<bool> SignInCodeAsync(AppUser user, string code, string brand, CancellationToken ct)
     {
         if (!options.Enabled || !user.PhoneNumberConfirmed || !user.EmailConfirmed) return false;
-        var to = PhoneNumbers.Normalize(user.PhoneNumber, "NG");
+        var to = PlatformNumber(user.PhoneNumber);
         if (to is null) return false;
         var now = clock.GetUtcNow();
         var hourAgo = now.AddHours(-1);
         var recent = await db.SmsMessages.CountAsync(m => m.UserId == user.Id && m.Type == SmsType.SignInCode && m.CreatedAt > hourAgo, ct);
         if (recent >= options.SignInCodesPerHour) return false;
+        // Past the platform's daily cap the code still goes by email (the caller always emails it); only the text is skipped.
+        if (await DailyCapReachedAsync(ct)) return false;
         var text = SmsRules.Fit($"Your {brand} sign-in code is {code}. It expires in 10 minutes. Don't share it with anyone.", null);
         db.SmsMessages.Add(new SmsMessage
         {
@@ -142,6 +175,6 @@ public sealed class SmsOutbox(IAppDbContext db, SmsOptions options, TimeProvider
         if (phrase is null || !options.Enabled) return false;
         var store = await db.Stores.IgnoreQueryFilters().AsNoTracking().Where(s => s.Id == order.StoreId).Select(s => s.Name).FirstOrDefaultAsync(ct) ?? "Your store";
         return await QueueAsync(order.TenantId, SmsType.OrderUpdate, order.Phone, $"{store}: your order #{order.Number} {phrase}.",
-            $"Track it: {urls.OrderUrl(order.Code)}", ct);
+            $"Track it: {urls.OrderUrl(order.PublicToken)}", ct);
     }
 }

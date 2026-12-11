@@ -134,7 +134,8 @@ public sealed record CourseReviewItemDto(Guid CourseId, string Title, string Aca
 public sealed record ReviewDecision(bool Approve, string? Note);
 public sealed record NoteRequest(string? Note);
 public sealed record SaveCategoryRequest(string Name, string? Slug, Guid? ParentId);
-public sealed record AdminOverviewDto(int Academies, int Courses, int Learners, long SalesThisMonthMinor, long PlatformFeesThisMonthMinor, int PendingReviews, int PendingPayouts);
+/// <summary>Course platform figures; the money ones are null for admins other than Finance and Super admin.</summary>
+public sealed record AdminOverviewDto(int Academies, int Courses, int Learners, long? SalesThisMonthMinor, long? PlatformFeesThisMonthMinor, int PendingReviews, int PendingPayouts);
 
 // Validators
 

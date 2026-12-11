@@ -15,11 +15,12 @@ public static class PropertyEndpoints
         // Seekers and guests: accounts with no business attached (the same accounts LearnLink learners use).
         var seekerAuth = app.MapGroup("/api/auth/seeker").WithTags("Auth").RequireRateLimiting(RateLimits.Auth);
         seekerAuth.MapPost("/signup", (LearnerSignupRequest r, AuthService s, CancellationToken ct) => s.LearnerSignupAsync(r, Saas.Application.Billing.Products.Property, ct))
-            .Validate<LearnerSignupRequest>();
+            .Validate<LearnerSignupRequest>().RequireTurnstile();
         // Final fix pass B: the sign-up answers { confirmationRequired } and emails a code; this route (code + password) issues the session.
         seekerAuth.MapPost("/signup/confirm", (ConfirmSignupRequest r, AuthService s, CancellationToken ct) => s.ConfirmSignupAsync(r, customer: true, ct))
             .Validate<ConfirmSignupRequest>().RequireRateLimiting(RateLimits.Otp);
-        seekerAuth.MapPost("/login", (LoginRequest r, AuthService s, CancellationToken ct) => s.LearnerLoginAsync(r, ct)).Validate<LoginRequest>();
+        seekerAuth.MapPost("/login", (LoginRequest r, AuthService s, CancellationToken ct) => s.LearnerLoginAsync(r, ct)).Validate<LoginRequest>()
+            .RequireTurnstile(TurnstileMode.AfterFailedLogin);
 
         // Public: search, listing pages, agents, agencies, locations and area guides.
         var pub = app.MapGroup("/api").WithTags("Property: public");
@@ -35,12 +36,12 @@ public static class PropertyEndpoints
         {
             await s.ReportAsync(id, r, ct);
             return Results.NoContent();
-        }).Validate<ReportRequest>().RequireRateLimiting(RateLimits.PublicWrite);
+        }).Validate<ReportRequest>().RequireRateLimiting(RateLimits.PublicWrite).RequireTurnstile();
         pub.MapPost("/listings/{id:guid}/enquiries", async (Guid id, EnquiryRequest r, LeadService s, CancellationToken ct) =>
         {
             await s.SendAsync(id, r, ct);
             return Results.NoContent();
-        }).Validate<EnquiryRequest>().RequireRateLimiting(RateLimits.PublicWrite);
+        }).Validate<EnquiryRequest>().RequireRateLimiting(RateLimits.PublicWrite).RequireTurnstile();
         pub.MapGet("/listings/renew/{token}", (string token, ListingRenewService s, CancellationToken ct) => s.PreviewAsync(token, ct));
         pub.MapPost("/listings/renew/{token}", (string token, ListingRenewService s, CancellationToken ct) => s.RenewAsync(token, ct))
             .RequireRateLimiting(RateLimits.PublicWrite);
@@ -55,7 +56,7 @@ public static class PropertyEndpoints
         {
             await s.SendProjectAsync(id, r, ct);
             return Results.NoContent();
-        }).Validate<EnquiryRequest>().RequireRateLimiting(RateLimits.PublicWrite);
+        }).Validate<EnquiryRequest>().RequireRateLimiting(RateLimits.PublicWrite).RequireTurnstile();
         // Wave 4 (4d): guides (published only).
         pub.MapGet("/guides", (string? tag, string? area, int? page, int? pageSize, GuideService s, CancellationToken ct) =>
             s.ListAsync(tag, area, page ?? 1, pageSize ?? 12, ct));

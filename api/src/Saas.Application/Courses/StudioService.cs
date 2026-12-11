@@ -297,8 +297,9 @@ public sealed class StudioService(IAppDbContext db, CourseCore core, PlanService
 
         var old = await db.Videos.Where(v => v.LessonId == lessonId).ToListAsync(ct);
         var video = new Video { LessonId = lessonId, SourceKey = "", SourceSizeBytes = upload.Length };
-        video.SourceKey = $"{lesson.TenantId}/videos/{video.Id:N}/source{ext}";
-        await storage.SaveAsync(video.SourceKey, upload.Content, string.IsNullOrWhiteSpace(upload.ContentType) ? "video/mp4" : upload.ContentType, ct);
+        // Private (signed links only), and stored with the type of its checked extension, never the browser's Content-Type.
+        video.SourceKey = CourseFiles.VideoSourceKey(lesson.TenantId, video.Id, ext);
+        await storage.SaveAsync(video.SourceKey, upload.Content, CourseFiles.VideoContentType(ext), ct);
         db.Videos.RemoveRange(old);
         db.Videos.Add(video);
         if (lesson.Type != LessonType.Video) lesson.Type = LessonType.Video;
@@ -339,13 +340,27 @@ public sealed class StudioService(IAppDbContext db, CourseCore core, PlanService
         var lesson = await LoadLessonAsync(lessonId, ct);
         if (upload.Length <= 0 || upload.Length > MaxResourceBytes) throw BadRequestException.Field("file", "Files must be 50 MB or smaller.");
         await EnsureStorageAsync(upload.Length, ct);
-        var safeName = string.Concat(Path.GetFileName(upload.FileName).Select(c => char.IsLetterOrDigit(c) || c is '.' or '-' or '_' ? c : '-'));
-        var key = $"{lesson.TenantId}/resources/{lesson.Id:N}/{Guid.CreateVersion7():N}-{safeName}";
-        var url = await storage.SaveAsync(key, upload.Content, string.IsNullOrWhiteSpace(upload.ContentType) ? "application/octet-stream" : upload.ContentType, ct);
+        // The file's own bytes decide what it is (an allow-list: documents, images, archives, plain text); HTML, SVG and programs are refused.
+        var head = new byte[4096];
+        var read = await upload.Content.ReadAtLeastAsync(head, head.Length, throwOnEndOfStream: false, ct);
+        var (ext, contentType) = CourseFiles.Sniff(head.AsSpan(0, read), upload.FileName) ?? throw BadRequestException.Field("file",
+            "Upload a PDF, Word, Excel or PowerPoint file, an image (JPEG, PNG, WebP or GIF), a ZIP, or a plain text or CSV file.");
+        var key = CourseFiles.ResourceKey(lesson.TenantId, lesson.Id, ext);
+        using (var content = new MemoryStream())
+        {
+            await content.WriteAsync(head.AsMemory(0, read), ct);
+            await upload.Content.CopyToAsync(content, ct);
+            if (content.Length > MaxResourceBytes) throw BadRequestException.Field("file", "Files must be 50 MB or smaller.");
+            content.Position = 0;
+            await storage.SaveAsync(key, content, contentType, ct);
+        }
+        var fileName = Path.GetFileName(upload.FileName);
+        if (!string.Equals(Path.GetExtension(fileName), ext, StringComparison.OrdinalIgnoreCase) && !(ext == ".jpg" && Path.GetExtension(fileName).ToLowerInvariant() is ".jpeg"))
+            fileName = Path.GetFileNameWithoutExtension(fileName) + ext; // downloads under the type it really is
         db.LessonResources.Add(new LessonResource
         {
             LessonId = lessonId, Title = string.IsNullOrWhiteSpace(title) ? Path.GetFileNameWithoutExtension(upload.FileName) : title.Trim(),
-            FileName = Path.GetFileName(upload.FileName), StorageKey = key, Url = url, SizeBytes = upload.Length,
+            FileName = fileName, StorageKey = key, Url = "", SizeBytes = upload.Length,
         });
         await db.SaveChangesAsync(ct);
         return await GetLessonAsync(lessonId, ct);
@@ -435,8 +450,9 @@ public sealed class StudioService(IAppDbContext db, CourseCore core, PlanService
     private async Task<StudioLessonDto> ToDtoAsync(Lesson l, CancellationToken ct)
     {
         var video = await db.Videos.AsNoTracking().FirstOrDefaultAsync(v => v.LessonId == l.Id, ct);
-        var resources = await db.LessonResources.AsNoTracking().Where(r => r.LessonId == l.Id).OrderBy(r => r.CreatedAt)
-            .Select(r => new ResourceDto(r.Id, r.Title, r.FileName, r.SizeBytes, r.Url)).ToListAsync(ct);
+        var viewer = user.UserId ?? Guid.Empty; // the studio caller, already checked as the course's staff
+        var resources = (await db.LessonResources.AsNoTracking().Where(r => r.LessonId == l.Id).OrderBy(r => r.CreatedAt).ToListAsync(ct))
+            .Select(r => new ResourceDto(r.Id, r.Title, r.FileName, r.SizeBytes, core.ResourceUrl(r, viewer))).ToList();
         return new StudioLessonDto(l.Id, l.Title, l.Type, l.IsPreview, l.Content, l.SectionId, l.CourseId, l.DurationSec,
             video is null ? null : ToDto(video), resources, l.Quiz is { } q ? ToDto(q) : null);
     }

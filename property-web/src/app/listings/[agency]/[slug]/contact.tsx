@@ -13,6 +13,7 @@ import { Avatar, Rating, VerifiedSeal } from "@/components/badges";
 import { PartnerOffersField } from "@/components/partner-offers";
 import { PhoneIcon, WhatsAppIcon } from "@/components/icons";
 import { Button, ErrorBox, Input, Modal, Notice, Tabs, Textarea, buttonClass, cx, linkClass, useFocusFirstInvalid } from "@/components/ui";
+import { Turnstile } from "@/components/turnstile";
 
 export interface ContactListing {
   id: string;
@@ -184,6 +185,7 @@ export function EnquiryForm({ listing, endpoint, greeting }: { listing: ContactL
       <Textarea label="Message" rows={3} value={form.message} onChange={set("message")} error={error?.field("message")} />
       {auth && <PartnerOffersField value={offers} onChange={setOffers} shares={`your account name and email (not the details typed above), your phone if it is confirmed on your account, and "${listing.title}"`} />}
       <ErrorBox error={error} />
+      <Turnstile />
       <Button type="submit" loading={busy} className="w-full">
         Send enquiry
       </Button>

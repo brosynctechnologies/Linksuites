@@ -146,9 +146,9 @@ public sealed class OrderPaymentService(
 
     // ---------- Checkout (the customer, from the order page) ----------
 
-    public async Task<OrderPayResult> StartAsync(string code, OrderPayRequest r, CancellationToken ct)
+    public async Task<OrderPayResult> StartAsync(string token, OrderPayRequest r, CancellationToken ct)
     {
-        var (order, store) = await ResolveAsync(code, ct);
+        var (order, store) = await ResolveAsync(token, ct);
         if (order.Status == OrderStatus.Cancelled) throw new ConflictException("This order was cancelled.", "order_cancelled");
         if (order.PaymentStatus == OrderPaymentStatus.Paid) throw new ConflictException("This order is already paid.", "order_paid");
         if (DeliveryToBeAgreed(order))
@@ -166,15 +166,15 @@ public sealed class OrderPaymentService(
         await db.SaveChangesAsync(ct);
         var email = string.IsNullOrWhiteSpace(r.Email) ? $"{order.Phone}@customers.orderlink.invalid" : r.Email.Trim();
         var url = await payments.InitializeAsync(secrets.Unprotect(store.PaystackSecretKeyProtected!), new PaymentInit(
-            email, order.TotalMinor, order.Currency, reference, $"{urls.OrderUrl(order.Code)}?reference={Uri.EscapeDataString(reference)}",
+            email, order.TotalMinor, order.Currency, reference, $"{urls.OrderUrl(order.PublicToken)}?reference={Uri.EscapeDataString(reference)}",
             new() { ["tenantId"] = order.TenantId.ToString(), ["order"] = order.Number.ToString() }), ct);
         return new OrderPayResult(url, reference);
     }
 
     /// <summary>The return check: asks Paystack about one of this order's checkouts and confirms it as the webhook would. 404 for another order's reference.</summary>
-    public async Task VerifyPublicAsync(string code, string reference, CancellationToken ct)
+    public async Task VerifyPublicAsync(string token, string reference, CancellationToken ct)
     {
-        var (order, store) = await ResolveAsync(code, ct);
+        var (order, store) = await ResolveAsync(token, ct);
         await VerifyAsync(order.Id, store, reference, ct);
     }
 
@@ -218,10 +218,11 @@ public sealed class OrderPaymentService(
         return (null, unknown, knownUnpaid);
     }
 
-    private async Task<(Order, Store)> ResolveAsync(string code, CancellationToken ct)
+    /// <summary>The order behind a public link: by its token only (security pass), never its short code.</summary>
+    private async Task<(Order, Store)> ResolveAsync(string token, CancellationToken ct)
     {
-        var normalized = code.Trim().ToUpperInvariant();
-        var order = await db.Orders.IgnoreQueryFilters().AsNoTracking().FirstOrDefaultAsync(o => o.Code == normalized, ct)
+        var key = OrderTokens.Normalize(token) ?? throw new NotFoundException("Order");
+        var order = await db.Orders.IgnoreQueryFilters().AsNoTracking().FirstOrDefaultAsync(o => o.PublicToken == key, ct)
             ?? throw new NotFoundException("Order");
         tenant.SetTenant(order.TenantId);
         var store = await db.Stores.AsNoTracking().FirstAsync(s => s.Id == order.StoreId, ct);

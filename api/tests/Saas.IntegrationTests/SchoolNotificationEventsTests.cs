@@ -246,7 +246,8 @@ public sealed class SchoolNotificationEventsTests(ApiFixture api)
         var guardianId = await kit.GuardianAsync(school, studentId, "Ngozi Obi", null, $"mum-{Guid.NewGuid():N}@example.com");
 
         var link = (await Json(await admin.PostAsync($"/api/school/guardians/{guardianId}/invite", null, Ct))).GetProperty("link").GetString()!;
-        var (parent, _, _) = await kit.ParentAccountAsync();
+        // Security pass: only the account that owns the guardian's email (or verified phone) can accept, not any signed-in parent.
+        var (parent, _, _) = await kit.AccountForGuardianAsync(guardianId);
         await Json(await parent.PostAsync($"/api/school-invites/{SchoolKit.TokenOf(link)}/accept", null, Ct));
 
         var note = await OneAsync(adminId, "school.guardian_joined", school, "/app/students");

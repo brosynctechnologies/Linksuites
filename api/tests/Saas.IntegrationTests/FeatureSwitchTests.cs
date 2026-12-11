@@ -55,7 +55,7 @@ public sealed class FeatureSwitchTests(ApiFixture api)
             client = api.CreateClient();
             var email = $"{name.ToLowerInvariant().Replace(' ', '-')}-{Guid.NewGuid():N}@example.com";
             var response = await api.SignUpAsync(client, "/api/auth/signup",
-                new { fullName = $"{name} Owner", email, password = "password123", country = "NG", product, businessName = $"{name} {Guid.NewGuid().ToString("N")[..4]}" }, Ct);
+                new { fullName = $"{name} Owner", email, password = "orchid-lantern-73", country = "NG", product, businessName = $"{name} {Guid.NewGuid().ToString("N")[..4]}" }, Ct);
             auth = await Json(response);
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth.GetProperty("accessToken").GetString());
         }

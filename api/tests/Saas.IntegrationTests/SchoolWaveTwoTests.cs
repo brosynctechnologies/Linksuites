@@ -142,11 +142,15 @@ public sealed class SchoolWaveTwoTests(ApiFixture api)
         var classId = await kit.ClassAsync(school);
         var ada = await kit.StudentAsync(school, classId, "Ada");
         var bola = await kit.StudentAsync(school, classId, "Bola");
-        var guardianId = await kit.GuardianAsync(school, bola, "Bola Parent", null, $"alumni-{Guid.NewGuid():N}@example.com");
+        var phone = $"+23480{Random.Shared.Next(10_000_000, 99_999_999)}";
+        var guardianId = await kit.GuardianAsync(school, bola, "Bola Parent", phone, $"alumni-{Guid.NewGuid():N}@example.com");
         var token = await kit.InviteAsync(school, guardianId);
         var former = await kit.StudentLoginAsync(school, ada);
         await api.WithDbAsync(db => db.Students.IgnoreQueryFilters().Where(s => s.Id == ada)
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, StudentStatus.Graduated), Ct));
+        // Security pass: the account must own the guardian's contact; the former pupil's account has verified the guardian's phone.
+        var formerUserId = await api.WithDbAsync(db => db.Students.IgnoreQueryFilters().Where(s => s.Id == ada).Select(s => s.UserId!.Value).SingleAsync(Ct));
+        await kit.VerifyPhoneAsync(formerUserId, phone);
 
         (await former.PostAsync($"/api/school-invites/{token}/accept", null, Ct)).EnsureSuccessStatusCode();
         Assert.NotNull(await api.WithDbAsync(db => db.Guardians.IgnoreQueryFilters().Where(g => g.Id == guardianId).Select(g => g.UserId).SingleAsync(Ct)));
@@ -398,7 +402,7 @@ public sealed class SchoolWaveTwoTests(ApiFixture api)
         {
             var (client, userId, _) = await kit.ParentAccountAsync();
             Assert.Equal(HttpStatusCode.NoContent,
-                (await client.PostAsJsonAsync("/api/parent/profile/email", new { currentPassword = "password123", email = target }, Ct)).StatusCode);
+                (await client.PostAsJsonAsync("/api/parent/profile/email", new { currentPassword = "orchid-lantern-73", email = target }, Ct)).StatusCode);
             parents.Add((client, await LatestChangeCodeAsync(target, userId)));
         }
         var responses = await Task.WhenAll(parents.Select(p => p.Client.PostAsJsonAsync("/api/parent/profile/email/confirm", new { email = target, code = p.Code }, Ct)));
@@ -412,7 +416,7 @@ public sealed class SchoolWaveTwoTests(ApiFixture api)
         var (parent, userId, _) = await kit.ParentAccountAsync();
         var target = $"guess-{Guid.NewGuid():N}@example.com";
         Assert.Equal(HttpStatusCode.NoContent,
-            (await parent.PostAsJsonAsync("/api/parent/profile/email", new { currentPassword = "password123", email = target }, Ct)).StatusCode);
+            (await parent.PostAsJsonAsync("/api/parent/profile/email", new { currentPassword = "orchid-lantern-73", email = target }, Ct)).StatusCode);
         var code = await LatestChangeCodeAsync(target, userId);
         var wrong = code == "000000" ? "111111" : "000000";
         var responses = await Task.WhenAll(Enumerable.Range(0, 12).Select(_ => parent.PostAsJsonAsync("/api/parent/profile/email/confirm", new { email = target, code = wrong }, Ct)));

@@ -11,6 +11,7 @@ import { nextPath } from "./auth-shell";
 import { ConfirmEmailStep, isSignupPending, isUnconfirmed, type SignupPending } from "./confirm-email";
 import { Button, ErrorBox, Input, Notice, Select, linkClass } from "./ui";
 import { AgreeTerms } from "@/components/suite/agree-terms";
+import { Turnstile } from "@/components/turnstile";
 
 /**
  * Runs a sign-in call, stores the session and moves on (`?next=` or `fallback`). Final fix pass B: a sign-up answers "confirm your email"
@@ -106,6 +107,7 @@ export function LearnerLoginForm() {
           </Link>
         </p>
         <ErrorBox error={error} />
+        <Turnstile afterFailure />
         <Button type="submit" loading={busy} className="w-full">
           Log in
         </Button>
@@ -169,6 +171,7 @@ function EmailCodeLogin({
         <p className="text-sm text-slate-600">We&apos;ll email you a 6-digit code to log in without a password.</p>
         <Input label="Email" type="email" autoComplete="email" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
         <ErrorBox error={error} />
+        <Turnstile />
         <Button type="submit" loading={busy} className="w-full" disabled={!email}>
           Send code
         </Button>
@@ -208,6 +211,7 @@ function EmailCodeLogin({
       <Button type="submit" loading={busy} className="w-full" disabled={code.length !== 6}>
         Verify and log in
       </Button>
+      <Turnstile />
       <div className="flex justify-between text-sm">
         <button
           type="button"
@@ -237,8 +241,8 @@ export function LearnerSignupForm() {
       setError(new ApiError(400, { detail: "Enter your name and email." }));
       return;
     }
-    if (form.password.length < 8) {
-      setError(new ApiError(400, { detail: "Password must be at least 8 characters." }));
+    if (form.password.length < 10) {
+      setError(new ApiError(400, { detail: "Password must be at least 10 characters." }));
       return;
     }
     run(() =>
@@ -284,14 +288,15 @@ export function LearnerSignupForm() {
         type="password"
         autoComplete="new-password"
         required
-        minLength={8}
+        minLength={10}
         value={form.password}
         onChange={set("password")}
-        hint="At least 8 characters."
+        hint="At least 10 characters."
         error={error?.field("password")}
       />
       <ErrorBox error={error} />
       <AgreeTerms />
+      <Turnstile />
       <Button type="submit" loading={busy} className="w-full">
         Create my account
       </Button>
@@ -354,6 +359,7 @@ export function TutorLoginForm() {
             </Link>
           </p>
           <ErrorBox error={error} />
+          <Turnstile afterFailure />
           <Button type="submit" loading={busy} className="w-full">
             Log in to the studio
           </Button>
@@ -383,6 +389,7 @@ export function TutorLoginForm() {
         <p className="text-sm text-slate-600">We&apos;ll email you a 6-digit code to log in without a password.</p>
         <Input label="Email" type="email" autoComplete="email" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
         <ErrorBox error={error} />
+        <Turnstile />
         <Button type="submit" loading={busy} className="w-full" disabled={!email}>
           Send code
         </Button>
@@ -420,6 +427,7 @@ export function TutorLoginForm() {
       <Button type="submit" loading={busy} className="w-full" disabled={code.length !== 6}>
         Verify and log in
       </Button>
+      <Turnstile />
       <div className="flex justify-between text-sm">
         <button
           type="button"
@@ -456,8 +464,8 @@ export function TutorSignupForm({ defaultName, defaultEmail }: { defaultName?: s
       setError(new ApiError(400, { detail: "Enter your name, email and academy name." }));
       return;
     }
-    if (form.password.length < 8) {
-      setError(new ApiError(400, { detail: "Password must be at least 8 characters." }));
+    if (form.password.length < 10) {
+      setError(new ApiError(400, { detail: "Password must be at least 10 characters." }));
       return;
     }
     run(() =>
@@ -496,10 +504,10 @@ export function TutorSignupForm({ defaultName, defaultEmail }: { defaultName?: s
         type="password"
         autoComplete="new-password"
         required
-        minLength={8}
+        minLength={10}
         value={form.password}
         onChange={set("password")}
-        hint="At least 8 characters. Already learning on LearnLink? Use the same email and password."
+        hint="At least 10 characters. Not a common password."
         error={error?.field("password")}
       />
       <Input
@@ -521,6 +529,7 @@ export function TutorSignupForm({ defaultName, defaultEmail }: { defaultName?: s
       </Select>
       <ErrorBox error={error} />
       <AgreeTerms />
+      <Turnstile />
       <Button type="submit" loading={busy} className="w-full">
         Create my academy
       </Button>

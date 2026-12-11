@@ -81,7 +81,10 @@ public sealed class SchoolParentTests(ApiFixture api)
 
         // Accepting needs a signed-in parent account.
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsync($"/api/school-invites/{token}/accept", null, Ct)).StatusCode);
-        var (parent, userId, parentEmail) = await kit.ParentAccountAsync();
+        // Security pass: the link alone isn't enough; an account that doesn't own the guardian's email or phone is refused.
+        var (stranger, _, _) = await kit.ParentAccountAsync();
+        Assert.Equal(Saas.Application.School.GuardianInviteService.OtherAccount, await ProblemAsync(await stranger.PostAsync($"/api/school-invites/{token}/accept", null, Ct), HttpStatusCode.Conflict));
+        var (parent, userId, parentEmail) = await kit.ParentAccountAsync(email);
         Assert.Equal(HttpStatusCode.Forbidden, (await parent.GetAsync("/api/school/students", Ct)).StatusCode); // no staff access
         await Json(await parent.PostAsync($"/api/school-invites/{token}/accept", null, Ct));
         Assert.Equal(userId, await api.WithDbAsync(db => db.Guardians.IgnoreQueryFilters().Where(g => g.Id == guardianId).Select(g => g.UserId).SingleAsync(Ct)));
@@ -115,7 +118,7 @@ public sealed class SchoolParentTests(ApiFixture api)
 
         // Final fix pass B (user decision I3, superseding the Task 15 R1 scope): the parent confirmed the address with the code at sign-up, so
         // a later code sign-in is no takeover. The password still signs in and the earlier session still works.
-        var login = await Json(await anonymous.PostAsJsonAsync("/api/auth/parent/login", new { email = parentEmail, password = "password123" }, Ct));
+        var login = await Json(await anonymous.PostAsJsonAsync("/api/auth/parent/login", new { email = parentEmail, password = "orchid-lantern-73" }, Ct));
         Assert.Equal(JsonValueKind.Null, login.GetProperty("tenant").ValueKind);
         Assert.Equal(2, (await Json(await byCode.GetAsync("/api/parent/children", Ct))).GetArrayLength()); // the code session works
         Assert.Equal(2, (await Json(await parent.GetAsync("/api/parent/children", Ct))).GetArrayLength()); // and so does the sign-up's
@@ -138,7 +141,7 @@ public sealed class SchoolParentTests(ApiFixture api)
         Assert.False(await api.WithDbAsync(db => db.Notifications.AnyAsync(n => n.TemplateKey == "school.guardian_invite" && n.TenantId == school.TenantId, Ct)));
 
         // Single use: the same parent again, or anyone else, is refused.
-        var (parent, userId, _) = await kit.ParentAccountAsync();
+        var (parent, userId, _) = await kit.AccountForGuardianAsync(guardianId); // owns the guardian's phone
         await Json(await parent.PostAsync($"/api/school-invites/{token}/accept", null, Ct));
         Assert.Equal("This invitation was already used.", await ProblemAsync(await parent.PostAsync($"/api/school-invites/{token}/accept", null, Ct), HttpStatusCode.Conflict));
         var (other, _, _) = await kit.ParentAccountAsync();
@@ -157,7 +160,7 @@ public sealed class SchoolParentTests(ApiFixture api)
         var expiring = await kit.InviteAsync(school, secondGuardian);
         await api.WithDbAsync(db => db.GuardianInvites.IgnoreQueryFilters().Where(i => i.GuardianId == secondGuardian)
             .ExecuteUpdateAsync(s => s.SetProperty(i => i.ExpiresAt, DateTimeOffset.UtcNow.AddSeconds(-1)), Ct));
-        var (late, _, _) = await kit.ParentAccountAsync();
+        var (late, _, _) = await kit.AccountForGuardianAsync(secondGuardian);
         Assert.Contains("expired", await ProblemAsync(await late.PostAsync($"/api/school-invites/{expiring}/accept", null, Ct), HttpStatusCode.Conflict));
         Assert.Contains("expired", await ProblemAsync(await api.CreateClient().GetAsync($"/api/school-invites/{expiring}", Ct), HttpStatusCode.Conflict));
 
@@ -254,7 +257,7 @@ public sealed class SchoolParentTests(ApiFixture api)
         var token = await kit.InviteAsync(school, guardianId);
 
         // The teacher signs in to the same account as a parent (no business attached) and accepts.
-        var auth = await Json(await api.CreateClient().PostAsJsonAsync("/api/auth/parent/login", new { email = teacherEmail, password = "password123" }, Ct));
+        var auth = await Json(await api.CreateClient().PostAsJsonAsync("/api/auth/parent/login", new { email = teacherEmail, password = "orchid-lantern-73" }, Ct));
         var parent = api.CreateClient();
         parent.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth.GetProperty("accessToken").GetString());
         await Json(await parent.PostAsync($"/api/school-invites/{token}/accept", null, Ct));

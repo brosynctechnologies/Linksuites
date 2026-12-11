@@ -76,7 +76,7 @@ public sealed partial class CarePlatformTests(ApiFixture api)
         var link = invite.GetProperty("link").GetString()!;
         var client = api.CreateClient();
         var auth = await Json(await api.SignUpAsync(client, "/api/auth/parent/signup",
-            new { fullName = "Portal Family", email = $"portal-{Guid.NewGuid():N}@example.com", password = "password123" }, Ct));
+            new { fullName = "Portal Family", email = $"portal-{Guid.NewGuid():N}@example.com", password = "orchid-lantern-73" }, Ct));
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth.GetProperty("accessToken").GetString());
         await Json(await client.PostAsJsonAsync($"/api/care-portal/invites/{link[(link.LastIndexOf('/') + 1)..]}/accept", new { relationship = "Self" }, Ct));
         return client;

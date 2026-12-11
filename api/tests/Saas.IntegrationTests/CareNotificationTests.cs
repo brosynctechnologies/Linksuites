@@ -292,7 +292,7 @@ public sealed class CareNotificationTests(ApiFixture api)
         var linkOnly = (await Json(await owner.PostAsJsonAsync($"/api/care/patients/{patientId}/invites", new { }, Ct))).GetProperty("link").GetString()!;
         var family = host.CreateClient();
         var familyAuth = await Json(await api.SignUpAsync(family, "/api/auth/patient/signup",
-            new { fullName = "Notice Family", email = $"notice-family-{Guid.NewGuid():N}@example.com", password = "password123" }, Ct));
+            new { fullName = "Notice Family", email = $"notice-family-{Guid.NewGuid():N}@example.com", password = "orchid-lantern-73" }, Ct));
         family.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", familyAuth.GetProperty("accessToken").GetString());
         await Json(await family.PostAsJsonAsync($"/api/care-portal/invites/{linkOnly[(linkOnly.LastIndexOf('/') + 1)..]}/accept", new { relationship = "Parent" }, Ct));
 

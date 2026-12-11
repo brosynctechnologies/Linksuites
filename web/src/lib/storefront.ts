@@ -1,12 +1,13 @@
 import { cache } from "react";
 import { API_URL } from "./config";
+import { internalRenderHeaders } from "./internal-render";
 import type { PublicOrderDto, PublicProductDto, PublicStoreDto } from "./types";
 
 /** Server-side GET against the public API. Returns null on 404; throws on other failures. */
 async function getPublic<T>(path: string): Promise<T | null> {
   const res = await fetch(`${API_URL}${path}`, {
     cache: "no-store",
-    headers: { Accept: "application/json" },
+    headers: { Accept: "application/json", ...internalRenderHeaders() },
   });
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`API ${res.status} for ${path}`);

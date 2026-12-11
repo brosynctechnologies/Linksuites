@@ -1,4 +1,5 @@
 import { API_URL } from "./config";
+import { internalRenderHeaders } from "./internal-render";
 
 /** Result of a public read on the server: data, or why there is none. */
 export type Loaded<T> = { ok: true; data: T } | { ok: false; status: number };
@@ -11,7 +12,7 @@ export type Loaded<T> = { ok: true; data: T } | { ok: false; status: number };
  */
 export async function serverGet<T>(path: string): Promise<Loaded<T>> {
   try {
-    const res = await fetch(`${API_URL}${path}`, { headers: { Accept: "application/json" }, cache: "no-store" });
+    const res = await fetch(`${API_URL}${path}`, { headers: { Accept: "application/json", ...internalRenderHeaders() }, cache: "no-store" });
     if (!res.ok) return { ok: false, status: res.status };
     return { ok: true, data: (await res.json()) as T };
   } catch {

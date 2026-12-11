@@ -44,6 +44,7 @@ public interface IAppDbContext
     DbSet<Subscription> Subscriptions { get; }
     DbSet<Payment> Payments { get; }
     DbSet<PlatformPaymentSettings> PlatformPaymentSettings { get; }
+    DbSet<PlatformBotProtectionSettings> PlatformBotProtectionSettings { get; }
     DbSet<FeatureFlag> FeatureFlags { get; }
     DbSet<FeatureRule> FeatureRules { get; }
     DbSet<ErrorEvent> ErrorEvents { get; }
@@ -100,6 +101,7 @@ public interface IAppDbContext
     DbSet<BookingCustomer> BookingCustomers { get; }
     DbSet<Booking> Bookings { get; }
     DbSet<BookingPayment> BookingPayments { get; }
+    DbSet<BookingCheckout> BookingCheckouts { get; }
     DbSet<BookingStatusHistory> BookingStatusHistory { get; }
     DbSet<BookingReminder> BookingReminders { get; }
 
@@ -122,6 +124,7 @@ public interface IAppDbContext
     DbSet<Earning> Earnings { get; }
     DbSet<PaymentSplit> PaymentSplits { get; }
     DbSet<Payout> Payouts { get; }
+    DbSet<PaystackTransferEvent> PaystackTransferEvents { get; }
     DbSet<Certificate> Certificates { get; }
 
     // SchoolLink
@@ -361,7 +364,8 @@ public sealed record AppUrls(string WebBaseUrl, string ApiBaseUrl, IReadOnlyDict
         (ProductWebUrls is not null && ProductWebUrls.TryGetValue(product, out var url) ? url : WebBaseUrl).TrimEnd('/');
 
     public string StoreUrl(string slug) => $"{WebBaseUrl.TrimEnd('/')}/{slug}";
-    public string OrderUrl(string code) => $"{WebBaseUrl.TrimEnd('/')}/o/{code}";
+    /// <summary>The public order page: by the order's unguessable token (security pass), never its short code.</summary>
+    public string OrderUrl(string publicToken) => $"{WebBaseUrl.TrimEnd('/')}/o/{publicToken}";
 }
 
 /// <summary>Encrypts secrets stored in the database, such as a business's own payment key.</summary>

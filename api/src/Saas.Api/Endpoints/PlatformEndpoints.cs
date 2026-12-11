@@ -24,11 +24,13 @@ public static class PlatformEndpoints
 
         // Passwords, for every product and the admin console.
         var password = app.MapGroup("/api/auth/password").WithTags("Auth").RequireRateLimiting(RateLimits.Auth);
-        password.MapPost("/forgot", async (ForgotPasswordRequest r, PasswordService s, CancellationToken ct) =>
+        // Security pass: only queued (AccountEmailQueue), so the answer takes the same time whether or not the address has an account.
+        password.MapPost("/forgot", (ForgotPasswordRequest r, AccountEmailQueue queue) =>
         {
-            await s.ForgotAsync(r, ct);
+            if (string.IsNullOrWhiteSpace(r.Email)) throw BadRequestException.Field("email", "Enter your email address.");
+            queue.EnqueueReset(r);
             return Results.NoContent();
-        });
+        }).RequireTurnstile();
         password.MapPost("/reset", async (ResetPasswordRequest r, PasswordService s, CancellationToken ct) =>
         {
             await s.ResetAsync(r, ct);

@@ -32,10 +32,10 @@ public sealed class EmailBrandTests(ApiFixture api)
         var anon = api.CreateClient();
         (await anon.PostAsJsonAsync("/api/auth/signup", new
         {
-            fullName = "Brand Owner", email, password = "password123", country = "NG", product, businessName = $"Brand Biz {Guid.NewGuid():N}"[..20],
+            fullName = "Brand Owner", email, password = "orchid-lantern-73", country = "NG", product, businessName = $"Brand Biz {Guid.NewGuid():N}"[..20],
         }, Ct)).EnsureSuccessStatusCode();
         (await anon.PostAsJsonAsync("/api/auth/signup/confirm",
-            new { email, code = await api.LatestCodeAsync(email), password = "password123", product }, Ct)).EnsureSuccessStatusCode();
+            new { email, code = await api.LatestCodeAsync(email), password = "orchid-lantern-73", product }, Ct)).EnsureSuccessStatusCode();
     }
 
     [Theory]
@@ -80,7 +80,7 @@ public sealed class EmailBrandTests(ApiFixture api)
     public async Task Customer_signup_code_says_its_portal(string kind, string brand)
     {
         var email = NewEmail($"brand-{kind}");
-        (await api.CreateClient().PostAsJsonAsync($"/api/auth/{kind}/signup", new { fullName = "Brand Customer", email, password = "password123" }, Ct))
+        (await api.CreateClient().PostAsJsonAsync($"/api/auth/{kind}/signup", new { fullName = "Brand Customer", email, password = "orchid-lantern-73" }, Ct))
             .EnsureSuccessStatusCode();
         var code = await RenderAsync(await LatestAsync(email, "otp"));
         Assert.StartsWith($"Your {brand} login code: ", code.Subject);

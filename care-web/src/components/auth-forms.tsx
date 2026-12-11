@@ -12,6 +12,7 @@ import { ConfirmEmailStep, isSignupPending, isUnconfirmed, type SignupPending } 
 import { Button, ErrorBox, Input, Notice } from "./ui";
 import { cx, linkClass } from "./styles";
 import { AgreeTerms } from "@/components/suite/agree-terms";
+import { Turnstile } from "@/components/turnstile";
 
 /**
  * Runs a sign-in call, stores the session and moves on: to the path `then` returns, else `?next=` or `fallback`. Final fix pass B: a
@@ -150,6 +151,7 @@ function EmailCode({
           onChange={(e) => setEmail(e.target.value)}
         />
         <ErrorBox error={error} />
+        <Turnstile />
         <Button type="submit" loading={busy} className="w-full" disabled={!email.trim()}>
           Send code
         </Button>
@@ -196,6 +198,7 @@ function EmailCode({
       <Button type="submit" loading={busy} className="w-full" disabled={code.length !== 6}>
         Sign in
       </Button>
+      <Turnstile />
       <div className="flex justify-between text-sm">
         <button type="button" className={cx(linkClass, "min-h-11")} disabled={busy} onClick={request}>
           Send a new code
@@ -290,6 +293,7 @@ export function StaffLoginForm() {
           </Link>
         </p>
         <ErrorBox error={error} />
+        <Turnstile afterFailure />
         <Button type="submit" loading={busy} className="w-full">
           Sign in
         </Button>
@@ -324,7 +328,7 @@ export function ClinicSignupForm() {
       ["businessName", !form.businessName.trim(), "Enter the clinic's name."],
       ["fullName", !form.fullName.trim(), "Enter your full name."],
       ["email", !form.email.trim(), "Enter your email."],
-      ["password", form.password.length < 8, "Use at least 8 characters for your password."],
+      ["password", form.password.length < 10, "Use at least 10 characters for your password."],
     ]);
     if (invalid) {
       setError(invalid);
@@ -382,14 +386,15 @@ export function ClinicSignupForm() {
         type="password"
         autoComplete="new-password"
         required
-        minLength={8}
+        minLength={10}
         value={form.password}
         onChange={set("password")}
-        hint="At least 8 characters."
+        hint="At least 10 characters."
         error={error?.field("password")}
       />
       <ErrorBox error={error} />
       <AgreeTerms />
+      <Turnstile />
       <Button type="submit" loading={busy} className="w-full">
         Create my clinic
       </Button>
@@ -463,6 +468,7 @@ export function PatientSignInForm({ onSignedIn }: { onSignedIn?: (res: AuthRespo
         </Link>
       </p>
       <ErrorBox error={error} />
+      <Turnstile afterFailure />
       <Button type="submit" loading={busy} className="w-full">
         Sign in
       </Button>
@@ -498,7 +504,7 @@ export function PatientSignupForm({ onSignedIn }: { onSignedIn?: (res: AuthRespo
     const invalid = fieldErrors([
       ["fullName", !form.fullName.trim(), "Enter your full name."],
       ["email", !form.email.trim(), "Enter your email."],
-      ["password", form.password.length < 8, "Use at least 8 characters for your password."],
+      ["password", form.password.length < 10, "Use at least 10 characters for your password."],
     ]);
     if (invalid) {
       setError(invalid);
@@ -546,14 +552,15 @@ export function PatientSignupForm({ onSignedIn }: { onSignedIn?: (res: AuthRespo
         type="password"
         autoComplete="new-password"
         required
-        minLength={8}
-        hint="At least 8 characters. You can also sign in with an emailed code."
+        minLength={10}
+        hint="At least 10 characters. You can also sign in with an emailed code."
         value={form.password}
         onChange={set("password")}
         error={error?.field("password")}
       />
       <ErrorBox error={error} />
       <AgreeTerms />
+      <Turnstile />
       <Button type="submit" loading={busy} className="w-full">
         Create my account
       </Button>

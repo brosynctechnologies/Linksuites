@@ -11,6 +11,7 @@ import { nextPath } from "@/components/auth-shell";
 import { ConfirmEmailStep, isSignupPending, type SignupPending } from "@/components/confirm-email";
 import { useFocusFirstInvalid, useFocusOnStep } from "@/components/form-focus";
 import { AgreeTerms } from "@/components/suite/agree-terms";
+import { Turnstile } from "@/components/turnstile";
 
 export function SignupForm() {
   const router = useRouter();
@@ -36,7 +37,7 @@ export function SignupForm() {
     const missing: Record<string, string[]> = {};
     if (!form.fullName.trim()) missing.fullName = ["Enter your full name."];
     if (!form.email.trim()) missing.email = ["Enter your email address."];
-    if (form.password.length < 8) missing.password = ["Password must be at least 8 characters."];
+    if (form.password.length < 10) missing.password = ["Password must be at least 10 characters."];
     if (!form.businessName.trim()) missing.businessName = ["Enter your business name."];
     if (Object.keys(missing).length > 0) {
       setError(new ApiError(400, { detail: "Some details are missing:", errors: missing }));
@@ -88,10 +89,10 @@ export function SignupForm() {
           type="password"
           autoComplete="new-password"
           required
-          minLength={8}
+          minLength={10}
           value={form.password}
           onChange={set("password")}
-          hint="At least 8 characters. Already use another of our products? Use the same password."
+          hint="At least 10 characters. Not a common password."
           error={error?.field("password")}
         />
         <Input
@@ -112,6 +113,7 @@ export function SignupForm() {
         </Select>
         <ErrorBox error={error} />
         <AgreeTerms />
+        <Turnstile />
         <Button type="submit" loading={busy} className="w-full">
           Create my account
         </Button>

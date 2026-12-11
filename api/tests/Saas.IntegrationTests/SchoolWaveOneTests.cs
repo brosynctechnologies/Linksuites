@@ -144,14 +144,14 @@ public sealed class SchoolWaveOneTests(ApiFixture api)
     {
         var (parent, userId, oldEmail) = await kit.ParentAccountAsync();
         var newEmail = $"moved-{Guid.NewGuid():N}@example.com";
-        var otherDevice = await Json(await api.CreateClient().PostAsJsonAsync("/api/auth/parent/login", new { email = oldEmail, password = "password123" }, Ct));
+        var otherDevice = await Json(await api.CreateClient().PostAsJsonAsync("/api/auth/parent/login", new { email = oldEmail, password = "orchid-lantern-73" }, Ct));
 
         // A session alone (a stolen token, a shared phone) can't start the move.
         await ProblemAsync(await parent.PostAsJsonAsync("/api/parent/profile/email", new { email = newEmail }, Ct), HttpStatusCode.BadRequest);
         await ProblemAsync(await parent.PostAsJsonAsync("/api/parent/profile/email", new { currentPassword = "wrong-password", email = newEmail }, Ct), HttpStatusCode.BadRequest);
 
         Assert.Equal(HttpStatusCode.NoContent,
-            (await parent.PostAsJsonAsync("/api/parent/profile/email", new { currentPassword = "password123", email = newEmail }, Ct)).StatusCode);
+            (await parent.PostAsJsonAsync("/api/parent/profile/email", new { currentPassword = "orchid-lantern-73", email = newEmail }, Ct)).StatusCode);
         var code = await LatestChangeCodeAsync(newEmail);
         await Json(await parent.PostAsJsonAsync("/api/parent/profile/email/confirm", new { email = newEmail, code }, Ct));
 
@@ -174,12 +174,12 @@ public sealed class SchoolWaveOneTests(ApiFixture api)
 
         // An address that already belongs to another account is refused.
         var (_, _, takenEmail) = await kit.ParentAccountAsync();
-        var taken = await ProblemAsync(await parent.PostAsJsonAsync("/api/parent/profile/email", new { currentPassword = "password123", email = takenEmail }, Ct), HttpStatusCode.Conflict);
+        var taken = await ProblemAsync(await parent.PostAsJsonAsync("/api/parent/profile/email", new { currentPassword = "orchid-lantern-73", email = takenEmail }, Ct), HttpStatusCode.Conflict);
         Assert.Equal("Another account already uses this email address.", taken.GetProperty("detail").GetString());
-        await ProblemAsync(await parent.PostAsJsonAsync("/api/parent/profile/email", new { currentPassword = "password123", email = "not-an-email" }, Ct), HttpStatusCode.BadRequest);
-        await ProblemAsync(await parent.PostAsJsonAsync("/api/parent/profile/email", new { currentPassword = "password123", email = oldEmail.ToUpperInvariant() }, Ct), HttpStatusCode.BadRequest);
+        await ProblemAsync(await parent.PostAsJsonAsync("/api/parent/profile/email", new { currentPassword = "orchid-lantern-73", email = "not-an-email" }, Ct), HttpStatusCode.BadRequest);
+        await ProblemAsync(await parent.PostAsJsonAsync("/api/parent/profile/email", new { currentPassword = "orchid-lantern-73", email = oldEmail.ToUpperInvariant() }, Ct), HttpStatusCode.BadRequest);
 
-        Assert.Equal(HttpStatusCode.NoContent, (await parent.PostAsJsonAsync("/api/parent/profile/email", new { currentPassword = "password123", email = newEmail.ToUpperInvariant() }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await parent.PostAsJsonAsync("/api/parent/profile/email", new { currentPassword = "orchid-lantern-73", email = newEmail.ToUpperInvariant() }, Ct)).StatusCode);
         var code = await LatestChangeCodeAsync(newEmail);
         Assert.Matches("^[0-9]{6}$", code);
         // Nothing changes until the code is entered.
@@ -201,8 +201,8 @@ public sealed class SchoolWaveOneTests(ApiFixture api)
 
         // The code is spent, and the new address signs in with the same password.
         await ProblemAsync(await parent.PostAsJsonAsync("/api/parent/profile/email/confirm", new { email = newEmail, code }, Ct), HttpStatusCode.BadRequest);
-        await Json(await api.CreateClient().PostAsJsonAsync("/api/auth/parent/login", new { email = newEmail, password = "password123" }, Ct));
-        Assert.False((await api.CreateClient().PostAsJsonAsync("/api/auth/parent/login", new { email = oldEmail, password = "password123" }, Ct)).IsSuccessStatusCode);
+        await Json(await api.CreateClient().PostAsJsonAsync("/api/auth/parent/login", new { email = newEmail, password = "orchid-lantern-73" }, Ct));
+        Assert.False((await api.CreateClient().PostAsJsonAsync("/api/auth/parent/login", new { email = oldEmail, password = "orchid-lantern-73" }, Ct)).IsSuccessStatusCode);
     }
 
     // ---------- 3. CBT class performance ----------

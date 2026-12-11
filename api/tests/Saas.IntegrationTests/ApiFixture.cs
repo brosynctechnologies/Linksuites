@@ -93,10 +93,13 @@ public sealed class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("RateLimits:ClientErrorsPerMinute", "1000");
         builder.UseSetting("RateLimits:AdEventsPerMinute", "100000");
         builder.UseSetting("RateLimits:ImportPreviewsPerMinute", "1000");
+        builder.UseSetting("RateLimits:PublicOrdersPerMinute", "100000"); // SecAuthTests lowers these for its own factory
+        builder.UseSetting("RateLimits:PublicReadsPerMinute", "100000");
         builder.UseSetting("Video:ProcessorEnabled", "false");
         builder.UseSetting("Jobs:PropertyEnabled", "false"); // tests run PropertyJobs by hand
         builder.UseSetting("Jobs:SchoolEnabled", "false"); // tests run SchoolJobs by hand
         builder.UseSetting("Jobs:CareEnabled", "false"); // tests run CareJobs by hand
+        builder.UseSetting("Jobs:SignupsEnabled", "false"); // SecAuthTests run AbandonedSignupJobs by hand
         builder.UseSetting("Photos:ProcessorEnabled", "false"); // tests run the photo processor by hand
         builder.UseSetting("Video:FfmpegPath", "ffmpeg-not-installed-in-tests"); // uploads are published as MP4 in tests
         builder.UseSetting("CustomDomains:Target", CustomDomainsTarget);
@@ -128,8 +131,17 @@ public sealed class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
             // Paystack transfers, recipients and subaccounts are faked at the HTTP level too.
             services.AddHttpClient<Saas.Infrastructure.Payments.PaystackTransfersClient>()
                 .ConfigurePrimaryHttpMessageHandler(() => PaystackTransfers).SetHandlerLifetime(Timeout.InfiniteTimeSpan);
+            // Cloudflare Turnstile's siteverify, faked at the HTTP level (the bot check is off unless a test switches it on).
+            services.AddHttpClient<Saas.Api.Infrastructure.TurnstileClient>()
+                .ConfigurePrimaryHttpMessageHandler(() => Turnstile).SetHandlerLifetime(Timeout.InfiniteTimeSpan);
         });
     }
+
+    /// <summary>The test database as postgres (the admin connection).</summary>
+    public string ConnectionString => _db.GetConnectionString();
+
+    /// <summary>Stands in for Cloudflare Turnstile's siteverify, shared by every host of this fixture.</summary>
+    public FakeTurnstile Turnstile { get; } = new();
 
     /// <summary>Stands in for Daily's rooms and meeting tokens, shared by every host of this fixture.</summary>
     public FakeDaily Daily { get; } = new();
@@ -204,7 +216,7 @@ public sealed class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
     /// <summary>Stands in for Paystack: records what was initialised and answers verify calls from <see cref="Charges"/>.</summary>
     public FakeMerchantPayments Merchant { get; } = new();
 
-    public async Task<(HttpClient Client, JsonElement Auth)> SignupInvoicesAsync(string name, string? email = null, string password = "password123")
+    public async Task<(HttpClient Client, JsonElement Auth)> SignupInvoicesAsync(string name, string? email = null, string password = "orchid-lantern-73")
     {
         var client = CreateClient();
         var response = await SignUpAsync(client, "/api/auth/signup", new
@@ -244,8 +256,22 @@ public sealed class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
 
     public async Task<T> WithDbAsync<T>(Func<AppDbContext, Task<T>> action)
     {
+        // Code and reset requests are handled off the request (security pass): what they write is waited for before the database is read.
+        await DrainAccountEmailsAsync();
         using var scope = Services.CreateScope();
         return await action(scope.ServiceProvider.GetRequiredService<AppDbContext>());
+    }
+
+    /// <summary>An order's public link token (security pass: the public order routes take it, not the short code).</summary>
+    public Task<string> OrderTokenAsync(string code) =>
+        WithDbAsync(db => db.Orders.IgnoreQueryFilters().Where(o => o.Code == code).Select(o => o.PublicToken).SingleAsync());
+
+    /// <summary>Waits until every queued "email me a code" and "forgot password" request has been handled (they run off the request).</summary>
+    public async Task DrainAccountEmailsAsync()
+    {
+        var queue = Services.GetRequiredService<Saas.Infrastructure.Auth.AccountEmailQueue>();
+        for (var i = 0; i < 400 && !queue.Idle; i++) await Task.Delay(25);
+        if (!queue.Idle) throw new TimeoutException("The account email queue didn't drain.");
     }
 
     /// <summary>The 6-digit code most recently emailed to <paramref name="email"/> (sign-up confirmation or code sign-in).</summary>
@@ -282,7 +308,7 @@ public sealed class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
     /// An account as sign-up made them before final fix pass B: a password and an email that was never confirmed (it can still sign in with
     /// the password, and its first code confirmation takes it over).
     /// </summary>
-    public async Task<Guid> LegacyUnconfirmedAccountAsync(string email, string password = "password123", string name = "Legacy Account")
+    public async Task<Guid> LegacyUnconfirmedAccountAsync(string email, string password = "orchid-lantern-73", string name = "Legacy Account")
     {
         using var scope = Services.CreateScope();
         var users = scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Identity.UserManager<AppUser>>();
@@ -300,7 +326,7 @@ public sealed class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
         {
             fullName = name,
             email = $"{name.ToLowerInvariant()}-{id}@example.com",
-            password = "password123",
+            password = "orchid-lantern-73",
             storeName = $"{name} Store {id}",
             whatsappNumber = "08031234567",
             country = "NG",
@@ -355,10 +381,13 @@ public sealed class FakeMerchantPayments : IMerchantPayments
 
     public List<(string Reference, long AmountMinor)> Refunds { get; } = [];
 
-    public Task RefundAsync(string secretKey, string reference, long amountMinor, CancellationToken ct)
+    /// <summary>How long each refund call takes (to let two refunds overlap); zero by default.</summary>
+    public TimeSpan RefundDelay { get; set; }
+
+    public async Task RefundAsync(string secretKey, string reference, long amountMinor, CancellationToken ct)
     {
-        Refunds.Add((reference, amountMinor));
-        return Task.CompletedTask;
+        if (RefundDelay > TimeSpan.Zero) await Task.Delay(RefundDelay, ct);
+        lock (Refunds) Refunds.Add((reference, amountMinor));
     }
 }
 

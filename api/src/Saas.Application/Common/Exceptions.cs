@@ -15,6 +15,12 @@ public sealed class ConflictException(string message, string? code = null) : App
 
 public sealed class ForbiddenException(string message = "You do not have access to this.") : AppException(message, 403, "forbidden");
 
+/// <summary>
+/// A request scoped to one business that reached another business's data (the tenant was already set to a different one). Still an
+/// InvalidOperationException for background code that catches that; the API answers 403, not a server error.
+/// </summary>
+public sealed class TenantMismatchException() : InvalidOperationException("The tenant for this request is already set to a different tenant.");
+
 public sealed class PlanLimitException(string message) : AppException(message, 402, "plan_limit");
 
 public sealed class BadRequestException(string message, IDictionary<string, string[]>? errors = null)
@@ -27,6 +33,9 @@ public sealed class BadRequestException(string message, IDictionary<string, stri
 }
 
 public sealed class ServiceUnavailableException(string message) : AppException(message, 503, "unavailable");
+
+/// <summary>A limit across the platform was reached (security pass: the daily cap on platform-paid texts).</summary>
+public sealed class TooManyRequestsException(string message) : AppException(message, 429, "too_many_requests");
 
 /// <summary>
 /// A refund the provider definitely did not take: it refused it, or it was never sent (provider not set up, payment not paid there).

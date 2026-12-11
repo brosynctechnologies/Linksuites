@@ -1,5 +1,6 @@
 import { cacheLife } from "next/cache";
 import { API_URL } from "./config";
+import { internalRenderHeaders } from "./internal-render";
 
 /** Result of a public read on the server: data, or why there is none. */
 export type Loaded<T> = { ok: true; data: T } | { ok: false; status: number };
@@ -15,7 +16,7 @@ async function cachedGet<T>(path: string): Promise<Loaded<T>> {
   cacheLife("minutes");
   let res: Response;
   try {
-    res = await fetch(`${API_URL}${path}`, { headers: { Accept: "application/json" } });
+    res = await fetch(`${API_URL}${path}`, { headers: { Accept: "application/json", ...internalRenderHeaders() } });
   } catch {
     throw new Unreachable("unreachable");
   }

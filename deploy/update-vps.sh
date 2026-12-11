@@ -13,7 +13,7 @@ git pull --ff-only || { echo "=== FAILED git pull"; exit 1; }
 git log --oneline -1
 for s in "${services[@]}"; do
   echo "=== build $s $(date -Is)"
-  docker compose $F build "$s" || { echo "=== FAILED $s"; exit 1; }
+  docker compose $F build --pull "$s" || { echo "=== FAILED $s"; exit 1; }
 done
 echo "=== build done $(date -Is)"
 docker compose $F up -d

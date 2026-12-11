@@ -36,6 +36,11 @@ public sealed class SmsOptions
     public int SignInCodesPerHour { get; set; } = 2;
     /// <summary>How often the delivery job runs.</summary>
     public int DeliverySeconds { get; set; } = 15;
+    /// <summary>
+    /// Security pass (SMS pumping): the most platform-paid texts (sign-in and phone-check codes) queued across the platform in a UTC day.
+    /// Past it they are refused (429 where a person waits on it) and a warning is logged.
+    /// </summary>
+    public int DailyCap { get; set; } = 2000;
 
     public long LowBalanceMinor => LowBalancePages * PriceMinor;
 

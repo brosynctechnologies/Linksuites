@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
 import { API_URL } from "@/lib/config";
+import { internalRenderHeaders } from "@/lib/internal-render";
 import { SITE_URL } from "@/lib/site";
 
 
@@ -18,7 +19,7 @@ async function bookingSlugs(): Promise<SlugPage["items"]> {
   try {
     for (let page = 1; all.length < MAX_PAGES; page++) {
       const res = await fetch(`${API_URL}/api/public/book?page=${page}&pageSize=${PAGE_SIZE}`, {
-        headers: { Accept: "application/json" },
+        headers: { Accept: "application/json", ...internalRenderHeaders() },
         cache: "no-store", // read when the sitemap is requested, so the build never needs the API
       });
       if (!res.ok) break;

@@ -103,7 +103,7 @@ public static class BookingEndpoints
         book.MapGet("/availability", (string slug, Guid serviceId, Guid? staffId, DateOnly date, string? excludeToken, PublicBookingService s, CancellationToken ct) =>
             s.AvailabilityAsync(slug, serviceId, staffId, date, ct, excludeToken));
         book.MapPost("/bookings", (string slug, PublicBookRequest r, PublicBookingService s, CancellationToken ct) => s.BookAsync(slug, r, ct))
-            .Validate<PublicBookRequest>().RequireRateLimiting(RateLimits.PublicWrite);
+            .Validate<PublicBookRequest>().RequireRateLimiting(RateLimits.PublicWrite).RequireTurnstile();
 
         var manage = app.MapGroup("/api/public/bookings/{token}").WithTags("Bookings: public");
         manage.MapGet("/", (string token, PublicBookingService s, CancellationToken ct) => s.GetAsync(token, ct));
@@ -116,7 +116,7 @@ public static class BookingEndpoints
         manage.MapPost("/reschedule", (string token, PublicRescheduleRequest r, PublicBookingService s, CancellationToken ct) =>
             s.RescheduleAsync(token, r, ct)).RequireRateLimiting(RateLimits.PublicWrite);
         manage.MapPost("/review", (string token, ReviewRequest r, PublicBookingService s, CancellationToken ct) => s.ReviewAsync(token, r, ct))
-            .Validate<ReviewRequest>().RequireRateLimiting(RateLimits.PublicWrite);
+            .Validate<ReviewRequest>().RequireRateLimiting(RateLimits.PublicWrite).RequireTurnstile();
         manage.MapGet("/ics", async (string token, PublicBookingService s, CancellationToken ct) =>
             Results.Text(await s.IcsAsync(token, ct), "text/calendar; charset=utf-8"));
 
@@ -127,12 +127,12 @@ public static class BookingEndpoints
         app.MapPost("/api/webhooks/paystack/bookings/{tenantId:guid}", async (Guid tenantId, HttpRequest request,
             PublicBookingService s, CancellationToken ct) =>
         {
-            using var reader = new StreamReader(request.Body);
-            var body = await reader.ReadToEndAsync(ct);
+            // Anonymous: rate limited, and read at most 64 KB before the signature is checked.
+            if (await CoreEndpoints.ReadWebhookBodyAsync(request, ct) is not { } body) return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
             var ok = await s.HandleWebhookAsync(tenantId, body, request.Headers["x-paystack-signature"],
                 PaystackClient.IsValidSignature, PaystackClient.ParseChargeSuccess, ct);
             return ok ? Results.Ok() : Results.Unauthorized();
-        }).WithTags("Webhooks").ExcludeFromDescription();
+        }).RequireRateLimiting(RateLimits.Webhook).WithTags("Webhooks").ExcludeFromDescription();
     }
 
     public sealed record PaystackKey(string SecretKey);

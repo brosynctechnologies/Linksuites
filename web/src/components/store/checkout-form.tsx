@@ -8,7 +8,8 @@ import { clearCart, lastOrderKey, setQuantity, useCart } from "@/lib/cart";
 import { formatMoney } from "@/lib/money";
 import type { Fulfilment, PlaceOrderRequest, PlaceOrderResponse, PublicStoreDto } from "@/lib/types";
 import { StoreIcon, TruckIcon, WhatsAppIcon } from "../icons";
-import { clampCartToStock, unsellableLines, useLastOrder, useQuote } from "./use-quote";
+import { clampCartToStock, lastOrderValue, unsellableLines, useLastOrder, useQuote } from "./use-quote";
+import { Turnstile } from "@/components/turnstile";
 
 const inputCls =
   "block min-h-12 w-full rounded-control border border-field bg-surface px-3 py-3 text-base text-ink placeholder:text-subtle focus:border-ink";
@@ -93,8 +94,8 @@ export function CheckoutForm({ store }: { store: PublicStoreDto }) {
         {lastOrder && (
           <p className="mt-6 text-sm text-muted">
             Already ordered?{" "}
-            <Link href={`/o/${lastOrder}`} className="inline-flex min-h-11 items-center font-semibold text-ink underline underline-offset-2">
-              Track order {lastOrder}
+            <Link href={`/o/${lastOrder.token}`} className="inline-flex min-h-11 items-center font-semibold text-ink underline underline-offset-2">
+              Track order {lastOrder.code}
             </Link>
           </p>
         )}
@@ -129,7 +130,7 @@ export function CheckoutForm({ store }: { store: PublicStoreDto }) {
         auth: false,
       });
       try {
-        window.localStorage.setItem(lastOrderKey(slug), res.code);
+        window.localStorage.setItem(lastOrderKey(slug), lastOrderValue(res.token, res.code));
       } catch {
         /* ignore */
       }
@@ -349,6 +350,7 @@ export function CheckoutForm({ store }: { store: PublicStoreDto }) {
         )}
       </section>
 
+      <Turnstile />
       {error && (
         <p className="rounded-control bg-hibiscus-soft p-3.5 text-sm font-medium text-hibiscus-deep" role="alert">
           {typeof error === "string" ? error : error.message}

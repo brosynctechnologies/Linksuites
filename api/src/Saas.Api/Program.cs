@@ -26,6 +26,8 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
 builder.Services.AddScoped<Saas.Application.Platform.IFeatureActor, HttpFeatureActor>();
 builder.Services.AddScoped<Saas.Application.Platform.IRouteFeatures, HttpRouteFeatures>();
+// Cloudflare Turnstile (admin console, Bot protection): the siteverify client, allowed hosts and recent failed logins.
+builder.Services.AddTurnstile();
 
 builder.Services.ConfigureHttpJsonOptions(o =>
 {
@@ -76,10 +78,18 @@ builder.Services.AddScoped<Microsoft.AspNetCore.Authorization.IAuthorizationHand
 var authPerMinute = builder.Configuration.GetValue("RateLimits:AuthPerMinute", 20);
 var publicWritesPerMinute = builder.Configuration.GetValue("RateLimits:PublicWritesPerMinute", 10);
 var webhooksPerMinute = builder.Configuration.GetValue("RateLimits:WebhooksPerMinute", 600);
+var publicReads = new PublicReadLimits(builder.Configuration);
+builder.Services.AddSingleton(publicReads);
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     static string Ip(HttpContext c) => c.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+    // Security pass: anonymous public reads are limited per IP (scraping), except the web apps' own server renders (shared secret).
+    o.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(publicReads.Partition);
+    // The public order page per IP; the web app's server render of it is exempt as above (every visitor shares its IP).
+    o.AddPolicy(RateLimits.PublicOrder, c => publicReads.IsInternalRender(c) ? RateLimitPartition.GetNoLimiter("internal-render")
+        : RateLimitPartition.GetFixedWindowLimiter($"order:{Ip(c)}",
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = builder.Configuration.GetValue("RateLimits:PublicOrdersPerMinute", 30), Window = TimeSpan.FromMinutes(1) }));
     o.AddPolicy(RateLimits.Auth, c => RateLimitPartition.GetFixedWindowLimiter(Ip(c),
         _ => new FixedWindowRateLimiterOptions { PermitLimit = authPerMinute, Window = TimeSpan.FromMinutes(1) }));
     o.AddPolicy(RateLimits.Otp, c => RateLimitPartition.GetFixedWindowLimiter(Ip(c),
@@ -116,17 +126,23 @@ builder.Services.AddTransient<Microsoft.AspNetCore.Cors.Infrastructure.ICorsPoli
 builder.Services.Configure<ForwardedHeadersOptions>(o =>
 {
     o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    // Security pass: X-Forwarded-For is believed only from loopback and the Docker bridge networks (nginx and the web containers reach the
+    // API through them), so a client talking to the API directly can't pick the IP the rate limits see.
     o.KnownIPNetworks.Clear();
     o.KnownProxies.Clear();
+    foreach (var network in ForwardedProxyNetworks) o.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(network));
 });
 builder.Services.AddHealthChecks();
 
 var app = builder.Build();
 
 // Break-glass: `dotnet Saas.Api.dll admin grant <email> <role>` runs the command and exits instead of serving.
-if (args is ["admin", ..])
+// Security maintenance: `security rotate-data-keys [--dry-run]`, `security move-private-media [--dry-run]` (run with the API stopped).
+if (args is ["admin", ..] or ["security", ..])
 {
-    Environment.ExitCode = await AdminCli.RunAsync(app.Services, args, Console.Out, CancellationToken.None);
+    Environment.ExitCode = args[0] == "security"
+        ? await SecurityCli.RunAsync(app.Services, args, Console.Out, CancellationToken.None)
+        : await AdminCli.RunAsync(app.Services, args, Console.Out, CancellationToken.None);
     return;
 }
 // Demo data: `dotnet Saas.Api.dll demo seed --owner <email> --product school|care|all`, `demo remove --yes`, `demo status`.
@@ -137,14 +153,18 @@ if (args is ["demo", ..])
 }
 
 app.UseForwardedHeaders();
-app.UseSerilogRequestLogging(); // outside the exception handler so it logs the final status code
+// Outside the exception handler so it logs the final status code; logs the route pattern, not the raw path (tokens in URLs).
+app.UseSerilogRequestLogging(RequestLogPaths.Configure);
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 
+var connections = app.Services.GetRequiredService<DatabaseConnections>();
+if (connections.Warning is { } dbWarning) app.Logger.LogWarning("{Warning}", dbWarning);
 if (app.Configuration.GetValue("Database:MigrateOnStartup", false))
 {
-    using var scope = app.Services.CreateScope();
-    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    // Migrations and seeding need DDL: a context of their own over the admin connection (ConnectionStrings:Migrations). Requests then
+    // use the limited role.
+    await using var db = DatabaseConnections.CreateContext(connections.Migrations);
     await db.Database.MigrateAsync();
     await DataSeeder.SeedAsync(db);
 }
@@ -154,17 +174,10 @@ if (!string.Equals(storage.Provider, "R2", StringComparison.OrdinalIgnoreCase))
 {
     var uploads = Path.Combine(app.Environment.ContentRootPath, storage.LocalPath);
     Directory.CreateDirectory(uploads);
-    // Verification documents live under uploads/private and are only read through the admin API.
-    app.Use(async (context, next) =>
-    {
-        if (context.Request.Path.StartsWithSegments("/uploads/private", StringComparison.OrdinalIgnoreCase))
-        {
-            context.Response.StatusCode = StatusCodes.Status404NotFound;
-            return;
-        }
-        await next();
-    });
-    app.UseStaticFiles(new StaticFileOptions { FileProvider = new PhysicalFileProvider(uploads), RequestPath = "/uploads" });
+    // Private files (verification documents, results, pupils' files, course media) live under uploads/private and are only read through
+    // the API's signed links: the file provider refuses that folder outright, and odd path spellings are refused before it.
+    app.UseMiddleware<UploadsPathGuardMiddleware>();
+    app.UseStaticFiles(new StaticFileOptions { FileProvider = new PublicUploadsFileProvider(uploads), RequestPath = "/uploads" });
 }
 
 app.UseCors();
@@ -178,13 +191,23 @@ app.UseMiddleware<TenantStatusMiddleware>();
 app.UseAuthorization();
 // Feature switches (admin console "Features"): after authorization, so a route the caller may not use at all is refused first.
 app.UseMiddleware<FeatureGateMiddleware>();
+// Bot check: lets a protected route read a turnstileToken body field after binding.
+app.UseMiddleware<TurnstileBodyBuffering>();
 // Short server-side caches for public lists (sitemap slugs); after the rate limiter, so a cached answer still counts.
 app.UseOutputCache();
 
-app.MapOpenApi();
-app.MapScalarApiReference("/docs");
+// The API description and its reader are for development: production doesn't publish a map of every route.
+if (app.Environment.IsDevelopment())
+{
+    app.MapOpenApi();
+    app.MapScalarApiReference("/docs");
+    app.MapGet("/", () => Results.Redirect("/docs")).ExcludeFromDescription();
+}
+else
+{
+    app.MapGet("/", () => Results.Json(new { service = "LinkSuite API" })).ExcludeFromDescription();
+}
 app.MapHealthChecks("/health");
-app.MapGet("/", () => Results.Redirect("/docs")).ExcludeFromDescription();
 
 app.MapCoreEndpoints();
 app.MapGroupEndpoints();
@@ -202,7 +225,12 @@ app.MapStudentEndpoints();
 app.MapPlatformEndpoints();
 app.MapSmsEndpoints();
 app.MapGrowthEndpoints();
+app.MapBotProtectionEndpoints();
 
 app.Run();
 
-public partial class Program;
+public partial class Program
+{
+    /// <summary>The proxies whose X-Forwarded-For is believed: loopback and the Docker bridge networks.</summary>
+    public static readonly string[] ForwardedProxyNetworks = ["127.0.0.0/8", "::1/128", "172.16.0.0/12"];
+}

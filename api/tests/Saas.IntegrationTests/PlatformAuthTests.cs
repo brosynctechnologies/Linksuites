@@ -19,7 +19,7 @@ public sealed class PlatformAuthTests(ApiFixture api)
         var (seeded, userId) = await PlatformRoleTests.AdminWithRoleAsync(api, role);
         var email = await api.WithDbAsync(db => db.Users.Where(u => u.Id == userId).Select(u => u.Email!).SingleAsync(Ct));
         var client = api.CreateClient();
-        var challenge = await Json(await client.PostAsJsonAsync("/api/platform/auth/login", new { email, password = "password123" }, Ct));
+        var challenge = await Json(await client.PostAsJsonAsync("/api/platform/auth/login", new { email, password = "orchid-lantern-73" }, Ct));
         var code = await CodeAsync(api, email);
         var auth = await Json(await client.PostAsJsonAsync("/api/platform/auth/verify",
             new { challengeId = challenge.GetProperty("challengeId").GetGuid(), code }, Ct));
@@ -79,10 +79,10 @@ public sealed class PlatformAuthTests(ApiFixture api)
         var (_, userId) = await PlatformRoleTests.AdminWithRoleAsync(api, PlatformRole.Finance);
         var email = await api.WithDbAsync(db => db.Users.Where(u => u.Id == userId).Select(u => u.Email!).SingleAsync(Ct));
         var customer = $"customer-{Guid.NewGuid():N}@example.com";
-        await api.SignUpAsync(api.CreateClient(), "/api/auth/seeker/signup", new { fullName = "Customer", email = customer, password = "password123" }, Ct);
+        await api.SignUpAsync(api.CreateClient(), "/api/auth/seeker/signup", new { fullName = "Customer", email = customer, password = "orchid-lantern-73" }, Ct);
 
         var wrongPassword = await api.CreateClient().PostAsJsonAsync("/api/platform/auth/login", new { email, password = "not-the-password" }, Ct);
-        var notAdmin = await api.CreateClient().PostAsJsonAsync("/api/platform/auth/login", new { email = customer, password = "password123" }, Ct);
+        var notAdmin = await api.CreateClient().PostAsJsonAsync("/api/platform/auth/login", new { email = customer, password = "orchid-lantern-73" }, Ct);
 
         Assert.Equal(HttpStatusCode.BadRequest, wrongPassword.StatusCode);
         Assert.Equal(wrongPassword.StatusCode, notAdmin.StatusCode);
@@ -105,7 +105,7 @@ public sealed class PlatformAuthTests(ApiFixture api)
         var (_, userId) = await PlatformRoleTests.AdminWithRoleAsync(api, PlatformRole.Moderator);
         var email = await api.WithDbAsync(db => db.Users.Where(u => u.Id == userId).Select(u => u.Email!).SingleAsync(Ct));
         var client = api.CreateClient();
-        var challengeId = (await Json(await client.PostAsJsonAsync("/api/platform/auth/login", new { email, password = "password123" }, Ct)))
+        var challengeId = (await Json(await client.PostAsJsonAsync("/api/platform/auth/login", new { email, password = "orchid-lantern-73" }, Ct)))
             .GetProperty("challengeId").GetGuid();
         var code = await CodeAsync(api, email);
         var wrong = code == "000000" ? "111111" : "000000";

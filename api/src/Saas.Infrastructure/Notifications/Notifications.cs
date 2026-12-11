@@ -40,15 +40,46 @@ public sealed class EmailOptions
     public string SmtpSecurity { get; set; } = "Auto";
 }
 
-/// <summary>Development sender: logs the email instead of sending it, so OTP codes show in the console.</summary>
-public sealed class LogEmailSender(ILogger<LogEmailSender> logger) : IEmailSender
+/// <summary>
+/// Development sender: logs the email instead of sending it, so OTP codes show in the console. Only in Development is the body (with its
+/// codes and links) written; anywhere else the log says an email went nowhere, without what it said. Production refuses to start with this
+/// sender (<see cref="ProductionSendersCheck"/>).
+/// </summary>
+public sealed class LogEmailSender(ILogger<LogEmailSender> logger, IHostEnvironment env) : IEmailSender
 {
     public Task SendAsync(EmailMessage m, CancellationToken ct)
     {
-        logger.LogInformation("EMAIL to {To} from {From} (reply-to {ReplyTo}): {Subject}\n{Text}",
-            m.To, m.FromName ?? "(default)", m.ReplyTo ?? "(default)", m.Subject, m.Text);
+        if (env.IsDevelopment())
+            logger.LogInformation("EMAIL to {To} from {From} (reply-to {ReplyTo}): {Subject}\n{Text}",
+                m.To, m.FromName ?? "(default)", m.ReplyTo ?? "(default)", m.Subject, m.Text);
+        else
+            logger.LogWarning("EMAIL to {To} not sent: no email provider is configured (Email:SmtpHost or Email:BrevoApiKey). Body not logged.", m.To);
         return Task.CompletedTask;
     }
+}
+
+/// <summary>
+/// Production must really deliver email (sign-in codes, invites, receipts) and texts: without an email provider, or with SMS switched on but
+/// only written to the log, the API refuses to start instead of silently dropping (or logging) codes.
+/// </summary>
+public sealed class ProductionSendersCheck(IHostEnvironment env, IServiceProvider services, Saas.Application.Sms.SmsOptions sms) : IHostedService
+{
+    public Task StartAsync(CancellationToken cancellationToken)
+    {
+        if (!env.IsProduction()) return Task.CompletedTask;
+        using (var scope = services.CreateScope())
+        {
+            if (scope.ServiceProvider.GetRequiredService<IEmailSender>() is LogEmailSender)
+                throw new InvalidOperationException(
+                    "No email provider is configured in Production: set Email:SmtpHost (SMTP_HOST) or Email:BrevoApiKey (BREVO_API_KEY). The API won't start with email going only to the log.");
+        }
+        if (sms.Enabled && !string.Equals(sms.Provider, Saas.Application.Sms.SmsOptions.Termii, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException(
+                "Sms:Enabled is true with Sms:Provider \"Log\" in Production: texts would only be written to the log. Set SMS_PROVIDER=Termii or SMS_ENABLED=false.");
+        return Task.CompletedTask;
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }
 
 /// <summary>Brevo transactional email (free tier is about 300 emails a day).</summary>
@@ -124,6 +155,10 @@ public static class EmailTemplates
         {
             "otp" => ($"Your {appName} login code: {P("code")}",
                 $"Hi {P("name")},\n\nYour login code is {P("code")}. It expires in 10 minutes.\n\nIf you did not ask for it, ignore this email."),
+            "account.exists" => ($"Someone tried to sign up to {appName} with your email",
+                $"Hi {P("name")},\n\nSomeone just tried to sign up to {appName} with this email address. You already have an account, so nothing was created.\n\n" +
+                $"If it was you: sign in with your usual password or an email code. To add {appName} to your account, sign in and add it from inside the app.\n\n" +
+                "If it wasn't you, ignore this email. Your account stays as it is."),
             "email.change_code" => ($"Your {appName} code to change your email: {P("code")}",
                 $"Hi {P("name")},\n\nEnter this code to make this your new email address: {P("code")}. It expires in 10 minutes.\n\n" +
                 "If you did not ask to change your email, ignore this email. Your account stays as it is."),
@@ -275,6 +310,9 @@ public static class EmailTemplates
                 $"\nReschedule, cancel or add it to your calendar: {P("link")}"),
             "booking.new" => ($"New booking: {P("customer")}, {P("service")}, {P("when")}",
                 $"{P("customer")} ({P("phone")}) booked {P("service")} with {P("staff")} on {P("when")}."),
+            "booking.payment_mismatch" => ($"Deposit needs checking: booking {P("code")}",
+                $"Paystack reported {P("paid")} for the deposit on booking {P("code")} ({P("service")}), but {P("expected")} was asked for, " +
+                $"so the booking was not confirmed. Check it in your Paystack dashboard, then refund the customer or record the payment yourself. Reference: {P("reference")}."),
             "booking.reminder" => ($"Reminder: {P("service")} at {P("business")}, {P("when")}",
                 $"Hi {P("customer")},\n\nThis is a reminder of your {P("service")} appointment with {P("staff")} at {P("business")} on {P("when")}.\n" +
                 (P("address").Length > 0 ? $"Address: {P("address")}\n" : "") +
@@ -368,6 +406,8 @@ public static class EmailTemplates
             "plan.payment_mismatch" => ($"Your payment for the {P("plan")} plan didn't match",
                 $"Hi {P("name")},\n\nWe received {P("paid")} for {P("business")}'s {P("plan")} plan, but the plan costs {P("expected")}, so it hasn't started. " +
                 $"Our team will contact you to refund or settle the difference. Reference: {P("reference")}.\n\nYour plan page: {P("link")}"),
+            "course.payment_mismatch" => ($"Your payment for {P("course")} didn't match",
+                $"We received {P("paid")} for {P("course")}, but the course costs {P("expected")}, so you aren't enrolled yet. Our team will contact you to refund or settle the difference. Reference: {P("reference")}.\n\n{P("link")}"),
             "boost.payment_mismatch" => ($"Your boost payment for {P("listing")} didn't match",
                 $"We received {P("paid")} for a boost on {P("listing")}, but the boost costs {P("expected")}, so it isn't on yet. Our team will contact you to refund or settle the difference. Reference: {P("reference")}.\n\n{P("link")}"),
             // Wave 4 (4d): banner ads.

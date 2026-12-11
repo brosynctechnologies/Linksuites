@@ -33,6 +33,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
     public DbSet<Subscription> Subscriptions => Set<Subscription>();
     public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<PlatformPaymentSettings> PlatformPaymentSettings => Set<PlatformPaymentSettings>();
+    public DbSet<PlatformBotProtectionSettings> PlatformBotProtectionSettings => Set<PlatformBotProtectionSettings>();
     public DbSet<FeatureFlag> FeatureFlags => Set<FeatureFlag>();
     public DbSet<FeatureRule> FeatureRules => Set<FeatureRule>();
     public DbSet<ErrorEvent> ErrorEvents => Set<ErrorEvent>();
@@ -97,6 +98,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
     public DbSet<BookingCustomer> BookingCustomers => Set<BookingCustomer>();
     public DbSet<Booking> Bookings => Set<Booking>();
     public DbSet<BookingPayment> BookingPayments => Set<BookingPayment>();
+    public DbSet<BookingCheckout> BookingCheckouts => Set<BookingCheckout>();
     public DbSet<BookingStatusHistory> BookingStatusHistory => Set<BookingStatusHistory>();
     public DbSet<BookingReminder> BookingReminders => Set<BookingReminder>();
 
@@ -120,6 +122,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
     public DbSet<Earning> Earnings => Set<Earning>();
     public DbSet<PaymentSplit> PaymentSplits => Set<PaymentSplit>();
     public DbSet<Payout> Payouts => Set<Payout>();
+    public DbSet<PaystackTransferEvent> PaystackTransferEvents => Set<PaystackTransferEvent>();
     public DbSet<Certificate> Certificates => Set<Certificate>();
     public DbSet<SchoolProfile> SchoolProfiles => Set<SchoolProfile>();
     public DbSet<StaffProfile> StaffProfiles => Set<StaffProfile>();
@@ -314,7 +317,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
         b.Entity<Tenant>(e =>
         {
             e.HasIndex(t => t.Slug).IsUnique();
-            e.HasIndex(t => t.CustomDomain).IsUnique().HasFilter("custom_domain IS NOT NULL");
+            // One holder per verified (or live) domain; pending claims don't reserve it, so the first store to prove the TXT record wins.
+            e.HasIndex(t => t.CustomDomain).IsUnique().HasFilter("custom_domain IS NOT NULL AND custom_domain_status IN ('Verified', 'Live')");
             e.Property(t => t.CustomDomain).HasMaxLength(253);
             e.Property(t => t.CustomDomainError).HasMaxLength(500);
             e.Property(t => t.CustomDomainToken).HasMaxLength(64);
@@ -381,6 +385,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
             e.Property(x => x.BankName).HasMaxLength(Saas.Application.Billing.PaymentSettingsRules.MaxBankName);
             e.Property(x => x.BankAccountNumber).HasMaxLength(10);
             e.Property(x => x.BankAccountName).HasMaxLength(Saas.Application.Billing.PaymentSettingsRules.MaxAccountName);
+        });
+        b.Entity<PlatformBotProtectionSettings>(e =>
+        {
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.SiteKey).HasMaxLength(Saas.Application.Platform.BotProtectionRules.MaxKey);
+            e.Property(x => x.SecretKeyProtected).HasMaxLength(2000);
         });
         b.Entity<FeatureFlag>(e =>
         {
@@ -560,6 +570,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
             e.HasIndex(o => new { o.StoreId, o.Number }).IsUnique();
             e.HasIndex(o => new { o.TenantId, o.Status, o.CreatedAt });
             e.Property(o => o.Code).HasMaxLength(12);
+            e.Property(o => o.PublicToken).HasMaxLength(64);
+            e.HasIndex(o => o.PublicToken).IsUnique();
             e.HasMany(o => o.Items).WithOne().HasForeignKey(i => i.OrderId).OnDelete(DeleteBehavior.Cascade);
             e.HasMany(o => o.History).WithOne().HasForeignKey(h => h.OrderId).OnDelete(DeleteBehavior.Cascade);
         });
@@ -1554,6 +1566,15 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
             e.Property(x => x.Reference).HasMaxLength(100);
             e.Property(x => x.SubaccountCode).HasMaxLength(100);
         });
+        b.Entity<PaystackTransferEvent>(e =>
+        {
+            e.HasIndex(x => x.Key).IsUnique();
+            e.HasIndex(x => x.Reference);
+            e.Property(x => x.Key).HasMaxLength(250);
+            e.Property(x => x.Event).HasMaxLength(30);
+            e.Property(x => x.Reference).HasMaxLength(100);
+            e.Property(x => x.TransferCode).HasMaxLength(100);
+        });
         b.Entity<Certificate>(e =>
         {
             e.HasIndex(x => x.Code).IsUnique();
@@ -1600,6 +1621,16 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
             e.HasMany(x => x.Reminders).WithOne().HasForeignKey(x => x.BookingId).OnDelete(DeleteBehavior.Cascade);
         });
         b.Entity<BookingPayment>().HasIndex(x => x.ProviderRef).IsUnique().HasFilter("provider_ref IS NOT NULL");
+        b.Entity<BookingCheckout>(e =>
+        {
+            e.HasIndex(x => x.Reference).IsUnique();
+            e.HasIndex(x => new { x.TenantId, x.BookingId });
+            e.Property(x => x.Reference).HasMaxLength(64);
+            e.Property(x => x.Currency).HasMaxLength(3);
+            e.Property(x => x.ChargedCurrency).HasMaxLength(3);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.HasOne<Booking>().WithMany().HasForeignKey(x => x.BookingId).OnDelete(DeleteBehavior.Cascade);
+        });
         b.Entity<BookingReminder>().HasIndex(x => new { x.Status, x.SendAt });
     }
 
