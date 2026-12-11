@@ -86,7 +86,7 @@ public sealed partial class LeastPrivilegeDbTests(ApiFixture api)
         var id = Guid.NewGuid().ToString("N")[..8];
         var (school, _) = await SignUpAsync(host, new
         {
-            fullName = "Limited Proprietor", email = $"limited-school-{id}@example.com", password = "password123", country = "NG",
+            fullName = "Limited Proprietor", email = $"limited-school-{id}@example.com", password = "orchid-lantern-73", country = "NG",
             product = "school", businessName = $"Limited Academy {id}",
         });
         var level = await Json(await school.PostAsJsonAsync("/api/school/levels", new { name = "JSS 1", stage = "Jss", order = 10, hasStudentLogins = true }, Ct));
@@ -97,7 +97,7 @@ public sealed partial class LeastPrivilegeDbTests(ApiFixture api)
         // A store takes an order (document counters and order numbers are raw UPDATE ... RETURNING).
         var (store, storeAuth) = await SignUpAsync(host, new
         {
-            fullName = "Limited Seller", email = $"limited-store-{id}@example.com", password = "password123", storeName = $"Limited Store {id}",
+            fullName = "Limited Seller", email = $"limited-store-{id}@example.com", password = "orchid-lantern-73", storeName = $"Limited Store {id}",
             whatsappNumber = "08031234567", country = "NG",
         });
         var rice = await Json(await store.PostAsJsonAsync("/api/products", new { name = "Rice", priceMinor = 300_000, inStock = true, isActive = true }, Ct));

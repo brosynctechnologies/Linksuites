@@ -172,7 +172,7 @@ public sealed class SchoolKit(ApiFixture api)
             var existing = await api.WithDbAsync(db => db.Users.AnyAsync(u => u.NormalizedEmail == email.ToUpperInvariant(), Ct));
             if (!existing) return await ParentAccountAsync(email);
             var client = api.CreateClient();
-            var auth = await OkJsonAsync(await client.PostAsJsonAsync("/api/auth/parent/login", new { email, password = "password123" }, Ct));
+            var auth = await OkJsonAsync(await client.PostAsJsonAsync("/api/auth/parent/login", new { email, password = "orchid-lantern-73" }, Ct));
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth.GetProperty("accessToken").GetString());
             return (client, auth.GetProperty("user").GetProperty("id").GetGuid(), email);
         }

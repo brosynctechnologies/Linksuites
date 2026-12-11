@@ -98,7 +98,7 @@ public sealed class SecCourseMoneyTests(ApiFixture api)
         var course = await PublishedCourseAsync(tutor, "Mismatch course", 1_000_000);
         var email = $"sec-payer-{Guid.NewGuid():N}@example.com";
         var learner = api.CreateClient();
-        var signup = await api.SignUpAsync(learner, "/api/auth/learner/signup", new { fullName = "Payer Learner", email, password = "password123" }, Ct);
+        var signup = await api.SignUpAsync(learner, "/api/auth/learner/signup", new { fullName = "Payer Learner", email, password = "orchid-lantern-73" }, Ct);
         learner.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", (await Json(signup)).GetProperty("accessToken").GetString());
         var checkout = await Json(await learner.PostAsJsonAsync("/api/learn/checkout", new { courseId = course }, Ct));
         var orderId = checkout.GetProperty("orderId").GetGuid();
@@ -133,7 +133,7 @@ public sealed class SecCourseMoneyTests(ApiFixture api)
         var client = api.CreateClient();
         var response = await api.SignUpAsync(client, "/api/auth/signup", new
         {
-            fullName = $"{name} Tutor", email = $"sec-{name.ToLowerInvariant()}-{Guid.NewGuid():N}@example.com", password = "password123",
+            fullName = $"{name} Tutor", email = $"sec-{name.ToLowerInvariant()}-{Guid.NewGuid():N}@example.com", password = "orchid-lantern-73",
             country = "NG", product = "courses", businessName = $"{name} Academy",
         }, Ct);
         response.EnsureSuccessStatusCode();
@@ -149,7 +149,7 @@ public sealed class SecCourseMoneyTests(ApiFixture api)
         var client = api.CreateClient();
         var response = await api.SignUpAsync(client, "/api/auth/learner/signup", new
         {
-            fullName = $"{name} Learner", email = $"sec-{name.ToLowerInvariant()}-{Guid.NewGuid():N}@example.com", password = "password123",
+            fullName = $"{name} Learner", email = $"sec-{name.ToLowerInvariant()}-{Guid.NewGuid():N}@example.com", password = "orchid-lantern-73",
         }, Ct);
         response.EnsureSuccessStatusCode();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", (await Json(response)).GetProperty("accessToken").GetString());

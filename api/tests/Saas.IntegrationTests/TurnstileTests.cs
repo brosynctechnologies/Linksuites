@@ -133,7 +133,7 @@ public sealed class TurnstileTests(ApiFixture api)
 
     private static object BusinessSignup(string email) => new
     {
-        fullName = "Bot Check", email, password = "password123", country = "NG", product = "invoices", businessName = "Bot Check Studio",
+        fullName = "Bot Check", email, password = "orchid-lantern-73", country = "NG", product = "invoices", businessName = "Bot Check Studio",
     };
 
     private static object DemoRequest() => new { schoolName = "Bot Check School", contactName = "Ada", email = Email("demo"), phone = "08031234567", students = 200 };
@@ -148,7 +148,7 @@ public sealed class TurnstileTests(ApiFixture api)
         Assert.False(config.GetProperty("enabled").GetBoolean());
 
         await Json(await Client().PostAsJsonAsync("/api/auth/signup", BusinessSignup(Email("off")), Ct));
-        await Json(await Client().PostAsJsonAsync("/api/auth/learner/signup", new { fullName = "Learner", email = Email("off-learner"), password = "password123" }, Ct));
+        await Json(await Client().PostAsJsonAsync("/api/auth/learner/signup", new { fullName = "Learner", email = Email("off-learner"), password = "orchid-lantern-73" }, Ct));
         Assert.Equal(HttpStatusCode.NoContent, (await Client().PostAsJsonAsync("/api/auth/otp/request", new { email = Email("off-otp") }, Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await Client().PostAsJsonAsync("/api/auth/password/forgot", new { email = Email("off-forgot") }, Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.Accepted, (await Client().PostAsJsonAsync("/api/school-demo-requests", DemoRequest(), Ct)).StatusCode);
@@ -190,9 +190,9 @@ public sealed class TurnstileTests(ApiFixture api)
             {
                 await AssertBotCheckFailed(await Client(token).PostAsJsonAsync("/api/auth/signup", BusinessSignup(Email("refused")), Ct));
                 await AssertBotCheckFailed(await Client(token).PostAsJsonAsync("/api/auth/learner/signup",
-                    new { fullName = "Learner", email = Email("refused-learner"), password = "password123" }, Ct));
+                    new { fullName = "Learner", email = Email("refused-learner"), password = "orchid-lantern-73" }, Ct));
                 await AssertBotCheckFailed(await Client(token).PostAsJsonAsync("/api/auth/parent/signup",
-                    new { fullName = "Parent", email = Email("refused-parent"), password = "password123" }, Ct));
+                    new { fullName = "Parent", email = Email("refused-parent"), password = "orchid-lantern-73" }, Ct));
                 await AssertBotCheckFailed(await Client(token).PostAsJsonAsync("/api/auth/otp/request", new { email = Email("refused-otp") }, Ct));
                 await AssertBotCheckFailed(await Client(token).PostAsJsonAsync("/api/auth/password/forgot", new { email = Email("refused-forgot") }, Ct));
                 await AssertBotCheckFailed(await Client(token).PostAsJsonAsync("/api/school-demo-requests", DemoRequest(), Ct));
@@ -234,7 +234,7 @@ public sealed class TurnstileTests(ApiFixture api)
         await WithProtectionAsync(async () =>
         {
             // A first attempt (right password, no token) just works.
-            await Json(await Client().PostAsJsonAsync("/api/auth/login", new { email, password = "password123" }, Ct));
+            await Json(await Client().PostAsJsonAsync("/api/auth/login", new { email, password = "orchid-lantern-73" }, Ct));
 
             var browser = Client();
             var failed = await browser.PostAsJsonAsync("/api/auth/login", new { email, password = "wrong-password" }, Ct);
@@ -244,22 +244,22 @@ public sealed class TurnstileTests(ApiFixture api)
             Assert.NotEqual("bot_check_failed", problem.GetProperty("code").GetString());
 
             // Now this email needs the check, from any address, and so does that address for any email.
-            await AssertBotCheckFailed(await Client().PostAsJsonAsync("/api/auth/login", new { email, password = "password123" }, Ct));
+            await AssertBotCheckFailed(await Client().PostAsJsonAsync("/api/auth/login", new { email, password = "orchid-lantern-73" }, Ct));
             var addressRetry = new HttpRequestMessage(HttpMethod.Post, "/api/auth/login") { Content = JsonContent.Create(new { email = Email("other"), password = "x-password" }) };
             addressRetry.Headers.Add("X-Forwarded-For", browser.DefaultRequestHeaders.GetValues("X-Forwarded-For").Single());
             await AssertBotCheckFailed(await api.CreateClient().SendAsync(addressRetry, Ct));
 
-            await Json(await Client(FakeTurnstile.Pass).PostAsJsonAsync("/api/auth/login", new { email, password = "password123" }, Ct));
+            await Json(await Client(FakeTurnstile.Pass).PostAsJsonAsync("/api/auth/login", new { email, password = "orchid-lantern-73" }, Ct));
 
             // Customer logins behave the same.
             var learner = Email("learner-login");
             await DisableAsync();
-            (await api.SignUpAsync(api.CreateClient(), "/api/auth/learner/signup", new { fullName = "Learner", email = learner, password = "password123" }, Ct)).EnsureSuccessStatusCode();
+            (await api.SignUpAsync(api.CreateClient(), "/api/auth/learner/signup", new { fullName = "Learner", email = learner, password = "orchid-lantern-73" }, Ct)).EnsureSuccessStatusCode();
             await EnableAsync();
             var bad = await Client().PostAsJsonAsync("/api/auth/learner/login", new { email = learner, password = "nope-nope" }, Ct);
             Assert.True(JsonSerializer.Deserialize<JsonElement>(await bad.Content.ReadAsStringAsync(Ct)).GetProperty("botCheckRequired").GetBoolean());
-            await AssertBotCheckFailed(await Client().PostAsJsonAsync("/api/auth/learner/login", new { email = learner, password = "password123" }, Ct));
-            await Json(await Client(FakeTurnstile.Pass).PostAsJsonAsync("/api/auth/learner/login", new { email = learner, password = "password123" }, Ct));
+            await AssertBotCheckFailed(await Client().PostAsJsonAsync("/api/auth/learner/login", new { email = learner, password = "orchid-lantern-73" }, Ct));
+            await Json(await Client(FakeTurnstile.Pass).PostAsJsonAsync("/api/auth/learner/login", new { email = learner, password = "orchid-lantern-73" }, Ct));
         });
     }
 

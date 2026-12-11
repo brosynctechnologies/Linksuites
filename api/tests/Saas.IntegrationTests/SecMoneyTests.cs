@@ -118,7 +118,7 @@ public sealed class SecMoneyTests(ApiFixture api)
         var client = Host.CreateClient();
         var response = await api.SignUpAsync(client, "/api/auth/signup", new
         {
-            fullName = $"{name} Tutor", email = $"{name.ToLowerInvariant()}-{Guid.NewGuid():N}@example.com", password = "password123",
+            fullName = $"{name} Tutor", email = $"{name.ToLowerInvariant()}-{Guid.NewGuid():N}@example.com", password = "orchid-lantern-73",
             country = "NG", product = "courses", businessName = $"{name} Academy",
         }, Ct);
         response.EnsureSuccessStatusCode();
@@ -143,10 +143,10 @@ public sealed class SecMoneyTests(ApiFixture api)
     private async Task<HttpClient> AdminAsync()
     {
         var admin = api.CreateClient();
-        var login = await api.SignUpAsync(admin, "/api/auth/learner/signup", new { fullName = "Admin", email = ApiFixture.AdminEmail, password = "password123" }, Ct);
+        var login = await api.SignUpAsync(admin, "/api/auth/learner/signup", new { fullName = "Admin", email = ApiFixture.AdminEmail, password = "orchid-lantern-73" }, Ct);
         if (!login.IsSuccessStatusCode)
-            (await admin.PostAsJsonAsync("/api/auth/learner/login", new { email = ApiFixture.AdminEmail, password = "password123" }, Ct)).EnsureSuccessStatusCode();
-        return (await PlatformAuthTests.PanelLoginAsync(api, ApiFixture.AdminEmail, "password123")).Client;
+            (await admin.PostAsJsonAsync("/api/auth/learner/login", new { email = ApiFixture.AdminEmail, password = "orchid-lantern-73" }, Ct)).EnsureSuccessStatusCode();
+        return (await PlatformAuthTests.PanelLoginAsync(api, ApiFixture.AdminEmail, "orchid-lantern-73")).Client;
     }
 
     private Task<Payout> PayoutAsync(Guid id) => api.WithDbAsync(db => db.Payouts.IgnoreQueryFilters().AsNoTracking().SingleAsync(p => p.Id == id, Ct));
