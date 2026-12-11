@@ -10,6 +10,7 @@ export class ApiError extends Error {
   detail?: string;
   errors?: Record<string, string[]>;
   code?: string;
+  private problemBody?: ProblemDetails;
   /** Import confirm (409 import_errors): the rows that still have errors. */
   rows?: ImportRowDto[];
 
@@ -17,12 +18,19 @@ export class ApiError extends Error {
     const firstFieldError = problem.errors ? Object.values(problem.errors).flat()[0] : undefined;
     super(problem.detail || firstFieldError || problem.title || defaultMessage(status));
     this.name = "ApiError";
+    this.problemBody = problem;
     this.status = status;
     this.title = problem.title;
     this.detail = problem.detail;
     this.errors = problem.errors;
     this.code = problem.code;
     this.rows = problem.rows;
+  }
+
+  /** Pay as you go: which paid places are full and how many more to add, so the page can offer a top-up. */
+  get placesFull(): { unit: "students" | "staff"; paid: number; used: number; needed: number } | null {
+    const p = this.problemBody;
+    return p?.reason === "places_full" && p.unit ? { unit: p.unit, paid: p.paid ?? 0, used: p.used ?? 0, needed: p.needed ?? 1 } : null;
   }
 
   get isPlanLimit() {

@@ -11,6 +11,8 @@ import { usePlanPaymentReturn } from "@/lib/plan-payment";
 import { LogoCard } from "@/components/branding";
 import { PlanPaymentNotice } from "@/components/plan-payment-notice";
 import { PendingTransferNotice, PlanTransferPanel } from "@/components/plan-transfer";
+import { PaygCard } from "@/components/payg-card";
+import { PAYG_CODE, type PaygStatus } from "@/lib/payg";
 import { qs, useApi } from "@/lib/use-api";
 import type { BillingDto, CarePaystackSettingsDto, CareSetupDto, ClinicDto, PlanDto, PriceItemDto, SaveClinicProfileRequest } from "@/lib/types";
 import {
@@ -220,15 +222,20 @@ function ProfileForm({ clinic, readOnly, onSaved }: { clinic: ClinicDto; readOnl
 function PlanCard() {
   const { access } = useCare();
   const billing = useApi<BillingDto>("/api/billing");
+  const payg = useApi<PaygStatus>("/api/billing/payg");
   const checkout = useAction();
   // Back from the secure checkout with ?ref= (the API returns CareLink payers here): confirm it, then show the new plan.
-  const payment = usePlanPaymentReturn(billing.reload);
+  const payment = usePlanPaymentReturn(() => {
+    billing.reload();
+    payg.reload();
+  });
   // While online payment is off, a plan is paid by bank transfer: the plan whose transfer details are open.
   const [transferPlan, setTransferPlan] = useState<PlanDto | null>(null);
   if (billing.error) return <ApiErrorView error={billing.error} onRetry={billing.reload} />;
   if (!billing.data) return null;
   const { currentPlan, plans, usage, subscription, paymentsEnabled } = billing.data;
-  const upgrades = plans.filter((p) => p.priceMinor > currentPlan.priceMinor);
+  // Pay as you go has its own card below, not an upgrade button.
+  const upgrades = plans.filter((p) => p.code !== PAYG_CODE && p.priceMinor > currentPlan.priceMinor);
   // Bank transfer is offered only while online payment is off (the API sends the details only then).
   const bank = paymentsEnabled ? null : (billing.data.bankTransfer ?? null);
   const canPay = access.isDirector && !access.readOnly;
@@ -247,7 +254,7 @@ function PlanCard() {
         <PlanPaymentNotice payment={payment} />
       </div>
       <p className="-mt-1 mb-4 text-sm text-slate-700">
-        {currentPlan.priceMinor === 0 ? "Free" : `${naira(currentPlan.priceMinor)} a month`}
+        {currentPlan.code === PAYG_CODE ? "Pay as you go" : currentPlan.priceMinor === 0 ? "Free" : `${naira(currentPlan.priceMinor)} a month`}
         {subscription?.currentPeriodEnd ? `, paid to ${formatDay(subscription.currentPeriodEnd.slice(0, 10))}` : ""}
         {subscription?.complimentary ? " (complimentary)" : ""}.
       </p>
@@ -300,6 +307,21 @@ function PlanCard() {
       <div className="mt-3">
         <ErrorBox error={checkout.error} />
       </div>
+      {payg.data && (
+        <div className="mt-5">
+          <PaygCard
+            status={payg.data}
+            canPay={canPay}
+            paymentsEnabled={paymentsEnabled}
+            bank={bank}
+            offerTransfer={offerTransfer}
+            onChanged={() => {
+              billing.reload();
+              payg.reload();
+            }}
+          />
+        </div>
+      )}
     </Card>
   );
 }

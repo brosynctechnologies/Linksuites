@@ -240,9 +240,15 @@ export function ErrorBox({ error, onRetry }: { error: ApiError | string | null |
   if (!error) return null;
   const message = typeof error === "string" ? error : error.message;
   const extra = typeof error === "string" ? [] : error.fieldMessages.filter((m) => m !== message);
+  const full = typeof error === "string" ? null : error.placesFull;
   return (
     <div role="alert" className="rounded-control border-l-[3px] border-arterial bg-arterial-wash px-3 py-2.5 text-sm text-arterial-dark">
       <p>{message}</p>
+      {full && (
+        <Link href={`/app/settings?topup=${full.unit}&n=${full.needed}#plan`} className="mt-1.5 inline-block font-semibold underline underline-offset-2">
+          Top up {full.needed} {full.unit === "staff" ? "staff" : full.needed === 1 ? "student" : "students"} {full.needed === 1 ? "place" : "places"}
+        </Link>
+      )}
       {extra.length > 0 && (
         <ul className="mt-1 list-disc pl-5">
           {extra.map((m) => (
@@ -299,6 +305,7 @@ export function UpgradePrompt({ message, plan }: { message?: string; plan?: stri
 /** Render an API error, switching to the upgrade prompt for 402 plan_limit. */
 export function ApiErrorView({ error, onRetry, plan }: { error: ApiError | null | undefined; onRetry?: () => void; plan?: string }) {
   if (!error) return null;
+  if (error.placesFull) return <ErrorBox error={error} />; // pay as you go: a top-up, not another plan
   if (error.isPlanLimit) return <UpgradePrompt message={error.detail} plan={plan} />;
   return <ErrorBox error={error} onRetry={onRetry} />;
 }

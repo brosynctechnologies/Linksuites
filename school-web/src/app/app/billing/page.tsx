@@ -10,6 +10,8 @@ import { formatStampDay, naira } from "@/lib/format";
 import { can } from "@/lib/roles";
 import { usePlanPaymentReturn } from "@/lib/plan-payment";
 import { PendingTransferNotice, PlanTransferPanel } from "@/components/plan-transfer";
+import { PaygCard } from "@/components/payg-card";
+import { PAYG_CODE, type PaygStatus } from "@/lib/payg";
 import { useApi } from "@/lib/use-api";
 import type { BillingDto, PlanDto } from "@/lib/types";
 
@@ -22,6 +24,7 @@ function intervalWord(interval: string) {
 
 export default function BillingPage() {
   const { data, error, reload } = useApi<BillingDto>("/api/billing");
+  const payg = useApi<PaygStatus>("/api/billing/payg");
   const auth = useAuth();
   const isProprietor = can(auth?.tenant?.role, "billing.manage");
   // A support view can look at the plan but not buy one.
@@ -32,7 +35,10 @@ export default function BillingPage() {
   const [transferPlan, setTransferPlan] = useState<PlanDto | null>(null);
 
   // Back from the secure checkout with ?ref=: confirm the payment with the provider, and show the new plan once it is active.
-  const payment = usePlanPaymentReturn(reload);
+  const payment = usePlanPaymentReturn(() => {
+    reload();
+    payg.reload();
+  });
 
   async function pay(plan: PlanDto) {
     setBusy(plan.code);
@@ -62,7 +68,8 @@ export default function BillingPage() {
   const offerTransfer = !(bank && data.pendingTransfer);
   const usage = Array.isArray(data.usage?.items) ? data.usage.items : [];
   // Free, Standard, Premium: cheapest first, whatever order the API returns.
-  const plans = [...(data.plans ?? [])].sort((a, b) => a.priceMinor - b.priceMinor);
+  // Pay as you go has its own card below, not a row among the fixed plans.
+  const plans = [...(data.plans ?? [])].filter((p) => p.code !== PAYG_CODE).sort((a, b) => a.priceMinor - b.priceMinor);
   const currentRank = plans.findIndex((p) => p.code === currentPlan.code);
   const isUpgrade = (plan: PlanDto) => {
     const rank = plans.findIndex((p) => p.code === plan.code);
@@ -117,6 +124,19 @@ export default function BillingPage() {
         />
       )}
       {!isProprietor && <Notice tone="info">Only the proprietor can change the plan.</Notice>}
+      {payg.data && (
+        <PaygCard
+          status={payg.data}
+          canPay={canPay}
+          paymentsEnabled={data.paymentsEnabled}
+          bank={bank}
+          offerTransfer={offerTransfer}
+          onChanged={() => {
+            reload();
+            payg.reload();
+          }}
+        />
+      )}
       {checkoutError && <ErrorBox error={checkoutError} />}
 
       <div className="ruled-sheet">

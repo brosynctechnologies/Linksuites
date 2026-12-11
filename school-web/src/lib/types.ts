@@ -4,6 +4,12 @@ import type { BankTransfer, PendingTransfer } from "@/lib/plan-payment";
 // Enums travel as strings. Dates are "YYYY-MM-DD"; instants are ISO 8601 with an offset.
 
 export interface ProblemDetails {
+  /** Pay as you go: the places are full (402 plan_limit, or 409 import_over_plan). */
+  reason?: string;
+  unit?: "students" | "staff";
+  paid?: number;
+  used?: number;
+  needed?: number;
   type?: string;
   title?: string;
   status?: number;

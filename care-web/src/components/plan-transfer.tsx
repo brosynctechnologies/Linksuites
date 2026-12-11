@@ -51,9 +51,11 @@ function Detail({ label, value, copy }: { label: string; value: string; copy?: b
  * Paying for a plan by bank transfer while online payment is off: the amount, the company account and the reference for the transfer
  * note, then "I've sent the transfer", which records the claim for LinkSuite to confirm.
  */
-export function PlanTransferPanel({ plan, bank, onClaimed, onClose }: {
+export function PlanTransferPanel({ plan, bank, claim: claimWith, onClaimed, onClose }: {
   plan: TransferPlan;
   bank: BankTransfer;
+  /** Records the claim another way (pay as you go); by default it claims the plan by its code. */
+  claim?: (reference: string) => Promise<PendingTransfer>;
   onClaimed: (claim: PendingTransfer) => void;
   onClose: () => void;
 }) {
@@ -68,13 +70,13 @@ export function PlanTransferPanel({ plan, bank, onClaimed, onClose }: {
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     panel.current?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
     heading.current?.focus({ preventScroll: true });
-  }, [plan.code]);
+  }, [plan.code, plan.name]);
 
   async function claim() {
     setBusy(true);
     setError(null);
     try {
-      onClaimed(await claimTransfer(plan.code, bank.reference));
+      onClaimed(await (claimWith ? claimWith(bank.reference) : claimTransfer(plan.code, bank.reference)));
     } catch (e) {
       setError(toApiError(e));
       setBusy(false);
