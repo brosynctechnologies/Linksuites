@@ -40,6 +40,28 @@ school member. Teachers only read the classes they teach, except where a row say
 Limit keys: `students`, `team_seats`, `online_fees`, `remove_branding`, `branches` (Premium 10, others 0). Hitting a limit is **402**
 `code: "plan_limit"`; existing records are never blocked. School fee payments go to the **school's own** Paystack account, not the platform's.
 
+### Pay as you go
+
+Per student and staff login, for the current term (4 months when no usable term is set). Off until admin turns it on
+(`docs/PLATFORM_API.md`, "Pay as you go").
+
+Business side (`/api/billing/payg`; any member reads, the owner pays):
+
+- `GET /api/billing/payg` → `{ enabled, quote, running }`. `quote`: `{ product, periodStart, periodEnd, fallbackPeriod, lines[] { unit,
+  places, unitPriceMinor, amountMinor }, overageMinor, overagePatients, minimumMinor, totalMinor, unitPrices }`, priced from today's
+  headcount (staff = active members other than the owner plus pending invitations). `running` (a period in use now): `{ subscriptionId,
+  periodStart, periodEnd, paid, unitPrices, used { students, staff, patientsSeen }, patientsOver }`.
+- `POST /api/billing/payg/checkout` `{ students?, staff?, patients? }` → `{ authorizationUrl }`. Places below today's count are raised
+  to it; the total is never below the minimum. While a period runs, the new one starts when it ends.
+  `POST /api/billing/payg/transfer` (same body plus `reference`) claims a bank transfer instead (while online payment is off).
+- `POST /api/billing/payg/topup/checkout` and `/topup/transfer`: extra places on the running period, at its prices, to its end.
+  409 `payg_not_running` without one.
+- Refusals: 409 `payg_off` (not offered; top-ups still work), 409 `demo_business`, 400 for negative places or units the product
+  doesn't charge for. `POST /api/billing/checkout` refuses `planCode: "payg"` (400).
+- **Full places:** adding a student (or restoring one to Active) or inviting staff beyond the paid places answers 402 `plan_limit` with
+  `reason: "places_full"`, `unit` (`students` | `staff`), `paid`, `used`, `needed`. A student import over the places is refused whole
+  with the same members on its 409 `import_over_plan`. The pages link "Top up N places" to billing with the numbers filled in.
+
 ## Branches (wave 4 multi-branch)
 
 A proprietor with several campuses runs each as its own school (own students, staff, fees, plan) and groups them under `/api/group` (shared

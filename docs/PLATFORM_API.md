@@ -431,6 +431,30 @@ payments) and Hospital (₦75,000 a month: 60 staff, 150 beds, online payments, 
 active beds and patients (every registered patient, unlimited). Patient bill payments go to the clinic's own Paystack account and are
 not platform payments. The console's business detail never shows clinical facts.
 
+### Pay as you go (SchoolLink, CareLink; Finance)
+
+A hidden plan `payg` per product (pricing `PerPerson`): SchoolLink charges per student and staff login for a term (the school's
+current term, or 4 months when there is none or it ends within 14 days); CareLink per staff login and patient (a monthly allowance)
+for a month. It copies the top plan's features and limits (Premium, Hospital); the paid places replace the counted limits
+(`students`, `team_seats` = staff places + 1 for the owner, `patients`). It ships **off**: admin turns it on.
+
+- `GET /api/platform/payg/{product}` → `{ product, enabled, units, unitPrices, minimumMinor, planId, rates[], businesses[] }`.
+  `rates[]`: `{ tenantId, businessName, unitPrices, minimumMinor, note, setByName, at }`. `businesses[]` (periods running now):
+  `{ tenantId, name, periodEnd, paid, used { students, staff, patientsSeen }, patientsOver, overageOwedMinor, lastPaidAt, complimentary }`.
+  404 for a product without pay as you go.
+- `PUT /api/platform/payg/{product}` `{ enabled, unitPrices, minimumMinor }`: every unit of the product priced above zero, nothing
+  else; minimum 0 or more (kobo). Off hides the plan from new buyers; running periods carry on and can still be topped up. New prices
+  apply from each business's next payment (a period keeps the prices it was paid at). Audit `payg.settings`.
+- `PUT /api/platform/payg/{product}/rates/{tenantId}` `{ unitPrices, minimumMinor, note? }`: a special rate for one business of that
+  product (400 for another product's business). It may name only some units; the rest keep the product price. One per business and
+  product. Audit `payg.rate_set`. `DELETE` the same path → 204, audit `payg.rate_removed`.
+- **Comps:** `POST /api/platform/businesses/{id}/comp` takes `places { students?, staff?, patients? }`, required for `planCode: "payg"`
+  (at least one above zero; 400 `places` otherwise). Staff places exclude the owner.
+- **MRR** counts a pay-as-you-go period's price plus the top-ups paid on it, spread over the period's length in months. Periods paid
+  ahead (not started yet) aren't counted, for any plan.
+- **Payments:** purpose `subscription`, with metadata `payg` = `start` | `topup`, `places.<unit>`, `unit.<unit>` (price in kobo),
+  `periodStart`, `periodEnd` (ISO, UTC), `overageSubs` (CareLink months whose overage the payment settles), `subscriptionId` (top-up).
+
 ### Moderation (Moderator) — existing routes
 - Courses (`docs/COURSES_API.md`, admin section): `GET /api/admin/course-reviews`, `POST /api/admin/course-reviews/{id}` `{ approve, note }`,
   `GET/POST/PUT /api/admin/categories[/{id}]`.

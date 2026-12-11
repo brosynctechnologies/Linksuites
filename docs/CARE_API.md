@@ -556,3 +556,27 @@ Appointment reminders by SMS: when the clinic switches on `AppointmentReminder` 
 the day-before reminder also texts the patient's own phone: "{First} has an appointment at {clinic} tomorrow at {HH:mm}." Never the
 reason or any clinical detail; never to a deceased patient. Routes, pricing and quiet hours: `docs/PLATFORM_API.md`, "Paid SMS in the
 product apps".
+
+## Pay as you go (`/api/billing/payg`)
+
+Per staff login and patient a month. The patient figure is an allowance: patients are never refused. Patients seen in a month
+(visits arrived, appointments checked in or done, admissions overlapping the month, each patient once) above the allowance are charged
+at the patient price with the next month's payment (`quote.overageMinor`, `overagePatients`). Off until admin turns it on
+(`docs/PLATFORM_API.md`, "Pay as you go").
+
+Business side (`/api/billing/payg`; any member reads, the owner pays):
+
+- `GET /api/billing/payg` → `{ enabled, quote, running }`. `quote`: `{ product, periodStart, periodEnd, fallbackPeriod, lines[] { unit,
+  places, unitPriceMinor, amountMinor }, overageMinor, overagePatients, minimumMinor, totalMinor, unitPrices }`, priced from today's
+  headcount (staff = active members other than the owner plus pending invitations). `running` (a period in use now): `{ subscriptionId,
+  periodStart, periodEnd, paid, unitPrices, used { students, staff, patientsSeen }, patientsOver }`.
+- `POST /api/billing/payg/checkout` `{ students?, staff?, patients? }` → `{ authorizationUrl }`. Places below today's count are raised
+  to it; the total is never below the minimum. While a period runs, the new one starts when it ends.
+  `POST /api/billing/payg/transfer` (same body plus `reference`) claims a bank transfer instead (while online payment is off).
+- `POST /api/billing/payg/topup/checkout` and `/topup/transfer`: extra places on the running period, at its prices, to its end.
+  409 `payg_not_running` without one.
+- Refusals: 409 `payg_off` (not offered; top-ups still work), 409 `demo_business`, 400 for negative places or units the product
+  doesn't charge for. `POST /api/billing/checkout` refuses `planCode: "payg"` (400).
+- **Full places:** adding a student (or restoring one to Active) or inviting staff beyond the paid places answers 402 `plan_limit` with
+  `reason: "places_full"`, `unit` (`students` | `staff`), `paid`, `used`, `needed`. A student import over the places is refused whole
+  with the same members on its 409 `import_over_plan`. The pages link "Top up N places" to billing with the numbers filled in.

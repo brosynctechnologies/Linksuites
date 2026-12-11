@@ -653,6 +653,10 @@ and chat transcript under smartplay agent-transcripts.
 
 ---
 
+- **Pay as you go (Dec 2026):** SchoolLink and CareLink `payg` plans ship hidden (off). Finance or a super admin turns them on and
+  sets prices in the console (Money > Pay as you go). Migration `PayAsYouGo` adds the columns and the `payg_rates` table; the seeder
+  adds the two plans. See `docs/PLATFORM_API.md`, "Pay as you go".
+
 ## Next steps for the next agent (in order)
 
 1. Confirm the user added the deploy key (`ssh healthtutor-vps "ssh -T git@github-linksuite"`), then clone to `/opt/linksuite` (command above).
