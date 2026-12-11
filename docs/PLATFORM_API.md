@@ -19,8 +19,8 @@ see names and roles; where an address identifies a row (health page) they see it
 
 | Method | Path | Body | Returns |
 |---|---|---|---|
-| POST | `/api/platform/auth/login` | `{ email, password }` | `{ challengeId }` and emails a 6-digit code (template "admin.code"). Any failure (wrong password, not an admin, locked) is **400** with the same `detail`. Too many codes: 400 "Too many codes requested…" |
-| POST | `/api/platform/auth/verify` | `{ challengeId, code }` | `AuthResponse { accessToken, refreshToken: "", expiresAt, user: { id, fullName, email, isPlatformAdmin, platformRole }, tenant: null }`. Wrong/expired code: 400; 5 wrong tries burn the challenge. |
+| POST | `/api/platform/auth/login` | `{ email, password }` | `{ challengeId, method }`. `method: "email"`: a 6-digit code was emailed (template "admin.code"). `method: "authenticator"`: the admin has an authenticator app set up, nothing is emailed; answer with the app's code or a recovery code. Any failure (wrong password, not an admin, locked) is **400** with the same `detail`. Too many emailed codes: 400 "Too many codes requested…" |
+| POST | `/api/platform/auth/verify` | `{ challengeId, code }` | `AuthResponse { accessToken, refreshToken: "", expiresAt, user: { id, fullName, email, isPlatformAdmin, platformRole }, tenant: null }`. Wrong/expired code: 400; 5 wrong tries burn the challenge; 20 wrong codes in 24 hours stop code sign-in for the address (emailed and authenticator codes count together). An emailed challenge is refused once the admin has set up an authenticator app. |
 | POST | `/api/platform/auth/logout` (admin token) | | 204. Ends this session on the server; the token gets 401 from then on. |
 
 **Lockout.** The console keeps its own count of failed sign-ins, separate from the customer apps' lockout: 5 wrong passwords lock
@@ -48,8 +48,34 @@ Customer-app access tokens are not session-backed: they keep working for up to 1
 reset. Their refresh tokens are revoked at once.
 
 ### Current admin
-`GET /api/platform/me` (any role) → `{ id, fullName, email, platformRole, sessionExpiresAt }`. The role is read from the database, so
-call this on load and every few minutes and rebuild the menus from it. 403 once the admin has been removed.
+`GET /api/platform/me` (any role) → `{ id, fullName, email, platformRole, sessionExpiresAt, authenticatorEnabled, mustSetUpAuthenticator }`.
+The role is read from the database, so call this on load and every few minutes and rebuild the menus from it. 403 once the admin has
+been removed. `mustSetUpAuthenticator`: see below.
+
+### Authenticator app (two-step sign-in)
+
+Any admin can sign in with a code from an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password…) instead of an
+emailed one. RFC 6238: SHA-1, 6 digits, 30-second steps; a code one step either side of now is accepted, and each step's code works
+once (the last used step is stored). The secret is stored encrypted (`ISecretProtector`), is returned only by `setup`, and never goes
+into the audit log or a log line. Recovery codes are stored as keyed hashes.
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| GET | `/api/platform/account/authenticator` | | `{ enabled, enabledAt, recoveryCodesLeft, required }` |
+| POST | `/api/platform/account/authenticator/setup` | | `{ secret, otpauthUri, qrSvg }` (shown once; issuer "LinkSuite Admin", account = the admin's email; the QR code is an SVG drawn by the API). Starting again before confirming replaces the secret. 409 when already on. |
+| POST | `/api/platform/account/authenticator/confirm` | `{ code }` | `{ recoveryCodes: string[10] }` (shown once, like `abcde-23456`). 400 on `code` when wrong. Audited `admin.totp_enabled`. |
+| POST | `/api/platform/account/authenticator/recovery-codes` | `{ code }` | new `{ recoveryCodes }`; the old ones stop working. Needs the app's current code (not a recovery code). Audited `admin.totp_recovery_regenerated`. |
+| POST | `/api/platform/account/authenticator/disable` | `{ code }` | 204. Needs the app's current code. 409 while every admin must have one. Audited `admin.totp_disabled`. |
+| GET | `/api/platform/settings/admin-sign-in` (SuperAdmin) | | `{ requireAuthenticator, updatedAt, updatedByName }` |
+| PUT | `/api/platform/settings/admin-sign-in` (SuperAdmin) | `{ requireAuthenticator }` | the same shape. Switching on is 409 unless the super admin has their own app set up. Audited `admin.require_totp`. |
+| POST | `/api/platform/admins/{id}/reset-authenticator` (SuperAdmin) | | 204. Removes another admin's app and recovery codes (a lost phone); they are emailed (template "admin.totp_reset") and sign in with an emailed code again. 400 for your own (turn it off instead), 404 unknown admin, 409 when they have none, or (while required) when no other super admin would still have one. Audited `admin.totp_reset`. |
+
+The code-checking routes (`confirm`, `recovery-codes`, `disable`) are also held to the one-time-code rate limit per IP. A recovery
+code used at sign-in is spent and audited as `admin.totp_recovery_used`.
+
+**Requiring it.** While `requireAuthenticator` is on, an admin without an app still signs in (password and emailed code), but every
+admin route answers **403** `code: "authenticator_required"` except `/api/platform/me` (`mustSetUpAuthenticator: true`), the
+`/api/platform/account/authenticator` routes and sign-out. The console shows only set-up until it's done.
 
 ## Passwords (every product and the console)
 
@@ -781,6 +807,17 @@ dotnet Saas.Api.dll admin grant <email> <SuperAdmin|Moderator|Finance|Support>
 It makes that account an active admin with the role (restoring a removed one) and exits instead of starting the API. The account must
 already exist (sign up first); the command never creates logins. Exit codes: 0 granted, 1 no account with that email, 2 bad command
 (prints the usage). Audited as `admin.grant_cli`. The admin then signs in to the console as usual, with their password and an emailed code.
+
+If an admin has lost their phone and their recovery codes and no other super admin can reset it in the console:
+
+```
+dotnet Saas.Api.dll admin reset-totp <email>
+```
+
+It removes that account's authenticator app and recovery codes (exit 0; also 0 with a note when there was none), 1 when no account uses
+the email, 2 for a bad command. Audited as `admin.totp_reset_cli`. The admin then signs in with their password and an emailed code, and
+sets up a new app on the Security page (straight away if every admin must have one). On the VPS:
+`docker compose -f docker-compose.vps.yml exec -T api dotnet Saas.Api.dll admin reset-totp <email>`.
 
 ## In-app notifications (`/api/me/notifications`)
 
