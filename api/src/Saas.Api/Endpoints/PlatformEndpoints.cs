@@ -56,7 +56,7 @@ public static class PlatformEndpoints
             .RequireRateLimiting(RateLimits.Admin);
         self.MapGet("/me", (ClaimsPrincipal principal, PlatformMeService s, CancellationToken ct) => s.GetAsync(principal, ct));
         var authenticator = self.MapGroup("/account/authenticator");
-        authenticator.MapGet("", (AdminAuthenticatorService s, CancellationToken ct) => s.StatusAsync(ct));
+        authenticator.MapGet("/", (AdminAuthenticatorService s, CancellationToken ct) => s.StatusAsync(ct));
         authenticator.MapPost("/setup", (AdminAuthenticatorService s, CancellationToken ct) => s.SetupAsync(ct));
         // The routes that check a code from the app are also held to the one-time-code limit per IP (guessing with a stolen session).
         authenticator.MapPost("/confirm", (AuthenticatorCodeRequest r, AdminAuthenticatorService s, CancellationToken ct) => s.ConfirmAsync(r, ct))

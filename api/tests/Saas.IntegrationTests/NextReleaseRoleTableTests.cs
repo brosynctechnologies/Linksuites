@@ -25,7 +25,7 @@ public sealed partial class NextReleaseRoleTableTests(ApiFixture api)
         ["GET /api/platform/me"] = null,
         ["GET /api/platform/health"] = null,
         // Every admin's own authenticator app (also reachable while the "require it" switch sends them to set one up).
-        ["GET /api/platform/account/authenticator"] = null,
+        ["GET /api/platform/account/authenticator/"] = null,
         ["POST /api/platform/account/authenticator/setup"] = null,
         ["POST /api/platform/account/authenticator/confirm"] = null,
         ["POST /api/platform/account/authenticator/disable"] = null,
