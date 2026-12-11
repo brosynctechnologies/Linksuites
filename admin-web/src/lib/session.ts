@@ -11,6 +11,8 @@ export interface AdminSession {
   accessToken: string;
   expiresAt: string;
   user: AdminUser;
+  /** From GET /api/platform/me (or a 403 `authenticator_required`): the console shows only authenticator set-up until it's done. */
+  mustSetUpAuthenticator?: boolean;
 }
 
 const KEY = "adminlink.session";
@@ -76,14 +78,24 @@ export function applyMe(me: PlatformMe) {
   if (!s || s.user.id !== me.id) return;
   const user: AdminUser = { ...s.user, fullName: me.fullName, email: me.email, platformRole: me.platformRole, isPlatformAdmin: true };
   const expiresAt = me.sessionExpiresAt ?? s.expiresAt;
+  const mustSetUpAuthenticator = me.mustSetUpAuthenticator;
   const same =
+    !!s.mustSetUpAuthenticator === mustSetUpAuthenticator &&
     user.fullName === s.user.fullName &&
     user.email === s.user.email &&
     user.platformRole === s.user.platformRole &&
     user.isPlatformAdmin === s.user.isPlatformAdmin &&
     new Date(expiresAt).getTime() === new Date(s.expiresAt).getTime();
   if (same) return;
-  write(KEY, JSON.stringify({ ...s, user, expiresAt } satisfies AdminSession));
+  write(KEY, JSON.stringify({ ...s, user, expiresAt, mustSetUpAuthenticator } satisfies AdminSession));
+  emit();
+}
+
+/** The API refused a request with 403 `authenticator_required`: show set-up now rather than at the next /me check. */
+export function requireAuthenticatorSetup() {
+  const s = getSession();
+  if (!s || s.mustSetUpAuthenticator) return;
+  write(KEY, JSON.stringify({ ...s, mustSetUpAuthenticator: true } satisfies AdminSession));
   emit();
 }
 

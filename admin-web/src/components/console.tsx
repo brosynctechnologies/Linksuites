@@ -9,6 +9,7 @@ import { can, ROLE_LABEL, type Area } from "@/lib/roles";
 import { ACCESS_REMOVED_NOTE, applyMe, endSession, SESSION_ENDED_NOTE, useHydrated, useSession, type AdminSession } from "@/lib/session";
 import type { OverviewDto, PlatformMe } from "@/lib/types";
 import { useNow } from "@/lib/use-now";
+import { AuthenticatorSetupFlow } from "./authenticator";
 import { CloseIcon, LogoutIcon, MenuIcon } from "./icons";
 import { isActive, NAV, type NavItem } from "./nav";
 import { SignIn } from "./sign-in";
@@ -109,6 +110,12 @@ export function Console({ children }: { children: ReactNode }) {
 
   if (!hydrated) return <Loading label="Opening the console…" />;
   if (!session || expired) return <SignIn />;
+  if (session.mustSetUpAuthenticator)
+    return (
+      <ToastProvider>
+        <RequiredSetup />
+      </ToastProvider>
+    );
 
   return (
     <SessionContext.Provider value={session}>
@@ -120,6 +127,48 @@ export function Console({ children }: { children: ReactNode }) {
         </QueueProvider>
       </ToastProvider>
     </SessionContext.Provider>
+  );
+}
+
+/**
+ * Every admin must use an authenticator app and this one hasn't set one up: the API refuses everything else, so the console shows only
+ * set-up (and sign out) until it's done, then reloads who they are.
+ */
+function RequiredSetup() {
+  const [signingOut, setSigningOut] = useState(false);
+  async function signOut() {
+    setSigningOut(true);
+    try {
+      await api("/api/platform/auth/logout", { method: "POST" });
+    } catch {
+      /* the local session ends either way */
+    }
+    endSession(null);
+  }
+  async function done() {
+    try {
+      applyMe(await api<PlatformMe>("/api/platform/me"));
+    } catch {
+      /* the regular /me check catches up */
+    }
+  }
+  return (
+    <div className="flex min-h-dvh flex-col bg-concrete">
+      <div className="flex h-9 items-center gap-3 bg-caution pr-2 text-sm font-semibold text-graphite">
+        <span className="caution-stripe h-full w-10" aria-hidden="true" />
+        Admin console
+        <button type="button" onClick={signOut} disabled={signingOut} className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-control px-2 text-xs hover:bg-graphite/10">
+          <LogoutIcon className="h-4 w-4" /> Sign out
+        </button>
+      </div>
+      <main className="flex flex-1 items-start justify-center px-4 py-12">
+        <div className="w-full max-w-lg rounded-panel border border-line bg-surface p-6">
+          <h1 className="text-xl font-semibold">Set up an authenticator app</h1>
+          <p className="mt-1 mb-4 text-sm text-muted">A super admin requires every admin to sign in with an authenticator app. Set yours up to continue.</p>
+          <AuthenticatorSetupFlow onDone={done} />
+        </div>
+      </main>
+    </div>
   );
 }
 

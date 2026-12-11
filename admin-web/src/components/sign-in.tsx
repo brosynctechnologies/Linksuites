@@ -5,13 +5,18 @@ import { useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEve
 import { api, toApiError, type ApiError } from "@/lib/api";
 import { maskEmail } from "@/lib/format";
 import { setSession, useEndedNote } from "@/lib/session";
-import type { AuthResponse } from "@/lib/types";
+import type { AuthResponse, PlatformChallenge } from "@/lib/types";
 import { Button, ErrorPanel, Input, cx } from "./ui";
 
-/** Email + password, then the 6-digit code emailed to the admin. */
+/**
+ * Email + password, then a 6-digit code: from the admin's authenticator app when they have one set up (or one of their recovery codes),
+ * otherwise the code emailed to them.
+ */
 export function SignIn({ onSignedIn }: { onSignedIn?: () => void }) {
   const ended = useEndedNote();
-  const [step, setStep] = useState<"password" | "code">("password");
+  const [step, setStep] = useState<"password" | "code" | "authenticator">("password");
+  const [useRecovery, setUseRecovery] = useState(false);
+  const [recoveryCode, setRecoveryCode] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [challengeId, setChallengeId] = useState("");
@@ -20,8 +25,9 @@ export function SignIn({ onSignedIn }: { onSignedIn?: () => void }) {
   const [resent, setResent] = useState(false);
 
   async function requestCode() {
-    const res = await api<{ challengeId: string }>("/api/platform/auth/login", { method: "POST", body: { email: email.trim(), password }, auth: false });
+    const res = await api<PlatformChallenge>("/api/platform/auth/login", { method: "POST", body: { email: email.trim(), password }, auth: false });
     setChallengeId(res.challengeId);
+    return res.method;
   }
 
   async function submitPassword(e: FormEvent) {
@@ -29,8 +35,10 @@ export function SignIn({ onSignedIn }: { onSignedIn?: () => void }) {
     setBusy(true);
     setError(null);
     try {
-      await requestCode();
-      setStep("code");
+      const method = await requestCode();
+      setUseRecovery(false);
+      setRecoveryCode("");
+      setStep(method === "authenticator" ? "authenticator" : "code");
     } catch (err) {
       setError(toApiError(err));
     } finally {
@@ -81,7 +89,65 @@ export function SignIn({ onSignedIn }: { onSignedIn?: () => void }) {
         </p>
       )}
 
-      {step === "password" ? (
+      {step === "authenticator" ? (
+        <div className="mt-5 space-y-4">
+          {!useRecovery ? (
+            <>
+              <p className="text-sm">Enter the 6-digit code your authenticator app shows for LinkSuite Admin. Nothing is emailed.</p>
+              <CodeInput disabled={busy} onComplete={verify} invalid={!!error} />
+            </>
+          ) : (
+            <form
+              className="space-y-3"
+              noValidate
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (recoveryCode.trim()) void verify(recoveryCode.trim());
+              }}
+            >
+              <Input
+                label="Recovery code"
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                value={recoveryCode}
+                onChange={(e) => setRecoveryCode(e.target.value)}
+                hint="One of the codes you saved when you set up the app, like abcde-23456. Each works once."
+                className="font-mono"
+                autoFocus
+              />
+              <Button type="submit" className="w-full" loading={busy} disabled={!recoveryCode.trim()}>
+                Sign in
+              </Button>
+            </form>
+          )}
+          {error && <ErrorPanel error={error} />}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+            <button
+              type="button"
+              className="min-h-10 font-medium underline underline-offset-2"
+              onClick={() => {
+                setUseRecovery((v) => !v);
+                setError(null);
+              }}
+              disabled={busy}
+            >
+              {useRecovery ? "Use the app's code" : "Use a recovery code"}
+            </button>
+            <button
+              type="button"
+              className="min-h-10 text-muted underline underline-offset-2"
+              onClick={() => {
+                setStep("password");
+                setError(null);
+              }}
+            >
+              Start again
+            </button>
+          </div>
+          <p className="text-xs text-muted">Lost your phone and your recovery codes? Ask another super admin to reset your authenticator app.</p>
+        </div>
+      ) : step === "password" ? (
         <form onSubmit={submitPassword} className="mt-5 space-y-4" noValidate>
           <Input
             label="Email"

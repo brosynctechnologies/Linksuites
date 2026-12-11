@@ -1,4 +1,4 @@
-import { endSession, getSession, SESSION_ENDED_NOTE } from "./session";
+import { endSession, getSession, requireAuthenticatorSetup, SESSION_ENDED_NOTE } from "./session";
 import type { ProblemDetails } from "./types";
 import { addTurnstileHeader, noteTurnstileProblem, resetTurnstileAfter } from "./turnstile";
 
@@ -116,6 +116,7 @@ async function request(path: string, opts: ApiOptions): Promise<Response> {
   if (!res.ok) {
     const problem = await parse<ProblemDetails | string | undefined>(res).catch(() => undefined);
     noteTurnstileProblem(problem);
+    if (res.status === 403 && useAuth && typeof problem === "object" && problem?.code === "authenticator_required") requireAuthenticatorSetup();
     throw new ApiError(res.status, typeof problem === "object" && problem ? problem : {});
   }
   return res;

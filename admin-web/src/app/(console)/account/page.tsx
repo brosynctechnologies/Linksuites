@@ -1,10 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { RequireArea, useAdmin } from "@/components/console";
 import { NewPasswordFields, newPasswordProblems } from "@/components/new-password";
-import { Button, ErrorPanel, Facts, Input, Mono, PageHeader, Panel } from "@/components/ui";
+import { Button, ErrorPanel, Facts, Input, Mono, PageHeader, Panel, buttonClass } from "@/components/ui";
 import { api, toApiError, type ApiError } from "@/lib/api";
 import { stamp } from "@/lib/format";
 import { ROLE_LABEL } from "@/lib/roles";
@@ -36,6 +37,12 @@ function Account() {
           />
         </Panel>
         <ChangePassword email={user.email} />
+        <Panel title="Two-step sign-in">
+          <p className="text-sm">Sign in with a code from an authenticator app instead of an emailed one, and get recovery codes for a lost phone.</p>
+          <Link href="/account/security" className={buttonClass("secondary", "mt-3")}>
+            Security settings
+          </Link>
+        </Panel>
       </div>
     </>
   );

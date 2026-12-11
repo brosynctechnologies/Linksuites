@@ -87,6 +87,46 @@ export interface PlatformMe {
   email: string;
   platformRole: PlatformRole;
   sessionExpiresAt: string | null;
+  /** The admin signs in with an authenticator app (not an emailed code). */
+  authenticatorEnabled: boolean;
+  /** Every admin must use an authenticator app and this one hasn't set one up: the API refuses everything but set-up until they do. */
+  mustSetUpAuthenticator: boolean;
+}
+
+/** POST /api/platform/auth/login: what the second step asks for. */
+export interface PlatformChallenge {
+  challengeId: string;
+  /** "email": a code was emailed. "authenticator": the authenticator app's code (or a recovery code); nothing is emailed. */
+  method: "email" | "authenticator";
+}
+
+/** GET /api/platform/account/authenticator */
+export interface AuthenticatorStatus {
+  enabled: boolean;
+  enabledAt: string | null;
+  recoveryCodesLeft: number;
+  /** A super admin requires an authenticator app for every admin. */
+  required: boolean;
+}
+
+/** POST /api/platform/account/authenticator/setup: shown once. */
+export interface AuthenticatorSetup {
+  secret: string;
+  otpauthUri: string;
+  /** The setup link as a QR code (SVG), drawn by the API. */
+  qrSvg: string;
+}
+
+/** Shown once: only their hashes are kept. */
+export interface RecoveryCodes {
+  recoveryCodes: string[];
+}
+
+/** GET/PUT /api/platform/settings/admin-sign-in (super admin). */
+export interface SignInSettings {
+  requireAuthenticator: boolean;
+  updatedAt: string | null;
+  updatedByName: string | null;
 }
 
 export interface AuthResponse {
@@ -437,6 +477,8 @@ export interface AdminRow {
   role: PlatformRole;
   addedAt: string;
   addedByName: string | null;
+  /** Signs in with an authenticator app. */
+  authenticatorEnabled: boolean;
 }
 
 // Moderation: courses

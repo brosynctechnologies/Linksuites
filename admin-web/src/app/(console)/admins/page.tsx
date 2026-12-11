@@ -5,11 +5,11 @@ import { ConfirmDialog } from "@/components/confirm";
 import { RequireArea, useAdmin } from "@/components/console";
 import { PlusIcon, TrashIcon } from "@/components/icons";
 import { useToast } from "@/components/toast";
-import { Button, EmptyState, ErrorPanel, Input, Loading, PageHeader, Panel, Select, TableScroll, inputClass, cx } from "@/components/ui";
+import { Button, Checkbox, EmptyState, ErrorPanel, Input, Loading, PageHeader, Panel, Select, StatusBadge, TableScroll, inputClass, cx } from "@/components/ui";
 import { api, toApiError, type ApiError } from "@/lib/api";
-import { day } from "@/lib/format";
+import { day, stamp } from "@/lib/format";
 import { ROLE_LABEL, ROLES } from "@/lib/roles";
-import type { AdminRow, PlatformRole } from "@/lib/types";
+import type { AdminRow, PlatformRole, SignInSettings } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 
 const ROLE_HELP: Record<PlatformRole, string> = {
@@ -35,6 +35,7 @@ function Admins() {
   const { data, error, reload, setData } = useApi<AdminRow[]>("/api/platform/admins");
   const [roleChange, setRoleChange] = useState<{ admin: AdminRow; role: PlatformRole } | null>(null);
   const [removing, setRemoving] = useState<AdminRow | null>(null);
+  const [resetting, setResetting] = useState<AdminRow | null>(null);
   const admins = data ?? [];
   const superCount = admins.filter((a) => a.role === "SuperAdmin").length;
   const isLastSuper = (a: AdminRow) => a.role === "SuperAdmin" && superCount <= 1;
@@ -54,6 +55,7 @@ function Admins() {
                   <tr>
                     <th>Name</th>
                     <th>Role</th>
+                    <th>Authenticator</th>
                     <th>Added</th>
                     <th className="w-px">
                       <span className="sr-only">Actions</span>
@@ -94,6 +96,14 @@ function Admins() {
                           </select>
                         </td>
                         <td>
+                          {a.authenticatorEnabled ? <StatusBadge tone="ok">On</StatusBadge> : <StatusBadge tone="neutral">Off</StatusBadge>}
+                          {a.authenticatorEnabled && !me && (
+                            <button type="button" className="ml-2 text-xs underline underline-offset-2" onClick={() => setResetting(a)}>
+                              Reset
+                            </button>
+                          )}
+                        </td>
+                        <td>
                           <span className="tnum block">{day(a.addedAt)}</span>
                           {a.addedByName && <span className="text-xs text-muted">by {a.addedByName}</span>}
                         </td>
@@ -112,6 +122,7 @@ function Admins() {
         </Panel>
 
         <div className="space-y-4">
+          <RequireAuthenticator meHasOne={admins.find((a) => a.userId === user.id)?.authenticatorEnabled ?? false} />
           <AddAdmin
             onAdded={(a) => {
               setData((xs) => [...(xs ?? []), a]);
@@ -154,6 +165,29 @@ function Admins() {
         }}
       />
       <ConfirmDialog
+        open={!!resetting}
+        onClose={() => setResetting(null)}
+        customer={false}
+        title="Reset authenticator app"
+        effect={
+          resetting && (
+            <>
+              Removes the authenticator app and recovery codes from {resetting.name} ({resetting.email}), for a lost phone. They sign in with an emailed code
+              again and set up a new app (straight away if every admin must have one). They are emailed, and the reset is in the audit log.
+            </>
+          )
+        }
+        confirmLabel="Reset"
+        danger
+        onConfirm={async () => {
+          if (!resetting) return;
+          await api(`/api/platform/admins/${resetting.id}/reset-authenticator`, { method: "POST", body: {} });
+          setData((xs) => (xs ?? []).map((x) => (x.id === resetting.id ? { ...x, authenticatorEnabled: false } : x)));
+          setResetting(null);
+          toast("Authenticator app reset");
+        }}
+      />
+      <ConfirmDialog
         open={!!removing}
         onClose={() => setRemoving(null)}
         customer={false}
@@ -177,6 +211,56 @@ function Admins() {
         }}
       />
     </>
+  );
+}
+
+/** The super admin switch: every admin must sign in with an authenticator app. Switching it on needs your own app first. */
+function RequireAuthenticator({ meHasOne }: { meHasOne: boolean }) {
+  const toast = useToast();
+  const { data, error, reload, setData } = useApi<SignInSettings>("/api/platform/settings/admin-sign-in");
+  const [busy, setBusy] = useState(false);
+  const [saveError, setSaveError] = useState<ApiError | null>(null);
+
+  async function save(requireAuthenticator: boolean) {
+    setBusy(true);
+    setSaveError(null);
+    try {
+      setData(await api<SignInSettings>("/api/platform/settings/admin-sign-in", { method: "PUT", body: { requireAuthenticator } }));
+      toast(requireAuthenticator ? "Authenticator app now required" : "Authenticator app no longer required");
+    } catch (err) {
+      setSaveError(toApiError(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Panel title="Two-step sign-in">
+      {error && <ErrorPanel error={error} onRetry={reload} />}
+      {!data && !error && <Loading />}
+      {data && (
+        <div className="space-y-2">
+          <Checkbox
+            checked={data.requireAuthenticator}
+            disabled={busy || (!data.requireAuthenticator && !meHasOne)}
+            onChange={(v) => void save(v)}
+            label="Require an authenticator app for all admins"
+            hint={
+              !data.requireAuthenticator && !meHasOne
+                ? "Set up your own on your Security page first."
+                : "Admins without one can still sign in with an emailed code, but can only set one up until they have."
+            }
+          />
+          {data.updatedAt && (
+            <p className="text-xs text-muted">
+              Changed {stamp(data.updatedAt)}
+              {data.updatedByName && ` by ${data.updatedByName}`}
+            </p>
+          )}
+          {saveError && <ErrorPanel error={saveError} />}
+        </div>
+      )}
+    </Panel>
   );
 }
 

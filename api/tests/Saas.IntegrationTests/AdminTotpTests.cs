@@ -191,8 +191,9 @@ public sealed class AdminTotpTests(ApiFixture api)
         var me = await enrolled.Admin.Client.GetStringAsync("/api/platform/me", Ct);
         Assert.DoesNotContain(enrolled.Secret, me, StringComparison.OrdinalIgnoreCase);
 
-        var audit = await api.WithDbAsync(db => db.AuditLogs.Where(a => a.EntityId == userId.ToString() || a.ActorId == userId)
-            .Select(a => (a.BeforeJson ?? "") + (a.AfterJson ?? "")).ToListAsync(Ct));
+        var rows = await api.WithDbAsync(db => db.AuditLogs.Where(a => a.EntityId == userId.ToString() || a.ActorId == userId)
+            .Select(a => new { a.BeforeJson, a.AfterJson }).ToListAsync(Ct));
+        var audit = rows.Select(a => $"{a.BeforeJson}{a.AfterJson}").ToList();
         Assert.NotEmpty(audit);
         Assert.All(audit, json => Assert.DoesNotContain(enrolled.Secret, json, StringComparison.OrdinalIgnoreCase));
         // The recovery codes are kept only as hashes.
