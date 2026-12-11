@@ -245,6 +245,7 @@ public sealed class BillingService(
     /// <summary>A paid plan this business can buy (hidden plans only by their own subscribers), or 404; a free plan is a 400.</summary>
     private async Task<Plan> PaidPlanAsync(string product, string? planCode, CancellationToken ct)
     {
+        if (planCode == PaygUnits.PlanCode) throw BadRequestException.Field("planCode", "Pay as you go is bought from its own section of the billing page.");
         var plan = await db.Plans.AsNoTracking().FirstOrDefaultAsync(p => p.Product == product && p.Code == planCode
             && (!p.IsHidden || db.Subscriptions.Any(s => s.PlanId == p.Id)), ct)
             ?? throw new NotFoundException("Plan");
@@ -270,18 +271,42 @@ public sealed class BillingService(
         }
         var product = await db.Tenants.Where(t => t.Id == tenantId).Select(t => t.Product).FirstAsync(ct);
         var plan = await PaidPlanAsync(product, r.PlanCode, ct);
+        return await StartCheckoutAsync(tenantId, product, gateway, plan, plan.PriceMinor,
+            new() { ["planId"] = plan.Id.ToString(), ["planCode"] = plan.Code }, ct);
+    }
+
+    /// <summary>
+    /// Online payment for a plan at a price the server set (a fixed plan's price, or a pay-as-you-go quote): refuses demo businesses and
+    /// switched-off or unconfigured online payment as <see cref="CheckoutAsync"/> does, then records the Pending payment and asks the provider.
+    /// </summary>
+    public async Task<CheckoutResult> CheckoutForAsync(Plan plan, long amountMinor, Dictionary<string, string> metadata, CancellationToken ct)
+    {
+        var tenantId = tenant.TenantId ?? throw new ForbiddenException();
+        if (await db.IsDemoAsync(tenantId, ct)) throw new ConflictException(DemoRules.BillingRefused, "demo_business");
+        var payments = await settings.GetAsync(ct);
+        if (!payments.OnlinePaymentsEnabled)
+            throw new ServiceUnavailableException(payments.HasBankDetails ? OfflineMessage : NotConfiguredMessage);
+        var gateway = gateways.For(payments.PlanProvider);
+        if (gateway is null || !gateway.IsConfigured) throw new ServiceUnavailableException(NotConfiguredMessage);
+        var product = await db.Tenants.Where(t => t.Id == tenantId).Select(t => t.Product).FirstAsync(ct);
+        return await StartCheckoutAsync(tenantId, product, gateway, plan, amountMinor, metadata, ct);
+    }
+
+    private async Task<CheckoutResult> StartCheckoutAsync(Guid tenantId, string product, IPaymentGateway gateway, Plan plan, long amountMinor,
+        Dictionary<string, string> metadata, CancellationToken ct)
+    {
         var email = await db.Users.Where(u => u.Id == user.UserId).Select(u => u.Email).FirstOrDefaultAsync(ct)
             ?? throw new ForbiddenException();
 
         var payment = new Payment
         {
             PayerUserId = user.UserId,
-            AmountMinor = plan.PriceMinor,
+            AmountMinor = amountMinor,
             Currency = plan.Currency,
             Provider = gateway.Name,
             ProviderRef = $"sub_{Codes.Random(16).ToLowerInvariant()}",
             Purpose = "subscription",
-            Metadata = new() { ["planId"] = plan.Id.ToString(), ["planCode"] = plan.Code },
+            Metadata = metadata,
         };
         db.Payments.Add(payment);
         await db.SaveChangesAsync(ct);
@@ -307,9 +332,26 @@ public sealed class BillingService(
         if (!payments.HasBankDetails) throw new ConflictException("Paying by bank transfer isn't available right now. Please try again later.");
         var business = await db.Tenants.Where(t => t.Id == tenantId).Select(t => new { t.Name, t.Product }).FirstAsync(ct);
         var plan = await PaidPlanAsync(business.Product, r.PlanCode, ct);
+        return await ClaimTransferForAsync(plan, plan.PriceMinor, new() { ["planId"] = plan.Id.ToString(), ["planCode"] = plan.Code, ["planName"] = plan.Name },
+            r.Reference, ct);
+    }
+
+    /// <summary>
+    /// "I've sent the transfer" for a plan at a price the server set (a fixed plan, or a pay-as-you-go quote), with the same rules as
+    /// <see cref="ClaimTransferAsync"/>: one claim per business, only while online payment is off, under the business's plan lock.
+    /// </summary>
+    public async Task<PendingTransferDto> ClaimTransferForAsync(Plan plan, long amountMinor, Dictionary<string, string> metadata, string? shownReference,
+        CancellationToken ct)
+    {
+        var tenantId = tenant.TenantId ?? throw new ForbiddenException();
+        if (await db.IsDemoAsync(tenantId, ct)) throw new ConflictException(DemoRules.BillingRefused, "demo_business");
+        var payments = await settings.GetAsync(ct);
+        if (payments.OnlinePaymentsEnabled) throw new ConflictException("Online payment is available, so pay for your plan online instead.");
+        if (!payments.HasBankDetails) throw new ConflictException("Paying by bank transfer isn't available right now. Please try again later.");
+        var business = await db.Tenants.Where(t => t.Id == tenantId).Select(t => new { t.Name, t.Product }).FirstAsync(ct);
         var claimant = await db.Users.Where(u => u.Id == user.UserId).Select(u => new { u.FullName, u.Email }).FirstOrDefaultAsync(ct)
             ?? throw new ForbiddenException();
-        var shown = r.Reference?.Trim();
+        var shown = shownReference?.Trim();
 
         // A reference taken by another payment between our check and the save (a unique index violation) is retried with a fresh one.
         for (var attempt = 0; ; attempt++)
@@ -329,12 +371,12 @@ public sealed class BillingService(
             var payment = new Payment
             {
                 PayerUserId = user.UserId,
-                AmountMinor = plan.PriceMinor,
+                AmountMinor = amountMinor,
                 Currency = plan.Currency,
                 Provider = Transfer,
                 ProviderRef = reference,
                 Purpose = "subscription",
-                Metadata = new() { ["planId"] = plan.Id.ToString(), ["planCode"] = plan.Code, ["planName"] = plan.Name },
+                Metadata = new Dictionary<string, string>(metadata),
             };
             db.Payments.Add(payment);
             if (!emailedRecently)
@@ -342,7 +384,7 @@ public sealed class BillingService(
                 var payload = new Dictionary<string, string>
                 {
                     ["business"] = business.Name, ["productName"] = Products.Brand(business.Product), ["plan"] = plan.Name,
-                    ["amount"] = Money.Format(plan.PriceMinor, plan.Currency), ["reference"] = reference, ["claimedBy"] = claimant.FullName,
+                    ["amount"] = Money.Format(amountMinor, plan.Currency), ["reference"] = reference, ["claimedBy"] = claimant.FullName,
                     ["link"] = $"{urls.Web("admin")}/money/transfers",
                 };
                 foreach (var email in await FinanceAdminEmailsAsync(ct)) notifications.Email(email, "plan.transfer_claimed", new(payload));
@@ -684,7 +726,9 @@ public sealed class BillingService(
         if (claimed == 0) return false; // another confirmation got here first (the transaction rolls back on dispose)
         var payment = row;
 
-        if (payment.Purpose == "subscription" && Guid.TryParse(payment.Metadata.GetValueOrDefault("planId"), out var planId))
+        if (payment.Purpose == "subscription" && PaygPayment.KindOf(payment) is { } paygKind)
+            await PaygPayment.ApplyAsync(db, payment, paygKind, now, ct);
+        else if (payment.Purpose == "subscription" && Guid.TryParse(payment.Metadata.GetValueOrDefault("planId"), out var planId))
         {
             var plan = await db.Plans.FirstAsync(p => p.Id == planId, ct);
             var active = await db.Subscriptions.Where(s => s.Status == SubscriptionStatus.Active).ToListAsync(ct);

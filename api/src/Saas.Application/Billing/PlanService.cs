@@ -120,7 +120,8 @@ public static class CurrentSubscription
     /// comp of a lower plan never takes away a plan the business paid for), then the one that runs longest.
     /// </summary>
     public static IOrderedQueryable<Subscription> Current(this IQueryable<Subscription> subscriptions, DateTimeOffset now) =>
-        subscriptions.Where(s => s.Status == SubscriptionStatus.Active && (s.CurrentPeriodEnd == null || s.CurrentPeriodEnd > now))
+        // A period paid ahead (a pay-as-you-go renewal bought before the running one ends) counts from its start.
+        subscriptions.Where(s => s.Status == SubscriptionStatus.Active && s.CurrentPeriodStart <= now && (s.CurrentPeriodEnd == null || s.CurrentPeriodEnd > now))
             .OrderByDescending(s => s.Plan!.SortOrder).ThenByDescending(s => s.Plan!.PriceMinor)
             .ThenByDescending(s => s.CurrentPeriodEnd == null).ThenByDescending(s => s.CurrentPeriodEnd).ThenByDescending(s => s.CurrentPeriodStart);
 }

@@ -111,6 +111,18 @@ public static class CoreEndpoints
             return Results.NoContent();
         }).RequireAuthorization(Policies.Owner);
 
+        // Pay as you go (SchoolLink, CareLink): status for any member; buying a period or topping up places is the owner's.
+        var payg = billing.MapGroup("/payg");
+        payg.MapGet("/", (PaygBillingService s, CancellationToken ct) => s.GetAsync(ct));
+        payg.MapPost("/checkout", (PaygPurchaseRequest r, PaygBillingService s, CancellationToken ct) => s.CheckoutAsync(r, ct))
+            .RequireAuthorization(Policies.Owner);
+        payg.MapPost("/transfer", (PaygPurchaseRequest r, PaygBillingService s, CancellationToken ct) => s.TransferAsync(r, ct))
+            .RequireAuthorization(Policies.Owner).RequireRateLimiting(RateLimits.TransferClaim);
+        payg.MapPost("/topup/checkout", (PaygPurchaseRequest r, PaygBillingService s, CancellationToken ct) => s.TopUpCheckoutAsync(r, ct))
+            .RequireAuthorization(Policies.Owner);
+        payg.MapPost("/topup/transfer", (PaygPurchaseRequest r, PaygBillingService s, CancellationToken ct) => s.TopUpTransferAsync(r, ct))
+            .RequireAuthorization(Policies.Owner).RequireRateLimiting(RateLimits.TransferClaim);
+
         // A web app's error page reports the crash here. Anonymous (crashes happen signed out too), so per-IP rate limited, and
         // only for known apps. Browser errors are listed in the admin console but never email anyone.
         app.MapPost("/api/client-errors", async (Saas.Application.Platform.IErrorLog errorLog, HttpContext http) =>
