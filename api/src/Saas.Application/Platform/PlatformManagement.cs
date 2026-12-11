@@ -282,11 +282,25 @@ public sealed class PlatformOverviewService(IAppDbContext db, TimeProvider clock
         // Demo businesses (made by the demo seeder) are not customers: left out of every figure here.
         var tenants = await db.Tenants.AsNoTracking().Where(t => !t.IsDemo).Select(t => new { t.Id, t.Product, t.Status, t.CreatedAt }).ToListAsync(ct);
         var paid = await db.Subscriptions.IgnoreQueryFilters().AsNoTracking().Include(s => s.Plan)
-            .Where(s => s.Status == SubscriptionStatus.Active && (s.CurrentPeriodEnd == null || s.CurrentPeriodEnd > now) && s.Provider != "comp"
+            .Where(s => s.Status == SubscriptionStatus.Active && s.CurrentPeriodStart <= now && (s.CurrentPeriodEnd == null || s.CurrentPeriodEnd > now) && s.Provider != "comp"
                 && (s.PriceMinor ?? s.Plan!.PriceMinor) > 0 && !db.Tenants.Any(t => t.Id == s.TenantId && t.IsDemo))
             // MRR counts what each business actually pays (the price frozen on its subscription), not today's list price.
-            .Select(s => new { s.TenantId, s.Plan!.Product, PriceMinor = s.PriceMinor ?? s.Plan.PriceMinor, Currency = s.Currency ?? s.Plan.Currency, s.Plan.Interval })
+            .Select(s => new { s.Id, s.TenantId, s.Plan!.Product, PriceMinor = s.PriceMinor ?? s.Plan.PriceMinor, Currency = s.Currency ?? s.Plan.Currency, s.Plan.Interval,
+                s.Plan.Pricing, s.CurrentPeriodStart, s.CurrentPeriodEnd })
             .ToListAsync(ct);
+        // Pay as you go: its period's price plus the top-ups paid on it, spread over the period's length in months (a term need not be 4).
+        var paygIds = paid.Where(p => p.Pricing == PlanPricing.PerPerson).Select(p => p.Id.ToString()).ToHashSet();
+        var topUps = paygIds.Count == 0 ? [] : (await db.Payments.IgnoreQueryFilters().AsNoTracking()
+                .Where(p => p.Status == PaymentStatus.Succeeded && p.Purpose == "subscription" && paid.Select(x => x.TenantId).Contains(p.TenantId))
+                .Select(p => new { p.AmountMinor, p.Metadata }).ToListAsync(ct))
+            .Where(p => p.Metadata.GetValueOrDefault(Saas.Application.Billing.PaygPayment.Kind) == Saas.Application.Billing.PaygPayment.TopUp
+                && paygIds.Contains(p.Metadata.GetValueOrDefault(Saas.Application.Billing.PaygPayment.SubscriptionKey) ?? ""))
+            .GroupBy(p => p.Metadata[Saas.Application.Billing.PaygPayment.SubscriptionKey]).ToDictionary(g => g.Key, g => g.Sum(p => p.AmountMinor));
+        static long PerMonth(long total, DateTimeOffset start, DateTimeOffset? end)
+        {
+            var months = end is { } e ? Math.Max(1, (int)Math.Round((e - start).TotalDays / (365.25 / 12))) : 1;
+            return total / months;
+        }
         var payingTenants = paid.Select(p => p.TenantId).ToHashSet();
         var products = Saas.Application.Billing.Products.All.Order().Select(p => new ProductFiguresDto(p,
             tenants.Count(t => t.Product == p), tenants.Count(t => t.Product == p && t.CreatedAt >= monthStart),
@@ -298,7 +312,9 @@ public sealed class PlatformOverviewService(IAppDbContext db, TimeProvider clock
             _ => price,
         };
         var mrrByCurrency = paid.GroupBy(p => p.Currency).OrderBy(g => g.Key)
-            .Select(g => new MrrDto(g.Key, g.Sum(p => Monthly(p.PriceMinor, p.Interval)))).ToList();
+            .Select(g => new MrrDto(g.Key, g.Sum(p => p.Pricing == PlanPricing.PerPerson
+                ? PerMonth(p.PriceMinor + topUps.GetValueOrDefault(p.Id.ToString()), p.CurrentPeriodStart, p.CurrentPeriodEnd)
+                : Monthly(p.PriceMinor, p.Interval)))).ToList();
         var mrr = mrrByCurrency.FirstOrDefault(m => m.Currency == "NGN")?.MonthlyMinor ?? 0; // the platform's reporting currency
 
         var earnings = await db.Earnings.IgnoreQueryFilters()

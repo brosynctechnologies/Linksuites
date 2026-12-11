@@ -184,4 +184,53 @@ public sealed class PaygAdminTests(ApiFixture api)
         Assert.Equal(HttpStatusCode.Forbidden, (await SaveAsync(support, true)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await support.GetAsync($"/api/platform/payg/{Products.School}", Ct)).StatusCode);
     }
+
+    private Task<Guid> PeriodAsync(Guid tenantId, string product, DateTimeOffset start, DateTimeOffset end, long price) => api.WithDbAsync(async db =>
+    {
+        var plan = await db.Plans.FirstAsync(p => p.Product == product && p.Code == PaygUnits.PlanCode, Ct);
+        var sub = new Subscription
+        {
+            TenantId = tenantId, PlanId = plan.Id, Status = SubscriptionStatus.Active, CurrentPeriodStart = start, CurrentPeriodEnd = end,
+            Provider = "paystack", ProviderRef = $"t_{Guid.NewGuid():N}",
+        };
+        sub.Snapshot(plan, price, "NGN");
+        sub.UnitPrices = new Dictionary<string, long>(plan.UnitPrices);
+        db.Subscriptions.Add(sub);
+        await db.SaveChangesAsync(Ct);
+        return sub.Id;
+    });
+
+    private static async Task<long> MrrAsync(HttpClient finance) =>
+        (await Json(await finance.GetAsync("/api/platform/overview", Ct))).GetProperty("mrrMinor").GetInt64();
+
+    [Fact]
+    public async Task Mrr_counts_a_payg_period_spread_per_month()
+    {
+        var (finance, _, _) = await PlatformAuthTests.PanelAdminAsync(api, PlatformRole.Finance);
+        var now = DateTimeOffset.UtcNow;
+        var before = await MrrAsync(finance);
+
+        var school = await new SchoolKit(api).SchoolAsync("Mrr Payg Academy");
+        var schoolSub = await PeriodAsync(school.TenantId, Products.School, now.AddDays(-1), now.AddDays(-1).AddMonths(4), 20_000_000);
+        await PeriodAsync(school.TenantId, Products.School, now.AddDays(-1).AddMonths(4), now.AddMonths(8), 9_000_000); // paid ahead: not yet
+        await api.WithDbAsync(async db =>
+        {
+            db.Payments.Add(new Payment
+            {
+                TenantId = school.TenantId, AmountMinor = 400_000, Currency = "NGN", Provider = "paystack", ProviderRef = $"t_{Guid.NewGuid():N}",
+                Purpose = "subscription", Status = PaymentStatus.Succeeded, PaidAt = now,
+                Metadata = new() { [PaygPayment.Kind] = PaygPayment.TopUp, [PaygPayment.SubscriptionKey] = schoolSub.ToString(), [PaygPayment.PlacesKey(PaygUnits.Students)] = "8" },
+            });
+            return await db.SaveChangesAsync(Ct);
+        });
+        var shortTerm = await new SchoolKit(api).SchoolAsync("Mrr Short Term Academy");
+        await PeriodAsync(shortTerm.TenantId, Products.School, now.AddDays(-1), now.AddDays(59), 6_000_000);
+        var clinic = await new CareKit(api).ClinicAsync("Mrr Payg Clinic");
+        await PeriodAsync(clinic.TenantId, Products.Care, now.AddDays(-1), now.AddDays(-1).AddMonths(1), 1_200_000);
+        var demo = await new SchoolKit(api).SchoolAsync("Mrr Demo Academy");
+        await api.WithDbAsync(db => db.Tenants.Where(t => t.Id == demo.TenantId).ExecuteUpdateAsync(s => s.SetProperty(t => t.IsDemo, true), Ct));
+        await PeriodAsync(demo.TenantId, Products.School, now.AddDays(-1), now.AddDays(-1).AddMonths(4), 50_000_000);
+
+        Assert.Equal(before + 5_000_000 + 100_000 + 3_000_000 + 1_200_000, await MrrAsync(finance));
+    }
 }
