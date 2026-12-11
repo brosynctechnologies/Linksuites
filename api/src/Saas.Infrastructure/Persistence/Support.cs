@@ -102,6 +102,13 @@ public static class DataSeeder
         },
     };
 
+    private static Plan PaygPlan(Plan top, Dictionary<string, long> unitPrices) => new()
+    {
+        Product = top.Product, Code = PaygUnits.PlanCode, Name = "Pay as you go", PriceMinor = 0, Currency = top.Currency, Interval = top.Interval,
+        Pricing = PlanPricing.PerPerson, UnitPrices = unitPrices, MinimumMinor = 10_000_00, IsHidden = true, SortOrder = top.SortOrder + 1,
+        Features = [.. top.Features], Limits = new Dictionary<string, long>(top.Limits),
+    };
+
     private static readonly string[] Categories =
     [
         "Exam prep", "Technology and coding", "Design", "Business", "Finance and accounting", "Marketing", "Languages",
@@ -217,6 +224,13 @@ public static class DataSeeder
             BookingPlan("business", "Business", 2_500_000, 3, staff: -1, bookings: -1, paid: true, seats: 15,
                 ["Everything in Team", "Unlimited staff", "Up to 15 team logins"]),
         };
+
+        // Pay as you go (hidden until admin turns it on): the top plan's features and limits, priced per person.
+        plans = [.. plans,
+            PaygPlan(plans.Single(p => p.Product == Products.School && p.Code == "premium"),
+                new() { [PaygUnits.Students] = 500_00, [PaygUnits.Staff] = 2_000_00 }),
+            PaygPlan(plans.Single(p => p.Product == Products.Care && p.Code == "hospital"),
+                new() { [PaygUnits.Staff] = 2_000_00, [PaygUnits.Patients] = 100_00 })];
 
         foreach (var plan in plans)
         {

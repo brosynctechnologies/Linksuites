@@ -19,8 +19,17 @@ public class Plan : Entity
     public bool IsHidden { get; set; }
     public int SortOrder { get; set; }
 
+    /// <summary>Fixed: one price per period (every plan before pay as you go). PerPerson: priced from <see cref="UnitPrices"/>.</summary>
+    public PlanPricing Pricing { get; set; } = PlanPricing.Fixed;
+    /// <summary>Pay as you go: the price per person per period for each counted unit (a limit key), in minor units.</summary>
+    public Dictionary<string, long> UnitPrices { get; set; } = [];
+    /// <summary>Pay as you go: the least one period can cost.</summary>
+    public long MinimumMinor { get; set; }
+
     public long Limit(string key) => Limits.TryGetValue(key, out var v) ? v : 0;
 }
+
+public enum PlanPricing { Fixed, PerPerson }
 
 /// <summary>Term is four months, the billing period of school plans.</summary>
 public enum BillingInterval { Month, Year, Term }
@@ -47,6 +56,11 @@ public class Subscription : TenantEntity
     public Dictionary<string, long>? Limits { get; set; }
     public List<string>? Features { get; set; }
 
+    /// <summary>Pay as you go: the per-person prices of this period, so a top-up in the same period uses them whatever admin changes.</summary>
+    public Dictionary<string, long>? UnitPrices { get; set; }
+    /// <summary>Pay as you go (CareLink): when the patients seen over this period's allowance were added to a later payment.</summary>
+    public DateTimeOffset? OverageSettledAt { get; set; }
+
     /// <summary>Freezes the plan's current price, limits and features onto this subscription.</summary>
     public void Snapshot(Plan plan, long priceMinor, string currency)
     {
@@ -55,6 +69,19 @@ public class Subscription : TenantEntity
         Limits = new Dictionary<string, long>(plan.Limits);
         Features = [.. plan.Features];
     }
+}
+
+/// <summary>
+/// Pay as you go: special per-person prices for one business (one row per business and product), set in the admin console. They
+/// replace the product's prices for that business from its next payment. Changes are audited by the admin service.
+/// </summary>
+public class PaygRate : TenantEntity
+{
+    public required string Product { get; set; }
+    public Dictionary<string, long> UnitPrices { get; set; } = [];
+    public long MinimumMinor { get; set; }
+    public string? Note { get; set; }
+    public Guid SetByUserId { get; set; }
 }
 
 public enum SubscriptionStatus { Active, PastDue, Cancelled }

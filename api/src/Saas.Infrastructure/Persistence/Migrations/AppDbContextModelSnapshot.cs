@@ -6204,6 +6204,58 @@ namespace Saas.Infrastructure.Persistence.Migrations
                     b.ToTable("otp_codes", (string)null);
                 });
 
+            modelBuilder.Entity("Saas.Domain.Core.PaygRate", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<long>("MinimumMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("minimum_minor");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("note");
+
+                    b.Property<string>("Product")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("product");
+
+                    b.Property<Guid>("SetByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("set_by_user_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("UnitPrices")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("unit_prices");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_payg_rates");
+
+                    b.HasIndex("TenantId", "Product")
+                        .IsUnique()
+                        .HasDatabaseName("ix_payg_rates_tenant_id_product");
+
+                    b.ToTable("payg_rates", (string)null);
+                });
+
             modelBuilder.Entity("Saas.Domain.Core.Payment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -6367,6 +6419,10 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasColumnType("jsonb")
                         .HasColumnName("limits");
 
+                    b.Property<long>("MinimumMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("minimum_minor");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("text")
@@ -6376,6 +6432,12 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("price_minor");
 
+                    b.Property<string>("Pricing")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("pricing");
+
                     b.Property<string>("Product")
                         .IsRequired()
                         .HasColumnType("text")
@@ -6384,6 +6446,11 @@ namespace Saas.Infrastructure.Persistence.Migrations
                     b.Property<int>("SortOrder")
                         .HasColumnType("integer")
                         .HasColumnName("sort_order");
+
+                    b.Property<string>("UnitPrices")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("unit_prices");
 
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -7089,6 +7156,10 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasColumnType("jsonb")
                         .HasColumnName("limits");
 
+                    b.Property<DateTimeOffset?>("OverageSettledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("overage_settled_at");
+
                     b.Property<Guid>("PlanId")
                         .HasColumnType("uuid")
                         .HasColumnName("plan_id");
@@ -7114,6 +7185,10 @@ namespace Saas.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
+
+                    b.Property<string>("UnitPrices")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("unit_prices");
 
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -19742,6 +19817,16 @@ namespace Saas.Infrastructure.Persistence.Migrations
                     b.Navigation("Tenant");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Saas.Domain.Core.PaygRate", b =>
+                {
+                    b.HasOne("Saas.Domain.Core.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_payg_rates_tenants_tenant_id");
                 });
 
             modelBuilder.Entity("Saas.Domain.Core.Payment", b =>

@@ -31,6 +31,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
     public DbSet<RolePermission> RolePermissions => Set<RolePermission>();
     public DbSet<Plan> Plans => Set<Plan>();
     public DbSet<Subscription> Subscriptions => Set<Subscription>();
+    public DbSet<PaygRate> PaygRates => Set<PaygRate>();
     public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<PlatformPaymentSettings> PlatformPaymentSettings => Set<PlatformPaymentSettings>();
     public DbSet<PlatformBotProtectionSettings> PlatformBotProtectionSettings => Set<PlatformBotProtectionSettings>();
@@ -379,12 +380,21 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
         {
             e.HasIndex(p => new { p.Product, p.Code }).IsUnique();
             e.Property(p => p.Limits).HasColumnType("jsonb").HasConversion(JsonConverter<Dictionary<string, long>>(), JsonComparer<Dictionary<string, long>>());
+            e.Property(p => p.UnitPrices).HasColumnType("jsonb").HasConversion(JsonConverter<Dictionary<string, long>>(), JsonComparer<Dictionary<string, long>>());
+        });
+        b.Entity<PaygRate>(e =>
+        {
+            e.HasIndex(r => new { r.TenantId, r.Product }).IsUnique();
+            e.Property(r => r.Product).HasMaxLength(40);
+            e.Property(r => r.Note).HasMaxLength(300);
+            e.Property(r => r.UnitPrices).HasColumnType("jsonb").HasConversion(JsonConverter<Dictionary<string, long>>(), JsonComparer<Dictionary<string, long>>());
         });
         b.Entity<Subscription>(e =>
         {
             e.HasIndex(s => new { s.TenantId, s.Status });
             e.HasOne(s => s.Plan).WithMany().HasForeignKey(s => s.PlanId).OnDelete(DeleteBehavior.Restrict);
             e.Property(s => s.Limits).HasColumnType("jsonb").HasConversion(JsonConverter<Dictionary<string, long>>(), JsonComparer<Dictionary<string, long>>());
+            e.Property(s => s.UnitPrices).HasColumnType("jsonb").HasConversion(JsonConverter<Dictionary<string, long>>(), JsonComparer<Dictionary<string, long>>());
         });
         b.Entity<Payment>(e =>
         {

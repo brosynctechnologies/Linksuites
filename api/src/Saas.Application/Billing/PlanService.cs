@@ -30,6 +30,23 @@ public static class Products
         product is not null && Brands.TryGetValue(product.Trim().ToLowerInvariant(), out var name) ? name : PlatformBrand;
 }
 
+/// <summary>Pay as you go: the plan code and the units it charges for (each a <see cref="LimitKeys"/> key).</summary>
+public static class PaygUnits
+{
+    public const string PlanCode = "payg";
+    public const string Students = LimitKeys.Students;
+    public const string Staff = LimitKeys.TeamSeats;
+    public const string Patients = LimitKeys.Patients;
+
+    /// <summary>The units each product charges for, in display order.</summary>
+    public static IReadOnlyList<string> For(string product) => product switch
+    {
+        Products.School => [Students, Staff],
+        Products.Care => [Staff, Patients],
+        _ => [],
+    };
+}
+
 public static class LimitKeys
 {
     public const string RemoveBranding = "remove_branding";
@@ -53,6 +70,8 @@ public static class LimitKeys
     public const string Expenses = "expenses";
     public const string Reports = "reports";
     public const string TeamSeats = "team_seats";
+    /// <summary>CareLink pay as you go: the month's patient allowance. Counted, never enforced (patients are never refused).</summary>
+    public const string Patients = "patients";
 
     // Booking System
     public const string StaffMembers = "staff_members";

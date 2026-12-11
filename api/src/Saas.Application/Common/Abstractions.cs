@@ -42,6 +42,7 @@ public interface IAppDbContext
     DbSet<RefreshToken> RefreshTokens { get; }
     DbSet<Plan> Plans { get; }
     DbSet<Subscription> Subscriptions { get; }
+    DbSet<PaygRate> PaygRates { get; }
     DbSet<Payment> Payments { get; }
     DbSet<PlatformPaymentSettings> PlatformPaymentSettings { get; }
     DbSet<PlatformBotProtectionSettings> PlatformBotProtectionSettings { get; }
