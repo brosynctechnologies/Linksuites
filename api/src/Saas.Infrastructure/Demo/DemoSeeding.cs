@@ -123,7 +123,7 @@ public sealed class DemoKit(IServiceProvider services, AppUser owner, string pro
         db.Memberships.Add(new Membership { UserId = Owner.Id, Role = MemberRole.Owner });
         var provisioner = sp.GetServices<IProductProvisioner>().First(p => p.Product == product);
         await provisioner.ProvisionAsync(tenant, new SignupRequest(Owner.FullName, Owner.Email!, "", "NG", product, BusinessName: name), Owner.Id, ct);
-        var top = await db.Plans.Where(p => p.Product == product).OrderByDescending(p => p.SortOrder).ThenByDescending(p => p.PriceMinor).FirstAsync(ct);
+        var top = await db.Plans.Where(p => p.Product == product && p.Pricing == PlanPricing.Fixed).OrderByDescending(p => p.SortOrder).ThenByDescending(p => p.PriceMinor).FirstAsync(ct);
         var comp = new Subscription
         {
             PlanId = top.Id, Status = SubscriptionStatus.Active, CurrentPeriodStart = Now, CurrentPeriodEnd = null,

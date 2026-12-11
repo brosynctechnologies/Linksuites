@@ -266,7 +266,7 @@ public sealed class PropertyDemoSeeder : IDemoSeeder
         public async Task BuildAsync(IServiceProvider sp, AppDbContext db, CancellationToken ct)
         {
             var web = sp.GetRequiredService<AppUrls>().Web(Products.Property);
-            var plan = await db.Plans.Where(p => p.Product == Products.Property).OrderByDescending(p => p.SortOrder).ThenByDescending(p => p.PriceMinor).FirstAsync(ct);
+            var plan = await db.Plans.Where(p => p.Product == Products.Property && p.Pricing == PlanPricing.Fixed).OrderByDescending(p => p.SortOrder).ThenByDescending(p => p.PriceMinor).FirstAsync(ct);
             var expiryDays = plan.Limit(LimitKeys.ListingExpiryDays) is > 0 and var d ? (int)d : 30;
             var areaSlugs = Specs.Select(s => s.Area).Distinct().ToList();
             var areas = await db.Locations.Where(l => areaSlugs.Contains(l.Slug)).ToDictionaryAsync(l => l.Slug, ct);

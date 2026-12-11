@@ -177,7 +177,7 @@ public sealed class OrderDemoSeeder(ISecretProtector secrets, IFileStorage stora
         var provisioner = sp.GetServices<IProductProvisioner>().First(p => p.Product == Products.WhatsAppOrders);
         await provisioner.ProvisionAsync(tenant, new SignupRequest(kit.Owner.FullName, kit.Owner.Email!, "", "NG", Products.WhatsAppOrders,
             BusinessName: name, StoreName: name, WhatsappNumber: whatsapp), kit.Owner.Id, ct);
-        var top = await db.Plans.Where(p => p.Product == Products.WhatsAppOrders).OrderByDescending(p => p.SortOrder).ThenByDescending(p => p.PriceMinor).FirstAsync(ct);
+        var top = await db.Plans.Where(p => p.Product == Products.WhatsAppOrders && p.Pricing == PlanPricing.Fixed).OrderByDescending(p => p.SortOrder).ThenByDescending(p => p.PriceMinor).FirstAsync(ct);
         var comp = new Subscription
         {
             PlanId = top.Id, Status = SubscriptionStatus.Active, CurrentPeriodStart = kit.Now, CurrentPeriodEnd = null,

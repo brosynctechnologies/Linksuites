@@ -70,7 +70,7 @@ public sealed class SchoolSetupTests(ApiFixture api)
     [Fact]
     public async Task The_school_plans_are_seeded_with_the_agreed_limits()
     {
-        var plans = await api.WithDbAsync(db => db.Plans.Where(p => p.Product == Products.School && p.SortOrder < 9).OrderBy(p => p.SortOrder).ToListAsync(Ct));
+        var plans = await api.WithDbAsync(db => db.Plans.Where(p => p.Product == Products.School && p.Pricing == PlanPricing.Fixed && p.SortOrder < 9).OrderBy(p => p.SortOrder).ToListAsync(Ct));
 
         Assert.Equal(["free", "standard", "premium"], plans.Select(p => p.Code));
         Assert.Equal([0L, 6_000_000L, 15_000_000L], plans.Select(p => p.PriceMinor));

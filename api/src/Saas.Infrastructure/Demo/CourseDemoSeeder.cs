@@ -312,7 +312,7 @@ public sealed class CourseDemoSeeder : IDemoSeeder
                     VerifiedAt = Now.AddDays(-80),
                 };
                 db.Memberships.Add(new Membership { UserId = tutor.Id, Role = MemberRole.Staff, InvitedBy = kit.Owner.Id, CreatedAt = Now.AddDays(-88) });
-                var top = await db.Plans.Where(p => p.Product == Products.Courses).OrderByDescending(p => p.SortOrder).ThenByDescending(p => p.PriceMinor).FirstAsync(ct);
+                var top = await db.Plans.Where(p => p.Product == Products.Courses && p.Pricing == PlanPricing.Fixed).OrderByDescending(p => p.SortOrder).ThenByDescending(p => p.PriceMinor).FirstAsync(ct);
                 feePercent = top.Limit(LimitKeys.AcademyFeePercent);
                 await db.SaveChangesAsync(ct);
             });
