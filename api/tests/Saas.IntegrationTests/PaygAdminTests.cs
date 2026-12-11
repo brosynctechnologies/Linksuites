@@ -178,6 +178,21 @@ public sealed class PaygAdminTests(ApiFixture api)
     }
 
     [Fact]
+    public async Task Applying_the_payg_plan_to_subscribers_keeps_their_places()
+    {
+        var (finance, _, _) = await PlatformAuthTests.PanelAdminAsync(api, PlatformRole.Finance);
+        var school = await new SchoolKit(api).SchoolAsync("Apply Keeps Places Academy");
+        var subId = await RunningAsync(school.TenantId, students: 120, staff: 7);
+        var planId = await api.WithDbAsync(db => db.Plans.Where(p => p.Product == Products.School && p.Code == PaygUnits.PlanCode).Select(p => p.Id).FirstAsync(Ct));
+
+        await Json(await finance.PostAsJsonAsync($"/api/platform/plans/{planId}/apply-to-subscribers", new { reason = "New feature lines for everyone." }, Ct));
+
+        var sub = await api.WithDbAsync(db => db.Subscriptions.IgnoreQueryFilters().AsNoTracking().SingleAsync(s => s.Id == subId, Ct));
+        Assert.Equal(120, sub.Limits![PaygUnits.Students]);
+        Assert.Equal(PaygPayment.StaffSeatLimit(7), sub.Limits[PaygUnits.Staff]);
+    }
+
+    [Fact]
     public async Task Support_role_cannot_change_prices()
     {
         var (support, _, _) = await PlatformAuthTests.PanelAdminAsync(api, PlatformRole.Support);

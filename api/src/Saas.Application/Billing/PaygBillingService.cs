@@ -68,6 +68,7 @@ public sealed class PaygBillingService(IAppDbContext db, ITenantContext tenant, 
         foreach (var (unit, price) in quote.UnitPrices) metadata[PaygPayment.UnitKey(unit)] = price.ToString(CultureInfo.InvariantCulture);
         metadata[PaygPayment.PeriodStartKey] = PaygPayment.Time(quote.PeriodStart);
         metadata[PaygPayment.PeriodEndKey] = PaygPayment.Time(quote.PeriodEnd);
+        if (product == Products.School && !quote.FallbackPeriod) metadata[PaygPayment.TermBoundKey] = "true";
         if (quote.OverageFromSubscriptionIds.Count > 0) metadata[PaygPayment.OverageSubsKey] = string.Join(',', quote.OverageFromSubscriptionIds);
         if (quote.OverageMinor > 0) metadata["overageMinor"] = quote.OverageMinor.ToString(CultureInfo.InvariantCulture);
         return (plan, quote.TotalMinor, metadata);

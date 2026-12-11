@@ -84,9 +84,15 @@ public sealed partial class PlatformPlansService(IAppDbContext db, PlatformAudit
         var subs = await db.Subscriptions.IgnoreQueryFilters()
             .Where(s => s.PlanId == id && s.Status == SubscriptionStatus.Active && (s.CurrentPeriodEnd == null || s.CurrentPeriodEnd > now)).ToListAsync(ct);
         // Limits and feature lines only: the price and currency are what the business agreed to pay and never change here.
+        // A pay-as-you-go period keeps the places the business paid for (and the patient count its overage is reckoned from).
+        var paidUnits = plan.Pricing == PlanPricing.PerPerson ? Billing.PaygUnits.For(plan.Product) : [];
         foreach (var s in subs)
         {
-            s.Limits = new Dictionary<string, long>(plan.Limits);
+            var limits = new Dictionary<string, long>(plan.Limits);
+            foreach (var unit in paidUnits)
+                if (s.Limits?.TryGetValue(unit, out var paid) == true) limits[unit] = paid;
+                else limits.Remove(unit);
+            s.Limits = limits;
             s.Features = [.. plan.Features];
         }
         audit.Log("plan.apply_to_subscribers", nameof(Plan), plan.Id.ToString(),

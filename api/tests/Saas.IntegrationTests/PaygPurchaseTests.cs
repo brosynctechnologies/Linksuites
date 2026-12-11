@@ -186,6 +186,76 @@ public sealed class PaygPurchaseTests(ApiFixture api)
         Assert.Equal(20, running.GetProperty("paid").GetProperty(PaygUnits.Patients).GetInt64());
     });
 
+    /// <summary>Moves a started payment's quoted period, as if it had been started that long ago.</summary>
+    private Task ShiftQuotedPeriodAsync(string reference, TimeSpan by) => api.WithDbAsync(async db =>
+    {
+        var payment = await db.Payments.IgnoreQueryFilters().SingleAsync(p => p.ProviderRef == reference, Ct);
+        var metadata = new Dictionary<string, string>(payment.Metadata);
+        foreach (var key in new[] { PaygPayment.PeriodStartKey, PaygPayment.PeriodEndKey })
+            metadata[key] = PaygPayment.Time(DateTimeOffset.Parse(metadata[key], System.Globalization.CultureInfo.InvariantCulture).Add(by));
+        payment.Metadata = metadata;
+        return await db.SaveChangesAsync(Ct);
+    });
+
+    [Fact]
+    public async Task A_month_confirmed_late_still_runs_a_full_month() => await WithPaygOnAsync(api, Products.Care, async () =>
+    {
+        var clinic = await new CareKit(api).ClinicAsync("Payg Late Clinic");
+        var (reference, amount) = await CheckoutAsync(clinic.Owner, "/api/billing/payg/checkout", Places(staff: 0, patients: 20));
+        // Claimed by bank transfer six days ago; the admin confirms it today.
+        await ShiftQuotedPeriodAsync(reference, TimeSpan.FromDays(-6));
+        await ConfirmAsync(reference, amount);
+
+        var sub = Assert.Single(await PaygSubsAsync(clinic.TenantId));
+        Assert.True(sub.CurrentPeriodStart > DateTimeOffset.UtcNow.AddMinutes(-5));
+        Assert.True(sub.CurrentPeriodEnd - sub.CurrentPeriodStart >= TimeSpan.FromDays(28), $"{sub.CurrentPeriodStart} to {sub.CurrentPeriodEnd}");
+    });
+
+    [Fact]
+    public async Task A_term_confirmed_late_still_ends_with_the_term() => await WithPaygOnAsync(api, Products.School, async () =>
+    {
+        var school = await new SchoolKit(api).SchoolAsync("Payg Late Term Academy");
+        var termEnd = LagosToday().AddDays(60);
+        await SetTermEndAsync(school.TenantId, termEnd);
+        var (reference, amount) = await CheckoutAsync(school.Owner, "/api/billing/payg/checkout", Places(40, 2));
+        await ShiftQuotedPeriodAsync(reference, TimeSpan.FromDays(-6));
+        await ShiftQuotedEndToAsync(reference, new DateTimeOffset(termEnd.ToDateTime(new TimeOnly(23, 59, 59)), Lagos));
+        await ConfirmAsync(reference, amount);
+
+        var sub = Assert.Single(await PaygSubsAsync(school.TenantId));
+        Assert.Equal(new DateTimeOffset(termEnd.ToDateTime(new TimeOnly(23, 59, 59)), Lagos), sub.CurrentPeriodEnd);
+    });
+
+    private Task ShiftQuotedEndToAsync(string reference, DateTimeOffset end) => api.WithDbAsync(async db =>
+    {
+        var payment = await db.Payments.IgnoreQueryFilters().SingleAsync(p => p.ProviderRef == reference, Ct);
+        payment.Metadata = new Dictionary<string, string>(payment.Metadata) { [PaygPayment.PeriodEndKey] = PaygPayment.Time(end) };
+        return await db.SaveChangesAsync(Ct);
+    });
+
+    [Fact]
+    public async Task A_top_up_confirmed_after_its_period_ended_goes_to_the_running_period() => await WithPaygOnAsync(api, Products.School, async () =>
+    {
+        var school = await PaidSchoolAsync("Payg Late Topup Academy");
+        var (reference, amount) = await CheckoutAsync(school.Owner, "/api/billing/payg/topup/checkout", Places(students: 20));
+        var old = Assert.Single(await PaygSubsAsync(school.TenantId));
+        // The term ends before the top-up's transfer is confirmed, and the school pays for the next one.
+        await api.WithDbAsync(async db =>
+        {
+            var s = await db.Subscriptions.IgnoreQueryFilters().SingleAsync(x => x.Id == old.Id, Ct);
+            s.CurrentPeriodStart = DateTimeOffset.UtcNow.AddDays(-90);
+            s.CurrentPeriodEnd = DateTimeOffset.UtcNow.AddMinutes(-1);
+            return await db.SaveChangesAsync(Ct);
+        });
+        var next = await CheckoutAsync(school.Owner, "/api/billing/payg/checkout", Places(300, 25));
+        await ConfirmAsync(next.Reference, next.Amount);
+        await ConfirmAsync(reference, amount);
+
+        var subs = await PaygSubsAsync(school.TenantId);
+        Assert.Equal(300, subs.Single(s => s.Id == old.Id).Limits![LimitKeys.Students]);
+        Assert.Equal(320, subs.Single(s => s.Id != old.Id).Limits![LimitKeys.Students]);
+    });
+
     [Fact]
     public async Task Renewal_settles_the_patient_overage() => await WithPaygOnAsync(api, Products.Care, async () =>
     {

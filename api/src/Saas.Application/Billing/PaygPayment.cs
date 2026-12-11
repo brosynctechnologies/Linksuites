@@ -19,6 +19,10 @@ public static class PaygPayment
     public const string PeriodEndKey = "periodEnd";
     public const string OverageSubsKey = "overageSubs";
     public const string SubscriptionKey = "subscriptionId";
+    /// <summary>Set on a period that ends with the school term (not a fixed length): a late confirmation keeps the term's end.</summary>
+    public const string TermBoundKey = "termBound";
+    /// <summary>Set on a top-up confirmed when the business had no pay-as-you-go period left to add the places to.</summary>
+    public const string UnappliedKey = "unapplied";
 
     public static string PlacesKey(string unit) => $"places.{unit}";
     public static string UnitKey(string unit) => $"unit.{unit}";
@@ -48,6 +52,22 @@ public static class PaygPayment
             if (!Guid.TryParse(payment.Metadata.GetValueOrDefault(SubscriptionKey), out var subId)) return;
             var sub = await db.Subscriptions.IgnoreQueryFilters().FirstOrDefaultAsync(s => s.Id == subId && s.TenantId == payment.TenantId, ct);
             if (sub is null) return;
+            if (sub.Status != SubscriptionStatus.Active || sub.CurrentPeriodEnd is not { } subEnd || subEnd <= now)
+            {
+                // Confirmed after the period it was bought for ended (or was replaced): the places go to the business's running
+                // pay-as-you-go period, or else the next one paid ahead. With neither, the payment is marked for finance to refund.
+                var product = await db.Plans.Where(p => p.Id == sub.PlanId).Select(p => p.Product).FirstAsync(ct);
+                var target = await db.Subscriptions.IgnoreQueryFilters()
+                    .Where(s => s.TenantId == payment.TenantId && s.Plan!.Product == product && s.Plan.Code == PaygUnits.PlanCode
+                        && s.Status == SubscriptionStatus.Active && s.CurrentPeriodEnd > now)
+                    .OrderBy(s => s.CurrentPeriodStart).FirstOrDefaultAsync(ct);
+                if (target is null)
+                {
+                    payment.Metadata = new Dictionary<string, string>(payment.Metadata) { [UnappliedKey] = "true" };
+                    return;
+                }
+                sub = target;
+            }
             var limits = new Dictionary<string, long>(sub.Limits ?? []);
             foreach (var (unit, extra) in places) limits[unit] = limits.GetValueOrDefault(unit) + extra;
             sub.Limits = limits;
@@ -62,8 +82,10 @@ public static class PaygPayment
 
         // The period starts as quoted (now, or when the running period ends), never in the past; and never overlapping a period already
         // running (two purchases started before either was confirmed): then it follows it, for the same length.
+        // A month (or a fallback period of months) confirmed late still runs its full length; a term still ends with the term.
+        var termBound = payment.Metadata.GetValueOrDefault(TermBoundKey) == "true";
         var start = quotedStart < now ? now : quotedStart;
-        var end = quotedEnd > start ? quotedEnd : start + length;
+        var end = termBound && quotedEnd > start ? quotedEnd : start + length;
         var running = await db.Subscriptions.IgnoreQueryFilters()
             .Where(s => s.TenantId == payment.TenantId && s.Plan!.Product == plan.Product && s.Plan.Code == PaygUnits.PlanCode && s.Status == SubscriptionStatus.Active
                 && s.Provider != CurrentSubscription.CompProvider && s.CurrentPeriodEnd > start)
