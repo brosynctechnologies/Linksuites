@@ -336,7 +336,8 @@ public sealed class PlatformAuditService(IAppDbContext db, PlatformBusinessServi
 
 // Admins
 
-public sealed record AdminDto(Guid Id, Guid UserId, string Name, string Email, PlatformRole Role, DateTimeOffset AddedAt, string? AddedByName);
+public sealed record AdminDto(Guid Id, Guid UserId, string Name, string Email, PlatformRole Role, DateTimeOffset AddedAt, string? AddedByName,
+    bool AuthenticatorEnabled);
 public sealed record AddAdminRequest(string Email, PlatformRole Role);
 public sealed record ChangeRoleRequest(PlatformRole Role);
 
@@ -347,11 +348,12 @@ public sealed class PlatformAdminsService(IAppDbContext db, PlatformAudit audit,
     {
         var rows = await (from a in db.PlatformAdmins.AsNoTracking() join u in db.Users on a.UserId equals u.Id
                           where a.RemovedAt == null orderby a.Role, u.FullName
-                          select new { A = a, u.FullName, u.Email }).ToListAsync(ct);
+                          select new { A = a, u.FullName, u.Email, Totp = db.AdminAuthenticators.Any(x => x.UserId == a.UserId && x.EnabledAt != null) })
+                          .ToListAsync(ct);
         var adderIds = rows.Where(r => r.A.AddedBy != null).Select(r => r.A.AddedBy!.Value).Distinct().ToList();
         var names = await db.Users.Where(u => adderIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.FullName, ct);
         return rows.Select(r => new AdminDto(r.A.Id, r.A.UserId, r.FullName, r.Email!, r.A.Role, r.A.CreatedAt,
-            r.A.AddedBy is { } id ? names.GetValueOrDefault(id) : null)).ToList();
+            r.A.AddedBy is { } id ? names.GetValueOrDefault(id) : null, r.Totp)).ToList();
     }
 
     public async Task<AdminDto> AddAsync(AddAdminRequest r, CancellationToken ct)
@@ -378,7 +380,7 @@ public sealed class PlatformAdminsService(IAppDbContext db, PlatformAudit audit,
     }
 
     /// <summary>Serialises changes that could remove the last super admin, so two at once can't both pass the check.</summary>
-    private const long SuperAdminLock = 0x5A_AD_01;
+    public const long SuperAdminLock = 0x5A_AD_01;
 
     public async Task<AdminDto> ChangeRoleAsync(Guid id, ChangeRoleRequest r, CancellationToken ct)
     {

@@ -57,6 +57,9 @@ public static class DependencyInjection
         services.Configure<JwtOptions>(config.GetSection(JwtOptions.Section));
         services.AddScoped<AuthService>();
         services.AddScoped<PlatformAuthService>();
+        services.AddScoped<AdminAuthenticatorService>();
+        services.AddScoped<PlatformSignInSettingsService>();
+        services.AddSingleton(sp => new Saas.Application.Platform.TotpClock(sp.GetRequiredService<TimeProvider>()));
         services.AddScoped<PasswordService>();
         services.AddScoped<ParentProfileService>();
         // Demo data (demo seed / demo remove, the admin console's Demo data page): one IDemoSeeder per product.

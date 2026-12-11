@@ -57,7 +57,8 @@ public class OtpCode : Entity
     public OtpChannel Channel { get; set; } = OtpChannel.Email;
 }
 
-public enum OtpChannel { Email, Sms }
+/// <summary>Authenticator: an admin console challenge answered with the admin's authenticator app (or a recovery code); nothing is sent.</summary>
+public enum OtpChannel { Email, Sms, Authenticator }
 
 public class RefreshToken : Entity
 {

@@ -16,19 +16,23 @@ using Saas.Infrastructure.Persistence;
 namespace Saas.Infrastructure.Auth;
 
 public sealed record PlatformLoginRequest(string Email, string Password);
-public sealed record PlatformChallengeDto(Guid ChallengeId);
+/// <summary><paramref name="Method"/>: "email" (a code was emailed) or "authenticator" (enter the authenticator app's code or a recovery code).</summary>
+public sealed record PlatformChallengeDto(Guid ChallengeId, string Method);
 public sealed record PlatformVerifyRequest(Guid ChallengeId, string Code);
 
 /// <summary>
-/// Admin-panel sign-in: password, then a 6-digit code emailed every time. The resulting token lasts 8 hours, has no refresh
+/// Admin-panel sign-in: password, then a 6-digit code: from the admin's authenticator app when they have one set up (nothing is emailed;
+/// a recovery code also works), otherwise emailed every time. The resulting token lasts 8 hours, has no refresh
 /// token, and carries <c>amr=otp</c>, which every <c>/api/platform</c> route requires.
 /// </summary>
 public sealed class PlatformAuthService(AppDbContext db, UserManager<AppUser> users, PlatformAccess access, AuthSessions sessions, NotificationQueue notifications,
-    IOptions<JwtOptions> jwtOptions, TimeProvider clock, IKeyedHash keyedHash)
+    IOptions<JwtOptions> jwtOptions, TimeProvider clock, IKeyedHash keyedHash, AdminAuthenticatorService authenticators)
 {
     public const string OtpPurpose = "platform-login";
     public static readonly TimeSpan SessionLength = TimeSpan.FromHours(8);
     public const int MaxFailedSignIns = 5;
+    public const string MethodEmail = "email";
+    public const string MethodAuthenticator = "authenticator";
     public static readonly TimeSpan LockoutLength = TimeSpan.FromMinutes(10);
     private readonly JwtOptions _jwt = jwtOptions.Value;
 
@@ -60,14 +64,28 @@ public sealed class PlatformAuthService(AppDbContext db, UserManager<AppUser> us
         await db.Users.Where(u => u.Id == user.Id && (u.ConsoleFailedCount != 0 || u.ConsoleLockoutEnd != null)).ExecuteUpdateAsync(s => s
             .SetProperty(u => u.ConsoleFailedCount, 0).SetProperty(u => u.ConsoleLockoutEnd, (DateTimeOffset?)null), ct);
 
-        if (await db.OtpCodes.CountAsync(o => o.Target == email && o.Purpose == OtpPurpose && o.CreatedAt > now.AddMinutes(-10), ct) >= 3)
+        // An admin with an authenticator app answers with its code: nothing is emailed. The challenge row carries the same attempt limits as an
+        // emailed code (5 tries, and the daily cap on wrong codes), so it needs no cap on how many are made.
+        if (await authenticators.IsEnabledAsync(user.Id, ct))
+        {
+            var challenge = new OtpCode
+            {
+                Target = email, Purpose = OtpPurpose, CodeHash = "", ExpiresAt = now.AddMinutes(10), Channel = OtpChannel.Authenticator,
+            };
+            db.OtpCodes.Add(challenge);
+            await db.SaveChangesAsync(ct);
+            return new PlatformChallengeDto(challenge.Id, MethodAuthenticator);
+        }
+
+        if (await db.OtpCodes.CountAsync(o => o.Target == email && o.Purpose == OtpPurpose && o.Channel != OtpChannel.Authenticator
+                && o.CreatedAt > now.AddMinutes(-10), ct) >= 3)
             throw new BadRequestException("Too many codes requested. Wait a few minutes and try again.");
         var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
         var otp = new OtpCode { Target = email, Purpose = OtpPurpose, CodeHash = Hash(email, code), ExpiresAt = now.AddMinutes(10) };
         db.OtpCodes.Add(otp);
         notifications.Email(email, "admin.code", new() { ["name"] = user.FullName, ["code"] = code }, userId: user.Id);
         await db.SaveChangesAsync(ct);
-        return new PlatformChallengeDto(otp.Id);
+        return new PlatformChallengeDto(otp.Id, MethodEmail);
     }
 
     public async Task<AuthResponse> VerifyAsync(PlatformVerifyRequest r, CancellationToken ct)
@@ -79,8 +97,21 @@ public sealed class PlatformAuthService(AppDbContext db, UserManager<AppUser> us
         // Security pass: the console's codes have the same daily cap on wrong codes as sign-in codes, and each try is counted (and the code
         // spent) in a conditional update, before anything else can fail.
         if (await AuthService.FailedCodesTodayAsync(db, otp.Target, OtpPurpose, now, ct) >= AuthService.FailedCodesPerDay) throw invalid;
-        await AuthService.SpendCodeAttemptAsync(db, otp, Hash(otp.Target, r.Code.Trim()), now, invalid, ct);
-        var user = await users.FindByEmailAsync(otp.Target) ?? throw invalid;
+        AppUser user;
+        if (otp.Channel == OtpChannel.Authenticator)
+        {
+            await AuthService.CountCodeAttemptAsync(db, otp, invalid, ct);
+            user = await users.FindByEmailAsync(otp.Target) ?? throw invalid;
+            if (!await authenticators.UseForSignInAsync(user.Id, r.Code ?? "", ct)) throw invalid;
+            await AuthService.SpendCodeAsync(db, otp, now, invalid, ct);
+        }
+        else
+        {
+            await AuthService.SpendCodeAttemptAsync(db, otp, Hash(otp.Target, (r.Code ?? "").Trim()), now, invalid, ct);
+            user = await users.FindByEmailAsync(otp.Target) ?? throw invalid;
+            // An emailed code sent before the admin set up an authenticator app no longer signs in.
+            if (await authenticators.IsEnabledAsync(user.Id, ct)) throw invalid;
+        }
         var role = await access.ActiveRoleAsync(user.Id, ct)
             ?? (await access.CanBootstrapAsync(user.Id, user.Email, ct) ? await access.BootstrapAsync(user.Id, ct) : throw invalid);
         user.LastLoginAt = now;

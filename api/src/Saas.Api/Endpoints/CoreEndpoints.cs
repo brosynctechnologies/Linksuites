@@ -290,6 +290,8 @@ public static class Policies
     public const string SchoolProduct = "product:school";
     public const string CareProduct = "product:care";
     public const string PlatformAdmin = "platform-admin"; // any admin role
+    /// <summary>Any admin role, also while they must still set up an authenticator app (their security page and "who am I").</summary>
+    public const string PlatformAdminSetup = "platform-admin:setup";
     public const string PlatformModerator = "platform:moderator";
     public const string PlatformFinance = "platform:finance";
     public const string PlatformSupport = "platform:support";

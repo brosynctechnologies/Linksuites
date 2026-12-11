@@ -174,6 +174,10 @@ public static class EmailTemplates
             "admin.code" => ($"Admin panel sign-in code: {P("code")}",
                 $"Hi {P("name")},\n\nYour admin panel sign-in code is {P("code")}. It expires in 10 minutes.\n\n" +
                 "If you didn't just sign in, change your password now and tell another super admin."),
+            "admin.totp_reset" => ("Your admin console authenticator app was reset",
+                $"Hi {P("name")},\n\nA super admin removed the authenticator app from your admin console sign-in. Until you set one up again, " +
+                $"you sign in with your password and a code we email you: {P("link")}\n\n" +
+                "If you didn't ask for this, tell another super admin now and change your password."),
             "admin.added" => ($"You're now a {P("role")} admin on {appName}",
                 $"Hi {P("name")},\n\nYou've been given the {P("role")} role in the admin panel. Sign in with your usual password and the code we email you: {P("link")}"),
             "platform.error_new" => (P("reopened") == "true" ? $"Error back on LinkSuite: {P("kind")}" : $"New error on LinkSuite: {P("kind")}",

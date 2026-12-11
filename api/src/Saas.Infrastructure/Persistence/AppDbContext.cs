@@ -48,6 +48,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
     public DbSet<SmsPurchase> SmsPurchases => Set<SmsPurchase>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<PlatformAdmin> PlatformAdmins => Set<PlatformAdmin>();
+    public DbSet<AdminAuthenticator> AdminAuthenticators => Set<AdminAuthenticator>();
+    public DbSet<AdminRecoveryCode> AdminRecoveryCodes => Set<AdminRecoveryCode>();
+    public DbSet<PlatformSignInSettings> PlatformSignInSettings => Set<PlatformSignInSettings>();
     public DbSet<JobRun> JobRuns => Set<JobRun>();
     public DbSet<AuthSession> AuthSessions => Set<AuthSession>();
     public DbSet<EmailCampaign> EmailCampaigns => Set<EmailCampaign>();
@@ -353,6 +356,19 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
         });
         b.Entity<RolePermission>().HasIndex(r => new { r.TenantId, r.Role, r.PermissionKey }).IsUnique();
         b.Entity<PlatformAdmin>().HasIndex(x => x.UserId).IsUnique();
+        b.Entity<AdminAuthenticator>(e =>
+        {
+            e.HasIndex(x => x.UserId).IsUnique();
+            e.Property(x => x.SecretProtected).HasMaxLength(2000);
+            e.HasOne<AppUser>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<AdminRecoveryCode>(e =>
+        {
+            e.HasIndex(x => x.UserId);
+            e.Property(x => x.CodeHash).HasMaxLength(200);
+            e.HasOne<AppUser>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<PlatformSignInSettings>(e => e.Property(x => x.Id).ValueGeneratedNever());
         b.Entity<AuthSession>().HasIndex(x => new { x.UserId, x.Kind, x.EndedAt });
         b.Entity<JobRun>(e =>
         {

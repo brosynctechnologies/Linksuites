@@ -51,11 +51,34 @@ public static class PlatformEndpoints
             return Results.NoContent();
         }).RequireAuthorization().WithTags("Account");
 
+        // Who the admin is, and their own authenticator app: reachable even while every admin must have one and this admin hasn't set it up.
+        var self = app.MapGroup("/api/platform").WithTags("Platform").RequireAuthorization(Policies.PlatformSession, Policies.PlatformAdminSetup)
+            .RequireRateLimiting(RateLimits.Admin);
+        self.MapGet("/me", (ClaimsPrincipal principal, PlatformMeService s, CancellationToken ct) => s.GetAsync(principal, ct));
+        var authenticator = self.MapGroup("/account/authenticator");
+        authenticator.MapGet("", (AdminAuthenticatorService s, CancellationToken ct) => s.StatusAsync(ct));
+        authenticator.MapPost("/setup", (AdminAuthenticatorService s, CancellationToken ct) => s.SetupAsync(ct));
+        // The routes that check a code from the app are also held to the one-time-code limit per IP (guessing with a stolen session).
+        authenticator.MapPost("/confirm", (AuthenticatorCodeRequest r, AdminAuthenticatorService s, CancellationToken ct) => s.ConfirmAsync(r, ct))
+            .RequireRateLimiting(RateLimits.Otp);
+        authenticator.MapPost("/disable", async (AuthenticatorCodeRequest r, AdminAuthenticatorService s, CancellationToken ct) =>
+        {
+            await s.DisableAsync(r, ct);
+            return Results.NoContent();
+        }).RequireRateLimiting(RateLimits.Otp);
+        authenticator.MapPost("/recovery-codes", (AuthenticatorCodeRequest r, AdminAuthenticatorService s, CancellationToken ct) => s.RegenerateRecoveryCodesAsync(r, ct))
+            .RequireRateLimiting(RateLimits.Otp);
+
         // Every other platform route needs an admin-panel session (password + code) and an active admin role.
         var platform = app.MapGroup("/api/platform").WithTags("Platform").RequireAuthorization(Policies.PlatformSession, Policies.PlatformAdmin)
             .RequireRateLimiting(RateLimits.Admin);
         platform.MapGet("/health", (HealthService s, CancellationToken ct) => s.GetAsync(ct));
-        platform.MapGet("/me", (ClaimsPrincipal principal, PlatformMeService s, CancellationToken ct) => s.GetAsync(principal, ct));
+
+        // Console sign-in rules: whether every admin must use an authenticator app (super admins only).
+        platform.MapGet("/settings/admin-sign-in", (PlatformSignInSettingsService s, CancellationToken ct) => s.GetAsync(ct))
+            .RequireAuthorization(Policies.PlatformSuper);
+        platform.MapPut("/settings/admin-sign-in", (SaveSignInSettingsRequest r, PlatformSignInSettingsService s, CancellationToken ct) => s.UpdateAsync(r, ct))
+            .RequireAuthorization(Policies.PlatformSuper);
         platform.MapPost("/view-as/{sessionId:guid}/end", async (Guid sessionId, ICurrentUser user, AuthSessions sessions, CancellationToken ct) =>
         {
             return await sessions.EndSupportViewAsync(sessionId, user.UserId, ct) == 0
@@ -180,6 +203,12 @@ public static class PlatformEndpoints
         admins.MapDelete("/{id:guid}", async (Guid id, PlatformAdminsService s, CancellationToken ct) =>
         {
             await s.RemoveAsync(id, ct);
+            return Results.NoContent();
+        });
+        // A lost phone: removes the admin's authenticator app (audited; they're emailed) so they sign in with an emailed code again.
+        admins.MapPost("/{id:guid}/reset-authenticator", async (Guid id, AdminAuthenticatorService s, CancellationToken ct) =>
+        {
+            await s.ResetAsync(id, ct);
             return Results.NoContent();
         });
 

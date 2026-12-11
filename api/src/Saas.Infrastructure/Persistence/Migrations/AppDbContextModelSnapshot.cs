@@ -5165,6 +5165,85 @@ namespace Saas.Infrastructure.Persistence.Migrations
                     b.ToTable("ward_rounds", (string)null);
                 });
 
+            modelBuilder.Entity("Saas.Domain.Core.AdminAuthenticator", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("EnabledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("enabled_at");
+
+                    b.Property<long>("LastUsedStep")
+                        .HasColumnType("bigint")
+                        .HasColumnName("last_used_step");
+
+                    b.Property<string>("SecretProtected")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("secret_protected");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_admin_authenticators");
+
+                    b.HasIndex("UserId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_admin_authenticators_user_id");
+
+                    b.ToTable("admin_authenticators", (string)null);
+                });
+
+            modelBuilder.Entity("Saas.Domain.Core.AdminRecoveryCode", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("CodeHash")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("code_hash");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<DateTimeOffset?>("UsedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("used_at");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_admin_recovery_codes");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_admin_recovery_codes_user_id");
+
+                    b.ToTable("admin_recovery_codes", (string)null);
+                });
+
             modelBuilder.Entity("Saas.Domain.Core.AppUser", b =>
                 {
                     b.Property<Guid>("Id")
@@ -6442,6 +6521,30 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .HasName("pk_platform_payment_settings");
 
                     b.ToTable("platform_payment_settings", (string)null);
+                });
+
+            modelBuilder.Entity("Saas.Domain.Core.PlatformSignInSettings", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("RequireAuthenticator")
+                        .HasColumnType("boolean")
+                        .HasColumnName("require_authenticator");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by_user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_platform_sign_in_settings");
+
+                    b.ToTable("platform_sign_in_settings", (string)null);
                 });
 
             modelBuilder.Entity("Saas.Domain.Core.RefreshToken", b =>
@@ -19530,6 +19633,26 @@ namespace Saas.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_ward_rounds_tenants_tenant_id");
+                });
+
+            modelBuilder.Entity("Saas.Domain.Core.AdminAuthenticator", b =>
+                {
+                    b.HasOne("Saas.Domain.Core.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_admin_authenticators_users_user_id");
+                });
+
+            modelBuilder.Entity("Saas.Domain.Core.AdminRecoveryCode", b =>
+                {
+                    b.HasOne("Saas.Domain.Core.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_admin_recovery_codes_users_user_id");
                 });
 
             modelBuilder.Entity("Saas.Domain.Core.BranchGroup", b =>

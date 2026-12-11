@@ -39,6 +39,13 @@ public sealed class PlatformAccess(IAppDbContext db, PlatformOptions options)
         return await ActiveRoleAsync(userId, ct) ?? throw new ForbiddenException();
     }
 
+    /// <summary>
+    /// True when a super admin has required an authenticator app for every admin and this admin hasn't set one up: until they do, the API
+    /// lets them reach only set-up (and who they are). One query.
+    /// </summary>
+    public Task<bool> MustSetUpAuthenticatorAsync(Guid userId, CancellationToken ct) =>
+        db.PlatformSignInSettings.AnyAsync(s => s.RequireAuthenticator && !db.AdminAuthenticators.Any(a => a.UserId == userId && a.EnabledAt != null), ct);
+
     /// <summary>Whether a role may use something that needs one of <paramref name="allowed"/>. SuperAdmin may use everything.</summary>
     public static bool Allows(PlatformRole role, IReadOnlyCollection<PlatformRole> allowed) =>
         role == PlatformRole.SuperAdmin || allowed.Count == 0 || allowed.Contains(role);

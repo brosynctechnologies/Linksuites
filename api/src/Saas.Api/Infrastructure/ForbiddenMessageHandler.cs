@@ -13,15 +13,29 @@ public sealed class ForbiddenMessageHandler : IAuthorizationMiddlewareResultHand
 
     public async Task HandleAsync(RequestDelegate next, HttpContext context, AuthorizationPolicy policy, PolicyAuthorizationResult result)
     {
-        if (result.Forbidden && result.AuthorizationFailure is { } failure && NeededRole(failure) is { } needed)
+        if (result.Forbidden && result.AuthorizationFailure is { } failure)
         {
-            context.Response.StatusCode = StatusCodes.Status403Forbidden;
-            var problem = new ProblemDetails { Status = 403, Title = "Forbidden", Detail = $"You need {needed} for this." };
-            problem.Extensions["code"] = "forbidden";
-            await context.RequestServices.GetRequiredService<IProblemDetailsService>().WriteAsync(new ProblemDetailsContext { HttpContext = context, ProblemDetails = problem });
-            return;
+            // Every admin must use an authenticator app and this one hasn't set one up: the console sends them to set-up.
+            if (failure.FailureReasons.Any(r => r.Message == PlatformRoleHandler.AuthenticatorRequired))
+            {
+                await WriteAsync(context, "Set up an authenticator app on your Security page before using the admin console.", PlatformRoleHandler.AuthenticatorRequired);
+                return;
+            }
+            if (NeededRole(failure) is { } needed)
+            {
+                await WriteAsync(context, $"You need {needed} for this.", "forbidden");
+                return;
+            }
         }
         await _fallback.HandleAsync(next, context, policy, result);
+    }
+
+    private static async Task WriteAsync(HttpContext context, string detail, string code)
+    {
+        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        var problem = new ProblemDetails { Status = 403, Title = "Forbidden", Detail = detail };
+        problem.Extensions["code"] = code;
+        await context.RequestServices.GetRequiredService<IProblemDetailsService>().WriteAsync(new ProblemDetailsContext { HttpContext = context, ProblemDetails = problem });
     }
 
     private static string? NeededRole(AuthorizationFailure failure)

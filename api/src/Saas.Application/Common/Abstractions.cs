@@ -59,6 +59,9 @@ public interface IAppDbContext
     DbSet<SmsPurchase> SmsPurchases { get; }
     DbSet<AuditLog> AuditLogs { get; }
     DbSet<PlatformAdmin> PlatformAdmins { get; }
+    DbSet<AdminAuthenticator> AdminAuthenticators { get; }
+    DbSet<AdminRecoveryCode> AdminRecoveryCodes { get; }
+    DbSet<PlatformSignInSettings> PlatformSignInSettings { get; }
     DbSet<JobRun> JobRuns { get; }
     DbSet<AuthSession> AuthSessions { get; }
     DbSet<EmailCampaign> EmailCampaigns { get; }

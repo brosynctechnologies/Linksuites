@@ -581,10 +581,22 @@ public sealed class AuthService(
     /// </summary>
     internal static async Task SpendCodeAttemptAsync(AppDbContext db, OtpCode otp, string typedHash, DateTimeOffset now, Exception invalid, CancellationToken ct)
     {
+        await CountCodeAttemptAsync(db, otp, invalid, ct);
+        if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(otp.CodeHash), Encoding.UTF8.GetBytes(typedHash))) throw invalid;
+        await SpendCodeAsync(db, otp, now, invalid, ct);
+    }
+
+    /// <summary>Counts one try at <paramref name="otp"/> (see <see cref="SpendCodeAttemptAsync"/>); throws <paramref name="invalid"/> when it can't be counted.</summary>
+    internal static async Task CountCodeAttemptAsync(AppDbContext db, OtpCode otp, Exception invalid, CancellationToken ct)
+    {
         var counted = await db.OtpCodes.Where(o => o.Id == otp.Id && o.Attempts < MaxCodeAttempts && o.UsedAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(o => o.Attempts, o => o.Attempts + 1), ct);
         if (counted == 0) throw invalid;
-        if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(otp.CodeHash), Encoding.UTF8.GetBytes(typedHash))) throw invalid;
+    }
+
+    /// <summary>Spends a code that was answered right; throws <paramref name="invalid"/> when another request spent it first.</summary>
+    internal static async Task SpendCodeAsync(AppDbContext db, OtpCode otp, DateTimeOffset now, Exception invalid, CancellationToken ct)
+    {
         if (await db.OtpCodes.Where(o => o.Id == otp.Id && o.UsedAt == null).ExecuteUpdateAsync(s => s.SetProperty(o => o.UsedAt, now), ct) == 0)
             throw invalid;
     }
